@@ -323,13 +323,14 @@ final class MediaTransfer {
             while(!scope.cancelled()){
                 if(window!=null)window.fill();
                 long sampledBytes=0, readNanos=0;
-                boolean sampling=window==null && allowWindow && end-partEnd>=SEGMENT_BYTES;
+                boolean sampling=allowWindow && end-partEnd>=SEGMENT_BYTES;
+                boolean backOff=false;
                 attempt.stage="读取视频数据";
                 InputStream input=prefetched==null?current.response.body().byteStream():prefetched;prefetched=null;boolean dropped=false;
                 while(!scope.cancelled()){
                     int limit=partEnd>=0?(int)Math.min(buffer.length,partEnd-offset+1):buffer.length;if(limit==0)break;
                     int count;try{
-                        if(sampling){
+                        if(sampling && !backOff){
                             long begin=System.nanoTime();
                             count=read(input,buffer,0,limit,attempt);
                             readNanos+=System.nanoTime()-begin;
@@ -345,9 +346,10 @@ final class MediaTransfer {
                     offset+=count;attempt.forwarded+=count;
                     // Start only after sampling body I/O. On a bandwidth-bound link,
                     // parallel future bodies compete with bytes needed right now.
-                    if(sampling && sampledBytes>=512*1024){
+                    if(sampling && sampledBytes>=1024*1024){
                         sampling=false;
-                        if(readNanos<100_000_000L && mayPrefetch(file) && lookaheadSlot.tryAcquire()){
+                        backOff=readNanos>=260_000_000L;
+                        if(window==null && readNanos<190_000_000L && mayPrefetch(file) && lookaheadSlot.tryAcquire()){
                             window=new RangeWindow(file,metrics,partEnd+1,end);
                             scope.own(window.cancellation);
                             window.fill();
@@ -356,6 +358,13 @@ final class MediaTransfer {
                 }
                 scope.check();if(end>=0&&offset>end)return;if(partEnd<0)return;
                 current.close();current=null;
+                if(backOff && window!=null){
+                    // Finish the active range, then release all competing requests.
+                    pausePrefetch(file);
+                    window.close();
+                    scope.disown(window.cancellation);
+                    window=null;
+                }
                 if(dropped){retries++;attempt.timing.retry();}else{partEnd=quark?segmentEnd(offset,end):end;}
                 if(window!=null && !dropped){
                     try{

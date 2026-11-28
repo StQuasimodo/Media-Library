@@ -134,7 +134,10 @@ final class CloudHlsScenario {
             Bitmap shot=test.getUiAutomation().takeScreenshot();try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),"q03-cloud-hls-playing.png"))){shot.compress(Bitmap.CompressFormat.PNG,100,output);}shot.recycle();
             long beforeClose=player().getTime();
             Json.put(report,"cloudHlsBeforeCloseMs",beforeClose);
-            test.runOnMainSync(activity::finish);test.waitForIdleSync();activity=null;
+            PlayerActivity closing=activity;
+            test.runOnMainSync(closing::finish);
+            await(()->closing.isDestroyed(),"cloud activity finishes saving playback before backup");
+            activity=null;
             await(()->cloudPosition(key,variant)>=39000&&Math.abs(cloudPosition(key,variant)-beforeClose)<2000,"separate cloud progress survives Activity close");long saved=cloudPosition(key,variant);
             TvBackup backup=new TvBackup(context);JSONObject snapshot=backup.snapshot();check(TvBackup.includesCloudProgress(snapshot),"native cloud progress exports in v3 backup");
             try(CloudPlaybackProgress cloud=new CloudPlaybackProgress(context)){cloud.save(key,variant,0,180000);}backup.restore(snapshot);check(cloudPosition(key,variant)==saved,"backup restores exact native-generated cloud progress");

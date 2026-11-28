@@ -32,6 +32,10 @@ import java.util.concurrent.Executors;
 
 /** Opt-in mpv playback with independently selectable primary and secondary subtitles. */
 public final class DualSubtitleActivity extends Activity implements SurfaceHolder.Callback {
+    private static final int FULLSCREEN_LAYOUT=View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        |View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+
     private final Handler ui=new Handler();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final NetworkScope scope=new NetworkScope();
@@ -54,6 +58,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
         key=getIntent().getStringExtra("mediaKey");
         variant=getIntent().getStringExtra("cloudVariant");
         if(variant==null)variant="";
@@ -148,6 +153,8 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             MPVLib.create(getApplicationContext());
             created=true;
             option("msg-level","all=no");
+            // libmpv disables configuration lookups by default, including subfont.ttf.
+            option("config","yes");
             option("config-dir",subtitleFontDirectory.getPath());
             option("demuxer-max-bytes","33554432");option("demuxer-max-back-bytes","4194304");
             option("vo","gpu");option("gpu-context","android");option("opengl-es","yes");
@@ -179,7 +186,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
-        if(focused)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        if(focused)getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
         if(focused && controls!=null){ui.removeCallbacks(hide);ui.postDelayed(hide,5000);}
     }
     private final Runnable tick=new Runnable(){

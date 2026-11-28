@@ -13,6 +13,7 @@ root = Path(__file__).resolve().parents[1]
 cache = root / '.harness/mpv-release'
 cache.mkdir(parents=True, exist_ok=True)
 output = Path(sys.argv[1])
+font = Path(sys.argv[2]) / 'mpv/subfont.ttf'
 for abi, checksum in {
     'armeabi-v7a': '577b2729268442d9c61e9223bdade93fb8995a17c8d6bb526b8121b6fd1343c3',
     'x86': '90cdd455167c71c794f07c9d9458eb303526e1fca7f7f9ac0f8d71121d722414',
@@ -35,6 +36,9 @@ for abi, checksum in {
     if hashlib.sha256(apk.read_bytes()).hexdigest() != checksum:
         raise ValueError(f'Unexpected upstream APK digest for {abi}')
     with ZipFile(apk) as archive:
+        if abi == 'armeabi-v7a':
+            font.parent.mkdir(parents=True, exist_ok=True)
+            font.write_bytes(archive.read('assets/subfont.ttf'))
         for name in archive.namelist():
             parts = name.split('/')
             if len(parts) != 3 or parts[:2] != ['lib', abi] or not name.endswith('.so'):

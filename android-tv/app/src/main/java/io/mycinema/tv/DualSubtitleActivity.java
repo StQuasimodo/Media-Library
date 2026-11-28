@@ -19,6 +19,9 @@ import is.xyz.mpv.MPVLib;
 import okhttp3.HttpUrl;
 import org.json.JSONObject;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -42,6 +45,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     private String key, variant;
     private long resume;
     private MediaSources.Lease endpoint;
+    private File subtitleFontDirectory;
     private SurfaceHolder surface;
     private TextView status;
     private LinearLayout controls;
@@ -92,6 +96,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
 
     private void connect(){
         try{
+            File fontDirectory=prepareSubtitleFont();
             MediaSources sources=new MediaSources(this).withScope(scope);
             MediaSources.Lease lease;
             if(!variant.isEmpty()){
@@ -108,7 +113,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
                 scope.own(relay);
                 lease=new MediaSources.Lease(HttpUrl.parse(relay.url()),Collections.emptyMap());
             }
-            ui.post(()->{if(!closed){endpoint=lease;startIfReady();}});
+            ui.post(()->{if(!closed){endpoint=lease;subtitleFontDirectory=fontDirectory;startIfReady();}});
         }catch(Exception error){notice("媒体源连接失败。");}
     }
 
@@ -116,21 +121,24 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     private void option(String name,String value){
         if(MPVLib.setOptionString(name,value)<0)throw new IllegalStateException(name);
     }
-    private void configureSubtitleFont(){
-        File directory=getDir("mpv-font",MODE_PRIVATE);
+    private File prepareSubtitleFont() throws IOException {
+        File directory=getDir("mpv-subtitles",MODE_PRIVATE);
         File fallback=new File(directory,"subfont.ttf");
-        if(!fallback.exists()){
-            // API 21 vendors use different names for the system Chinese fallback.
-            for(String name:new String[]{"NotoSansCJK-Regular.ttc","NotoSansHans-Regular.otf",
-                    "NotoSansSC-Regular.otf","DroidSansFallback.ttf","Roboto-Regular.ttf"}){
-                File font=new File("/system/fonts",name);
-                if(!font.canRead())continue;
-                try{android.system.Os.symlink(font.getPath(),fallback.getPath());}
-                catch(android.system.ErrnoException ignored){continue;}
-                break;
+        if(fallback.isFile())return directory;
+        File staging=File.createTempFile("subfont-",".tmp",directory);
+        try{
+            try(InputStream input=getAssets().open("mpv/subfont.ttf");
+                FileOutputStream output=new FileOutputStream(staging)){
+                byte[] buffer=new byte[32768];
+                int count;
+                while((count=input.read(buffer))!=-1){
+                    scope.check();
+                    output.write(buffer,0,count);
+                }
             }
-        }
-        option("config-dir",directory.getPath());
+            if(!staging.renameTo(fallback))throw new IOException("Could not prepare subtitle font");
+        }finally{staging.delete();}
+        return directory;
     }
 
     private void startIfReady(){
@@ -140,7 +148,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             MPVLib.create(getApplicationContext());
             created=true;
             option("msg-level","all=no");
-            configureSubtitleFont();
+            option("config-dir",subtitleFontDirectory.getPath());
             option("demuxer-max-bytes","33554432");option("demuxer-max-back-bytes","4194304");
             option("vo","gpu");option("gpu-context","android");option("opengl-es","yes");
             option("ao","audiotrack");option("hwdec","auto");option("idle","yes");

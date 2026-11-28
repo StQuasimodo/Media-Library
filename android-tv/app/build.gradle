@@ -48,12 +48,14 @@ android {
 }
 
 def mpvLibs = layout.buildDirectory.dir('generated/mpvJni')
+def mpvAssets = layout.buildDirectory.dir('generated/mpvAssets')
 def prepareMpv = tasks.register('prepareMpvLibraries', Exec) {
     inputs.file('../../scripts/prepare-tv-mpv.py')
-    outputs.dir(mpvLibs)
-    commandLine 'python3', '../../scripts/prepare-tv-mpv.py', mpvLibs.get().asFile
+    outputs.dirs(mpvLibs, mpvAssets)
+    commandLine 'python3', '../../scripts/prepare-tv-mpv.py', mpvLibs.get().asFile, mpvAssets.get().asFile
 }
 android.sourceSets.main.jniLibs.srcDir(mpvLibs)
+android.sourceSets.main.assets.srcDir(mpvAssets)
 tasks.named('preBuild').configure { dependsOn prepareMpv }
 
 dependencies {

@@ -38,6 +38,7 @@ with zipfile.ZipFile(apk) as archive:
             assert f'lib/{abi}/{library}' in native
     assert 'assets/licenses/LGPL-2.1.txt' in names
     assert 'assets/licenses/NOTICE.txt' in names
+    assert hashlib.sha256(archive.read('assets/mpv/subfont.ttf')).hexdigest() == '75048bc128cdaf5f840814717aef634c001a1e8613c3298415d295e30e132ca2'
     for name in names:
         if re.fullmatch(r'classes\d*\.dex', name):
             assert archive.read(name)[:8] == b'dex\n035\x00', 'DEX must work on API 21/22'

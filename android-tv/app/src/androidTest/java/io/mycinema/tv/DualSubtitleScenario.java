@@ -60,41 +60,52 @@ final class DualSubtitleScenario {
         waitFor(()->primary.equals(MPVLib.getPropertyString("sub-text"))
             &&secondary.equals(MPVLib.getPropertyString("secondary-sub-text")),"pair "+index);
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-        Thread.sleep(300);
-        Bitmap capture=test.getUiAutomation().takeScreenshot();
-        if(capture==null)throw new AssertionError("dual subtitle screenshot");
-        try(FileOutputStream output=new FileOutputStream(new File(activity.getFilesDir(),"dual-"+index+".png"))){
-            capture.compress(Bitmap.CompressFormat.PNG,100,output);
-            for(int slot=0;slot<2;slot++){
-                String visibility=slot==0?"sub-visibility":"secondary-sub-visibility";
-                MPVLib.setPropertyBoolean(visibility,false);
-                try{
-                    final boolean lower=slot==0;
-                    waitFor(()->{
-                        Bitmap single=test.getUiAutomation().takeScreenshot();
-                        if(single==null)return false;
-                        try{return changedInSubtitleBand(capture,single,lower);}
-                        finally{single.recycle();}
-                    },"visible "+visibility+" pair "+index);
-                }finally{MPVLib.setPropertyBoolean(visibility,true);}
-                Thread.sleep(250);
-            }
-        }finally{capture.recycle();}
+        waitFor(()->rendered(true,true),"both subtitle overlays for pair "+index);
+        for(int slot=0;slot<2;slot++){
+            String visibility=slot==0?"sub-visibility":"secondary-sub-visibility";
+            MPVLib.setPropertyBoolean(visibility,false);
+            try{
+                final boolean hidePrimary=slot==0;
+                waitFor(()->rendered(!hidePrimary,hidePrimary),"only the selected overlay hides for pair "+index);
+            }finally{MPVLib.setPropertyBoolean(visibility,true);}
+        }
+        waitFor(()->{
+            Bitmap capture=test.getUiAutomation().takeScreenshot();
+            if(capture==null)return false;
+            try{
+                if(!showsSubtitles(capture,true,true))return false;
+                try(FileOutputStream output=new FileOutputStream(new File(activity.getFilesDir(),"dual-"+index+".png"))){
+                    return capture.compress(Bitmap.CompressFormat.PNG,100,output);
+                }
+            }finally{capture.recycle();}
+        },"capture both rendered subtitles for pair "+index);
     }
-    // With a paused frame and hidden controls only the selected subtitle should disappear.
-    private static boolean changedInSubtitleBand(Bitmap both,Bitmap single,boolean lower){
-        int h=both.getHeight(),w=both.getWidth(),changed=0,other=0;
-        int[] a=new int[w],b=new int[w];
-        for(int y=0;y<h;y+=2){
-            both.getPixels(a,0,w,0,y,w,1);
-            single.getPixels(b,0,w,0,y,w,1);
-            for(int x=w/10;x<w*9/10;x+=2){
-                if(a[x]==b[x])continue;
-                if((y>=h/2)==lower)changed++;
-                else other++;
+
+    private boolean rendered(boolean primary,boolean secondary){
+        Bitmap image=test.getUiAutomation().takeScreenshot();
+        if(image==null)return false;
+        try{return showsSubtitles(image,primary,secondary);}
+        finally{image.recycle();}
+    }
+
+    // This fixture has no white marks in the middle of either subtitle band.
+    // Exclude the timestamp on the left and the system navigation area at the bottom.
+    private static boolean showsSubtitles(Bitmap image,boolean primary,boolean secondary){
+        int h=image.getHeight(),w=image.getWidth();
+        return whiteText(image,w,h/2,h*9/10)==primary && whiteText(image,w,0,h/4)==secondary;
+    }
+
+    private static boolean whiteText(Bitmap image,int width,int top,int bottom){
+        int[] row=new int[width];
+        int white=0;
+        for(int y=top;y<bottom;y+=2){
+            image.getPixels(row,0,width,0,y,width,1);
+            for(int x=width/6;x<width*5/6;x+=2){
+                int color=row[x];
+                if(((color>>16)&255)>=224 && ((color>>8)&255)>=224 && (color&255)>=224 && ++white>=80)return true;
             }
         }
-        return changed>=80 && other<changed/4;
+        return false;
     }
 
     long run()throws Exception{

@@ -209,7 +209,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         List<String> labels=new ArrayList<>(); List<Integer> ids=new ArrayList<>();
         labels.add("关闭");ids.add(-1);
         Integer count=MPVLib.getPropertyInt("track-list/count");
-        Integer active=MPVLib.getPropertyInt(properties[slot]);
+        String active=MPVLib.getPropertyString(properties[slot]);
         int selected=0;
         for(int n=0;count!=null&&n<count;n++){
             String prefix="track-list/"+n+"/";
@@ -220,7 +220,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             String title=MPVLib.getPropertyString(prefix+"title"),lang=MPVLib.getPropertyString(prefix+"lang");
             labels.add((ext?"外挂 ":"内嵌 ")+id+(lang==null?"":" · "+lang)+(title==null?"":" · "+title));
             ids.add(id);
-            if(id.equals(active))selected=ids.size()-1;
+            if(id.toString().equals(active))selected=ids.size()-1;
         }
         labels.add("选择同目录外挂字幕");
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle(slot==0?"选择主字幕":"选择副字幕")
@@ -231,7 +231,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     }
     private void select(int slot,int id){
         selectionEpoch[slot]++;
-        if(id>0 && Integer.valueOf(id).equals(MPVLib.getPropertyInt(properties[1-slot]))){
+        if(id>0 && Integer.toString(id).equals(MPVLib.getPropertyString(properties[1-slot]))){
             status.setText("这条轨道已用于另一条字幕。");return;
         }
         MPVLib.command(new String[]{"set",properties[slot],id<0?"no":Integer.toString(id)});

@@ -2,10 +2,8 @@ package io.mycinema.tv;
 
 import android.app.Instrumentation;
 import android.graphics.Bitmap;
-import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import is.xyz.mpv.MPVLib;
 import java.io.File;
@@ -25,25 +23,24 @@ final class DualSubtitleScenario {
         tap(label,false);
     }
     private void tap(String label,boolean scroll)throws Exception{
-        Rect rect=new Rect();
         waitFor(()->{
             AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
             if(root==null)return false;
             for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
                 CharSequence value=node.getText();
-                if(value!=null&&(value.toString().equals(label)||value.toString().startsWith(label+" ·"))){
-                    node.getBoundsInScreen(rect);if(node.isVisibleToUser()&&!rect.isEmpty())return true;
-                }
+                if(value!=null&&(value.toString().equals(label)||value.toString().startsWith(label+" ·"))
+                    && node.isVisibleToUser() && click(node))return true;
             }
             if(scroll)scrollForward(root);
             return false;
         },label);
-        long now=SystemClock.uptimeMillis();
-        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
-            MotionEvent event=MotionEvent.obtain(now,SystemClock.uptimeMillis(),action,rect.centerX(),rect.centerY(),0);
-            test.sendPointerSync(event);event.recycle();
-        }
         test.waitForIdleSync();
+    }
+    private boolean click(AccessibilityNodeInfo node){
+        for(AccessibilityNodeInfo target=node;target!=null;target=target.getParent()){
+            if(target.isClickable()&&target.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+        }
+        return false;
     }
     private boolean scrollForward(AccessibilityNodeInfo node){
         if(node.isScrollable()&&node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true;

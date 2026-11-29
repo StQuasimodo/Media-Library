@@ -4,6 +4,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -145,6 +146,11 @@ final class DetailPlaybackScenario {
                 check(labels.equals(Arrays.asList("第 1 集","第 2 集","第 10 集")),"numeric episode order, duplicate versions and ambiguous records");
                 check(detail.findViewById(R.id.detail_season)!=null,"imported same-series seasons have a picker");
                 check(detail.findViewById(R.id.detail_version).isShown(),"multiple versions are on a separate action");
+                await(()->detail.hasWindowFocus()&&visible("继续播放第 1 集")
+                    &&visible("音轨")&&visible("字幕")&&visible("选集"),"detail controls are visible on screen");
+                test.waitForIdleSync();
+                Thread.sleep(650);
+                verifyFirstScreen();
                 screenshot("detail-playback");
 
                 for(int step=0;step<4;step++)key(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -217,6 +223,25 @@ final class DetailPlaybackScenario {
                 library.remove(otherSeason);
             }
         }
+    }
+
+    private void verifyFirstScreen(){
+        int[] ids={R.id.detail_primary,R.id.detail_audio,R.id.detail_subtitles,R.id.detail_episodes,R.id.detail_version};
+        test.runOnMainSync(()->{
+            int left=-1,center=-1;
+            for(int id:ids){
+                Rect bounds=new Rect();
+                View view=detail.findViewById(id);
+                check(view!=null&&view.getGlobalVisibleRect(bounds),"play, audio, subtitles, episodes and version are all on screen");
+                check(bounds.left>left,"action row preserves left-to-right order");
+                check(center<0||Math.abs(center-bounds.centerY())<4,"actions share one row");
+                left=bounds.left;
+                center=bounds.centerY();
+            }
+            Rect episodes=new Rect();
+            check(detail.findViewById(R.id.detail_episode_rail).getGlobalVisibleRect(episodes)&&episodes.top>center,
+                "episode rail is visible directly below actions");
+        });
     }
 
     private void screenshot(String name)throws Exception{

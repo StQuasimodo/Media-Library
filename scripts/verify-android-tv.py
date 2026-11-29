@@ -12,8 +12,10 @@ out = Path('.harness/android-tv-package')
 badging = (out / 'badging.txt').read_text()
 signature = (out / 'signature.txt').read_text()
 assert "sdkVersion:'21'" in badging
-version = re.search(r"versionName '([^']+)'", Path('android-tv/app/build.gradle').read_text()).group(1)
+identity = json.loads(Path('android-tv/version.json').read_text())
+version, version_code = identity['versionName'], identity['versionCode']
 assert f"versionName='{version}'" in badging
+assert f"versionCode='{version_code}'" in badging
 assert 'Verified using v1 scheme (JAR signing): true' in signature
 assert 'io.mycinema.tv' in badging
 signer = re.search(r'certificate SHA-256 digest: ([0-9a-f]+)', signature).group(1)
@@ -44,7 +46,7 @@ with zipfile.ZipFile(apk) as archive:
             assert archive.read(name)[:8] == b'dex\n035\x00', 'DEX must work on API 21/22'
             assert b'BackupTestProvider' not in archive.read(name), 'Test document provider must never ship in the app'
 report = {
-    'version': version, 'developmentBuild': True, 'minSdk': 21, 'targetSdk': 35,
+    'version': version, 'versionCode': version_code, 'developmentBuild': True, 'minSdk': 21, 'targetSdk': 35,
     'v1SignatureVerified': True, 'nativeLibraries': True, 'cpuAbiIndependent': False,
     'nativeAbis': ['armeabi-v7a','x86'], 'player': 'LibVLC 3.7.7', 'dualSubtitlePlayer': 'mpv-android 2024-11-16',
     'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),

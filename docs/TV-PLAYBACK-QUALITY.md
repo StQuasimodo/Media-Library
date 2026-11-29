@@ -81,3 +81,7 @@
 构建源码 `87b2206`，Android 5.1 API 22/x86 完整回归通过。使用正常播放菜单启动双字幕模式，实际显示内嵌＋内嵌、内嵌＋外挂、外挂＋外挂和外挂＋内嵌四种组合。逐条关闭字幕时，截图中的另一条字幕仍可见。通过同名 ASS 自动匹配、SRT 手选、中文和英文同屏、遥控器暂停和定位、恢复播放及返回原播放器续播。外部 WebDAV 的单轨和夸克 HLS 备份恢复回归也通过。[报告与四张原始截图](https://github.com/StQuasimodo/Media-Library/actions/runs/46163897756/artifacts/15271387058)
 
 在 12 Mb/s 共享链路中，8.24 Mb/s 的 720p 和 8.25 Mb/s 的 1080p 各在约 12 秒内显示 352 帧，未记录丢帧，最长出帧空档均为 605 毫秒。24.42 Mb/s 的 1080p 在同一链路出现 4.618 秒出帧空档，在带宽充足时最长空档为 607 毫秒。45.08 Mb/s 的 4K HEVC Main10 在高带宽组 12.025 秒内显示 110 帧，未达到连续播放门槛。ARMv7 通过 APK 封装和运行库检查，目标电视与真实夸克会话仍待实机验收。[签名 APK](https://github.com/StQuasimodo/Media-Library/actions/runs/46163897756/artifacts/15271152856)
+
+## 0.3.0-alpha.22 电视详情播放入口
+
+构建源码 `cddb5ea`。Android 5.1 API 22/x86 完整回归通过。遥控器测试确认播放、音轨、字幕、选集与版本同排可见，集卡在该行下方。夹具的第 1、2、10 集按数值排序，第 1 集的两份资源共用一张集卡，切换版本分别读取各自的续播进度。用例实际切换了内置播放器音轨，并验证字幕入口、按集起播和退出后的焦点恢复。原有双字幕和播放回归通过。测试截图使用没有缓存宣传图的夹具收藏。[截图与原始报告](https://github.com/StQuasimodo/Media-Library/actions/runs/46228800262/artifacts/15297691263) · [签名 APK](https://github.com/StQuasimodo/Media-Library/actions/runs/46228800262/artifacts/15297517863)

@@ -4,7 +4,7 @@
 
 ![My Cinema](artifacts/product/2026-11-15/home.png)
 
-[Windows 预览版 1.3.1-beta.1](https://github.com/StQuasimodo/Media-Library/releases/tag/v1.3.1-beta.1) · [Android TV 预览版 0.3.3-alpha.1](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.3-alpha.1) · [界面预览](docs/GALLERY.md) · [使用指南](docs/USAGE.md)
+[Windows 预览版 1.3.1-beta.1](https://github.com/StQuasimodo/Media-Library/releases/tag/v1.3.1-beta.1) · [Android TV 预览版 0.3.4-alpha.1](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.4-alpha.1) · [界面预览](docs/GALLERY.md) · [使用指南](docs/USAGE.md)
 
 ## 让收藏值得重看
 
@@ -23,6 +23,6 @@
 
 ## 了解更多
 
-[电脑到电视迁移](docs/DESKTOP-TV-TRANSFER.md) · [安装与配置](docs/USAGE.md) · [电脑端夸克匹配](docs/QUARK-MATCHING.md) · [电视端夸克扫描与匹配](docs/TV-QUARK-SCAN.md) · [视觉设计](docs/DESIGN.md) · [开发指南](docs/DEVELOPMENT.md) · [全部文档](docs/README.md)
+[电脑到电视迁移](docs/DESKTOP-TV-TRANSFER.md) · [安装与配置](docs/USAGE.md) · [电脑端夸克匹配](docs/QUARK-MATCHING.md) · [电视端夸克扫描与匹配](docs/TV-QUARK-SCAN.md) · [电视播放器性能与截图](docs/TV-PLAYBACK-PERFORMANCE.md) · [视觉设计](docs/DESIGN.md) · [开发指南](docs/DEVELOPMENT.md) · [全部文档](docs/README.md)
 
 个人非商业项目。影视资料与图片来自TMDB；本产品未获得TMDB的认可或认证。

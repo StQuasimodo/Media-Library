@@ -44,7 +44,7 @@ public final class MediaBrowserActivity extends Activity {
         if(source.isEmpty()){
             content.addView(text("选择夸克文件夹，电视会自动转换为本机WebDAV影视源并内置播放。无需NAS或电脑。",15));
             button(sources.connected("quark")?(CinemaApplication.dav(this).enabled()?"夸克 WebDAV · 浏览影视源":"选择夸克文件夹并生成WebDAV"):"连接夸克账号，生成WebDAV影视源",()->{if(sources.connected("quark"))open("quark");else startActivityForResult(new Intent(this,QuarkLoginActivity.class),1);});
-            if(CinemaApplication.dav(this).enabled()){content.addView(text("夸克WebDAV："+CinemaApplication.dav(this).name()+" · "+(CinemaApplication.dav(this).running()?"本机服务运行中":"使用时自动启动"),15));button("查看本机WebDAV连接",this::davInfo);button("更换夸克影视文件夹",this::selectQuarkFolder);button("停止夸克WebDAV",()->{CinemaApplication.dav(this).disable();render();});}
+            if(CinemaApplication.dav(this).enabled()){button("夸克扫描与匹配",this::scanDashboard);content.addView(text("夸克WebDAV："+CinemaApplication.dav(this).name()+" · "+(CinemaApplication.dav(this).running()?"本机服务运行中":"使用时自动启动"),15));button("查看本机WebDAV连接",this::davInfo);button("更换夸克影视文件夹",this::selectQuarkFolder);button("停止夸克WebDAV",()->{CinemaApplication.dav(this).disable();render();});}
             if(sources.connected("quark"))button("重新登录夸克",()->startActivityForResult(new Intent(this,QuarkLoginActivity.class),1));
             button(sources.connected("webdav")?"其他WebDAV服务 · 浏览文件夹":"连接其他WebDAV服务（可选）",()->{if(sources.connected("webdav"))open("webdav");else configureDav();});
             if(sources.connected("webdav"))button("重新配置WebDAV",this::configureDav);
@@ -52,6 +52,7 @@ public final class MediaBrowserActivity extends Activity {
             content.addView(text("内置播放使用VideoLAN LibVLC 3.7.7（LGPL-2.1）。",13));button("开源许可与源码",()->new AlertDialog.Builder(this).setTitle("VideoLAN LibVLC / OkHttp").setMessage("LibVLC 3.7.7 · LGPL-2.1\nhttps://code.videolan.org/videolan/vlc\nhttps://code.videolan.org/videolan/vlc-android\n\nOkHttp 3.12.13 / Okio · Apache-2.0\nhttps://github.com/square/okhttp\n\n许可与完整源码说明见 My Cinema 的 GitHub 项目文档。").setPositiveButton("关闭",null).show());button("返回收藏",this::finish);return;
         }
         button("返回媒体源",()->{source="";history.clear();render();});
+        if(source.equals("quark")&&!selectingQuark)button("夸克扫描与匹配",this::scanDashboard);
         if(!source.equals("quark")||!selectingQuark)button("扫描此文件夹并匹配收藏",this::scan);
         if(source.equals("quark")&&selectingQuark)button("将此文件夹转换为WebDAV影视源",()->activateQuark(null));
         if(!source.equals("quark"))button("记住此文件夹",()->{getPreferences(0).edit().putString(source+"Folder",parent).putString(source+"Name",folder).apply();status.setText("已记住文件夹；下次浏览将从这里开始。");});
@@ -62,7 +63,12 @@ public final class MediaBrowserActivity extends Activity {
         final String selectedSource=source,selectedParent=parent,selectedName=folder;final boolean choosing=selectingQuark;final int page=generation;final java.util.Map<String,String> badges=new java.util.HashMap<>();
         job("读取目录…",(driver,scope)->{
             List<MediaSources.Entry> rows=selectedSource.equals("quark")&&choosing?driver.rawQuarkList(selectedParent):driver.list(selectedSource,selectedParent),visible=new ArrayList<>();List<Library.Item> films=selectedSource.equals("quark")&&choosing?java.util.Collections.emptyList():library.list("","","","","recent");
-            for(MediaSources.Entry row:rows)if(row.directory||row.video()){scope.check();visible.add(row);if(row.video()&&!(selectedSource.equals("quark")&&choosing)){JSONObject saved=catalog.put(row,ResourceName.match(row.name,selectedName,films));JSONObject imported=saved.optJSONObject("desktopMatch");if(imported!=null&&imported.optBoolean("pending"))badges.put(row.key(),"待原目录确认   ");else if(saved.optBoolean("ignored"))badges.put(row.key(),"已忽略匹配   ");}}return visible;
+            for(MediaSources.Entry row:rows)if(row.directory||row.video()){scope.check();visible.add(row);if(row.video()&&!(selectedSource.equals("quark")&&choosing)){JSONObject saved=selectedSource.equals("quark")?catalog.get(row.key()):null;
+                JSONObject previous=saved==null?null:saved.optJSONObject("desktopMatch");
+                if(saved==null||previous!=null&&previous.optBoolean("pending")){
+                    saved=catalog.put(row,ResourceName.match(row.name,selectedName,films));
+                }
+                JSONObject imported=saved.optJSONObject("desktopMatch");if(imported!=null&&imported.optBoolean("pending"))badges.put(row.key(),"待原目录确认   ");else if(saved.optBoolean("ignored"))badges.put(row.key(),"已忽略匹配   ");}}return visible;
         },rows->{String[] labels=new String[rows.size()];for(int i=0;i<rows.size();i++){MediaSources.Entry row=rows.get(i);labels[i]=(row.directory?"文件夹   ":badges.containsKey(row.key())?badges.get(row.key()):"")+row.name;}
             list.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
             list.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> parent,View view,int n,long id){folderSelection.put(selectedSource+":"+choosing+":"+selectedParent,n);}public void onNothingSelected(android.widget.AdapterView<?> parent){}});list.setSelection(Math.min(Math.max(0,rows.size()-1),folderSelection.containsKey(selectedSource+":"+choosing+":"+selectedParent)?folderSelection.get(selectedSource+":"+choosing+":"+selectedParent):0));
@@ -102,6 +108,7 @@ public final class MediaBrowserActivity extends Activity {
     private void activateQuark(Runnable after){final String id=parent,name=folder;job("生成夸克WebDAV影视源…",(driver,scope)->{CinemaApplication.dav(this).enable(id,name,scope);return true;},done->{selectingQuark=false;history.clear();parent=id;folder=name;render();if(after!=null)after.run();});}
     private void davInfo(){try{new AlertDialog.Builder(this).setTitle("电视本机WebDAV").setMessage(CinemaApplication.dav(this).connectionInfo()+"\n\n内置播放器自动使用此连接，无需另填服务地址。这里的密码是临时本机密码，不是夸克账号密码。").setPositiveButton("关闭",null).show();}catch(Exception error){status.setText("请先连接夸克并选择影视文件夹。");}}
     private void associate(String key){List<Library.Item> films=library.list("","","","","title_asc");if(films.isEmpty()){status.setText("请先在影视库添加作品，再关联文件。");return;}String[] labels=new String[films.size()];for(int i=0;i<labels.length;i++)labels[i]=films.get(i).title();new AlertDialog.Builder(this).setTitle("选择收藏作品").setItems(labels,(dialog,n)->{catalog.associate(key,films.get(n).id());status.setText("已关联到《"+films.get(n).title()+"》。");}).setNegativeButton("返回",null).show();}
+    private void scanDashboard(){startActivity(new Intent(this,QuarkScanActivity.class));}
     private void scan(){final String selectedSource=source,selectedParent=parent,selectedName=folder;job("扫描目录并匹配收藏…",(driver,scope)->{
         scope.background();
         List<Library.Item> films=library.list("","","","","recent");List<MediaSources.Entry> videos=new ArrayList<>();List<String> matches=new ArrayList<>();ArrayDeque<String[]> queue=new ArrayDeque<>();queue.add(new String[]{selectedParent,selectedName,"0"});Set<String> seen=new HashSet<>();

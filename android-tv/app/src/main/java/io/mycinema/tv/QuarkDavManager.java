@@ -12,8 +12,12 @@ import okhttp3.HttpUrl;
 /** Persists only the chosen folder. Local URL/password are regenerated when the server starts. */
 final class QuarkDavManager {
     private final Context context;private final SharedPreferences prefs;
+    private long generation;
     private PlaybackRelay server;private QuarkDavTree tree;
     QuarkDavManager(Context context){this.context=context.getApplicationContext();prefs=context.getSharedPreferences("quark-dav",Context.MODE_PRIVATE);}
+    synchronized long generation(){return generation;}
+    synchronized void credentialsChanged(){generation++;stop();}
+    synchronized void invalidateDirectoryCache(){if(tree!=null)tree.invalidate();}
     boolean enabled(){return prefs.getBoolean("enabled",false);}
     String rootId(){return prefs.getString("folderId","0");}
     String name(){return prefs.getString("folderName","夸克影视");}
@@ -27,9 +31,9 @@ final class QuarkDavManager {
     void enable(String id,String name,NetworkScope scope) throws Exception {
         if(id.isEmpty()||id.length()>1024||name.isEmpty()||name.length()>1024)throw new IllegalArgumentException("请选择有效的夸克文件夹。");
         new MediaSources(context).withScope(scope).rawQuarkList(id); // Failed/cancelled selection keeps the prior mount.
-        synchronized(this){scope.check();if(!prefs.edit().putString("folderId",id).putString("folderName",name).putBoolean("enabled",true).commit())throw new IllegalStateException("无法保存夸克WebDAV文件夹。");stop();ensure();}
+        synchronized(this){scope.check();if(!prefs.edit().putString("folderId",id).putString("folderName",name).putBoolean("enabled",true).commit())throw new IllegalStateException("无法保存夸克WebDAV文件夹。");generation++;stop();ensure();}
     }
-    synchronized void disable(){stop();prefs.edit().clear().apply();}
+    synchronized void disable(){generation++;stop();prefs.edit().clear().apply();}
     synchronized void stop(){if(server!=null)server.close();server=null;tree=null;}
     private synchronized PlaybackRelay ensure() throws Exception {
         if(!enabled())throw new IllegalStateException("请先选择夸克文件夹并启用WebDAV。");
@@ -59,7 +63,9 @@ final class QuarkDavManager {
         PlaybackRelay active;QuarkDavTree mounted;synchronized(this){active=ensure();mounted=tree;}
         String id=Json.text(file,"fileId"),relative=Json.text(file,"davPath");
         if(!Json.text(file,"davRoot").equals(mounted.rootId)||relative.isEmpty())relative=mounted.locate(id,scope);
-        QuarkDavTree.Node node=mounted.resolve(relative,scope);if(node.entry.directory||!node.entry.id.equals(id))throw new IllegalStateException("该资源不在已选择的夸克WebDAV文件夹中。");
+        QuarkDavTree.Node node;
+        try{node=mounted.resolve(relative,scope);}catch(QuarkDavTree.Missing moved){relative=mounted.locate(id,scope);node=mounted.resolve(relative,scope);}
+        if(node.entry.directory||!node.entry.id.equals(id))throw new IllegalStateException("该资源不在已选择的夸克WebDAV文件夹中。");
         Map<String,String> headers=new LinkedHashMap<>();headers.put("Authorization",active.authorization());return new MediaSources.Lease(HttpUrl.parse(active.url()+relative),headers);
     }
     PlaybackRelay.Session openPlayback(JSONObject file,NetworkScope scope) throws Exception {

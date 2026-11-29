@@ -166,6 +166,9 @@ def serve(root, log):
                 if state.get('subtitles') and len(fids)==1 and fids[0] in SUBTITLE_FILES:
                     self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/'+fids[0]}]})
                     return
+                if state['mode'].startswith('scan_') and fids == ['scan-matrix']:
+                    self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/movie.mp4'}]})
+                    return
                 if fids != ['movie-file']:
                     self.reply({},400)
                     return
@@ -416,7 +419,7 @@ def serve(root, log):
                     state['cloudMode']=cloud
                     mode = query.get('mode', [state['mode']])[0]
                     fault=query.get('fault',['none'])[0]
-                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400']:
+                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400']:
                         self.reply({'error': 'invalid fixture mode'}, 400)
                         return
                     target=None
@@ -477,6 +480,31 @@ def serve(root, log):
                                 rows.extend({'fid':fid,'file_name':name,'file':True,'size':len(data)}
                                             for fid,(name,data) in SUBTITLE_FILES.items() if fid!='subtitle-external')
                         else:rows=[]
+                    if state['mode'].startswith('scan_'):
+                        changed = state['mode'] != 'scan_initial'
+                        def folder(fid, name):
+                            return {'fid':fid,'file_name':name,'file':False}
+                        def video(fid, name, stamp=1):
+                            return {'fid':fid,'file_name':name,'file':True,'size':(root/'sample.mp4').stat().st_size,'updated_at':stamp}
+                        if parent == '0':
+                            rows = [folder('scan-root','影视')]
+                        elif parent == 'scan-root':
+                            rows = [folder('scan-a','电影'),folder('scan-b','Breaking Bad (2008)')]
+                        elif parent == 'scan-a':
+                            rows = [video('scan-matrix','The.Matrix.1999.2160p.HEVC.mp4' if changed else 'The.Matrix.1999.1080p.H264.mp4'),
+                                    video('scan-review','The.Matrix.720p.H264.mp4'),video('scan-ignored','Unknown.Title.2024.mp4',2 if changed else 1)]
+                            if not changed: rows.append(video('scan-missing','Another.Unknown.2023.mp4'))
+                        elif parent == 'scan-b':
+                            if state['mode'] == 'scan_partial':
+                                self.reply({},503)
+                                return
+                            rows = [folder('scan-season','Season 2')]
+                            if changed: rows.append(video('scan-manual','Unrelated.Rename.2000.mp4'))
+                        elif parent == 'scan-season':
+                            rows = [video('scan-episode','01.mp4')]
+                            if changed: rows.append(video('scan-added','02.mp4'))
+                        else: rows = []
+                        if not changed and parent == 'scan-a': rows.append(video('scan-manual','Manual.Source.2001.mp4'))
                     self.reply({'status':200,'code':0,'data':{'list':rows},'metadata':{'_total':len(rows)}})
                 return
             path = uri.path.removeprefix('/3')
@@ -521,7 +549,7 @@ def serve(root, log):
             elif path == '/search/tv':
                 self.reply({'results': [series] if query.get('query', [''])[0].lower() in ['breaking bad', '绝命毒师'] else []})
             elif path == '/search/movie':
-                self.reply({'results': [movie] if query.get('query', [''])[0].lower() in ['matrix', '黑客帝国'] else []})
+                self.reply({'results': [movie] if query.get('query', [''])[0].lower() in ['matrix', 'the matrix', '黑客帝国'] else []})
             elif path == '/tv/1396':
                 self.reply(series)
             elif path.startswith('/tv/1396/season/'):

@@ -42,6 +42,7 @@ final class QuarkDavTree {
         synchronized(cache){cache.put(id,new Cached(rows));int count=0;for(Cached value:cache.values())count+=value.entries.size();while(cache.size()>8||count>12000){String first=cache.keySet().iterator().next();count-=cache.remove(first).entries.size();}}
         return rows;
     }
+    void invalidate(){synchronized(cache){cache.clear();}synchronized(paths){paths.clear();paths.put(rootId,"");}}
     Node root(){return new Node(new MediaSources.Entry("quark",rootId,name,"",true,0),"");}
     Node resolve(String relative) throws Exception {try(NetworkScope scope=new NetworkScope()){return resolve(relative,scope);}}
     Node resolve(String relative,NetworkScope scope) throws Exception {

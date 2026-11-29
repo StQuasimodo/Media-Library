@@ -92,10 +92,24 @@ public final class MainActivity extends Activity {
         if(state!=null){screen=state.getString("screen","home");value=state.getString("value","");focusedFilm=state.getString("focused","");detailSelectedFilm=state.getString("detailFilm","");detailSelectedResource=state.getString("detailResource","");detailReturnFocus=state.getString("detailReturn","");if(screen.equals("candidate")||screen.equals("seasons"))screen="home";}
         show(screen,value);
     }
-    @Override protected void onPause(){resumed=false;super.onPause();}
+    private int scannerCollectionRevision;
+    private final Runnable scanLibraryRefresh=new Runnable(){
+        @Override public void run(){
+            if(!resumed||disposed||body==null)return;
+            int latest=CinemaApplication.scanner(MainActivity.this).collectionRevision();
+            if(latest!=scannerCollectionRevision&&hasWindowFocus()&&!working
+                    &&(screen.equals("home")||screen.equals("library")||screen.equals("watchlist")||screen.equals("collection")||screen.equals("folder"))){
+                scannerCollectionRevision=latest;
+                show(screen,value);
+            }
+            body.postDelayed(this,1500);
+        }
+    };
+    @Override protected void onPause(){resumed=false;if(body!=null)body.removeCallbacks(scanLibraryRefresh);super.onPause();}
     @Override protected void onResume(){
         super.onResume();
         resumed=true;
+        if(body!=null)body.post(scanLibraryRefresh);
         if(body==null||!screen.equals("film"))return;
         show(screen,value);
         String restore=detailReturnFocus;

@@ -32,9 +32,10 @@ final class MediaSources {
     static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build();
     static final class Entry {
-        final String source,id,name,parent,davPath,davRoot;final boolean directory;final long size;
+        final String source,id,name,parent,davPath,davRoot;final boolean directory;final long size;final String revision;
         Entry(String source,String id,String name,String parent,boolean directory,long size){this(source,id,name,parent,directory,size,"","");}
-        Entry(String source,String id,String name,String parent,boolean directory,long size,String davPath,String davRoot){this.source=source;this.id=id;this.name=name;this.parent=parent;this.directory=directory;this.size=size;this.davPath=davPath;this.davRoot=davRoot;}
+        Entry(String source,String id,String name,String parent,boolean directory,long size,String davPath,String davRoot){this(source,id,name,parent,directory,size,davPath,davRoot,"");}
+        Entry(String source,String id,String name,String parent,boolean directory,long size,String davPath,String davRoot,String revision){this.revision=revision;this.source=source;this.id=id;this.name=name;this.parent=parent;this.directory=directory;this.size=size;this.davPath=davPath;this.davRoot=davRoot;}
         boolean video(){return !directory&&name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(mkv|mp4|m4v|avi|mov|ts|m2ts|mts|wmv|webm|mpg|mpeg|flv)$");}
         String key(){return source+":"+id;}
         JSONObject json(){JSONObject data=new JSONObject();Json.put(data,"source",source);Json.put(data,"fileId",id);Json.put(data,"name",name);Json.put(data,"parent",parent);Json.put(data,"size",size);Json.put(data,"key",key());if(!davPath.isEmpty()){Json.put(data,"davPath",davPath);Json.put(data,"davRoot",davRoot);}return data;}
@@ -81,7 +82,7 @@ final class MediaSources {
     }
     void saveQuark(String cookie) throws Exception {
         validateCookie(cookie);QuarkDavManager mounted=CinemaApplication.dav(context);loginCookie=cookie;
-        try{listQuark(cookie,"0");if(mounted.enabled())listQuark(loginCookie,mounted.rootId());scope.check();quark.save(loginCookie);mounted.stop();}finally{loginCookie=null;}
+        try{listQuark(cookie,"0");if(mounted.enabled())listQuark(loginCookie,mounted.rootId());scope.check();quark.save(loginCookie);mounted.credentialsChanged();}finally{loginCookie=null;}
 
     }
     private static void validateCookie(String cookie){if(cookie.isEmpty()||cookie.length()>20000||!cookie.matches("[\\x20-\\x7e]+"))throw new IllegalArgumentException("尚未取得可用的夸克登录状态。");}
@@ -135,7 +136,7 @@ final class MediaSources {
             JSONObject metadata=data.optJSONObject("metadata");int expected=metadata==null?-1:metadata.optInt("_total",-1);
             JSONObject payload=data.optJSONObject("data");JSONArray rows=payload==null?null:payload.optJSONArray("list");
             if(rows==null||expected<0||expected>10000||(total>=0&&total!=expected))throw new IllegalStateException("夸克目录不完整或读取期间发生变化，请重试。");total=expected;
-            for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);String id=Json.text(row,"fid"),name=Json.text(row,"file_name");if(id.isEmpty()||name.isEmpty()||!row.has("file")||!seen.add(id))throw new IllegalStateException("夸克目录分页异常，未保存本次扫描。");items.add(new Entry("quark",id,name,parent,!row.getBoolean("file"),row.optLong("size",0)));}
+            for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);String id=Json.text(row,"fid"),name=Json.text(row,"file_name");if(id.isEmpty()||name.isEmpty()||!row.has("file")||!seen.add(id))throw new IllegalStateException("夸克目录分页异常，未保存本次扫描。");String revision=row.optString("updated_at","")+"|"+row.optString("l_updated_at","")+"|"+row.optString("md5","");items.add(new Entry("quark",id,name,parent,!row.getBoolean("file"),row.optLong("size",0),"","",revision));}
             if(items.size()==total)return items;if(rows.length()==0||items.size()>total)break;
         }
         throw new IllegalStateException("夸克目录超过读取上限或分页不完整，请选择较小目录。");

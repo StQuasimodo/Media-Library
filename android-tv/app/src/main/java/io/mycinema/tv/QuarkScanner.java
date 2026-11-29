@@ -333,9 +333,9 @@ final class QuarkScanner {
             session.check();
             if(!needsMatch(session,group))continue;
             Set<String> owners=new HashSet<>();
-            if(!group.film.isEmpty())owners.add(group.film);
             for(QuarkScanStore.Member file:session.store.members(session.root,group.key))
                 if(!file.film.isEmpty())owners.add(file.film);
+            if(owners.isEmpty()&&!group.film.isEmpty())owners.add(group.film);
             if(owners.size()>1){
                 session.store.candidates(session.root,group.key,group.candidates,"unmatched");
                 continue;

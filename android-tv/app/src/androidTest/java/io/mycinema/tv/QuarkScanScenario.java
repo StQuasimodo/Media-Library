@@ -85,6 +85,9 @@ final class QuarkScanScenario {
             check(artwork(movie,"poster").isFile()&&artwork(movie,"backdrop").isFile()&&artwork(season,"poster").isFile(),"new works cache actual artwork");
             JSONObject hint=catalog.get(EPISODE).getJSONObject("info");
             check(hint.optInt("episode")==1&&hint.optInt("season")==2,"bare numbered episode inherits parent season");
+            MediaSources.Entry browsed=new MediaSources(context).list("quark","scan-season").get(0);
+            catalog.put(browsed,"",ROOT);
+            check(catalog.get(EPISODE).getJSONObject("info").optInt("episode")==1,"existing folder scan keeps inferred episode");
             QuarkScanStore.Group review=store.group(ROOT,store.index(ROOT).get(REVIEW).group);
             check("review".equals(review.state)&&review.candidates.length()>0&&QuarkScanner.high(review.candidates)==null,"ambiguous year remains in review");
             check(scanner.confirmBatch(java.util.Collections.singletonList(
@@ -130,6 +133,14 @@ final class QuarkScanScenario {
             control("fault=none");
             check(scanner.scan(true),"full retry starts");
             check(complete(store,"完成").optInt("parsed")==6,"full scan reparses all present videos");
+            scanner.configure(true,true,15);
+            check(!scanner.busy(),"completed scan is idle");
+            scanner.checkAutomatic();
+            check(!scanner.busy(),"automatic interval prevents another immediate listing");
+            context.getSharedPreferences("quark-scanner",Context.MODE_PRIVATE).edit().putLong("attempt:"+ROOT,0).apply();
+            scanner.checkAutomatic();
+            check(complete(store,"完成").optInt("parsed",-1)==0,"scheduled scan uses incremental index");
+            scanner.configure(false,true,60);
             test.waitForIdleSync();
             Bitmap screenshot=test.getUiAutomation().takeScreenshot();
             check(screenshot!=null,"scan dashboard screenshot");

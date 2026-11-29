@@ -23,10 +23,17 @@ final class MediaCatalog extends SQLiteOpenHelper {
         return put(file,film,root);
     }
     synchronized JSONObject put(MediaSources.Entry file,String film,String verifiedRoot){
-        return put(file,film,verifiedRoot,ResourceName.parse(file.name),false);
+        return put(file,film,verifiedRoot,null,false);
     }
     synchronized JSONObject put(MediaSources.Entry file,String film,String verifiedRoot,JSONObject info,boolean rematch){
         JSONObject old=get(file.key()),data=file.json();
+        if(info==null){
+            JSONObject saved=old==null?null:old.optJSONObject("info");
+            boolean keepContext=file.source.equals("quark")&&saved!=null&&saved.has("mediaType")
+                &&file.name.equals(Json.text(old,"name"))&&file.parent.equals(Json.text(old,"parent"))
+                &&verifiedRoot.equals(Json.text(old,"davRoot"));
+            info=keepContext?saved:ResourceName.parse(file.name);
+        }
         Json.put(data,"info",info);
         if(old!=null&&old.optBoolean("associationManual"))Json.put(data,"associationManual",true);
         if(old!=null&&old.has("ignored"))Json.put(data,"ignored",old.optBoolean("ignored"));
@@ -60,7 +67,14 @@ final class MediaCatalog extends SQLiteOpenHelper {
         return result;
     }
     synchronized void associate(String key,String film){JSONObject data=get(key);if(data==null)throw new IllegalArgumentException("文件记录不存在。");Json.put(data,"associationManual",true);Json.put(data,"ignored",false);data.remove("desktopMatch");data.remove("filmId");ContentValues values=new ContentValues();values.put("json",data.toString());values.put("film_id",film);getWritableDatabase().update("files",values,"id=?",new String[]{key});}
-    synchronized void ignore(String key,boolean ignored){associate(key,"");JSONObject data=get(key);data.remove("filmId");Json.put(data,"ignored",ignored);Json.put(data,"associationManual",ignored);ContentValues values=new ContentValues();values.put("json",data.toString());getWritableDatabase().update("files",values,"id=?",new String[]{key});}
+    synchronized void ignore(String key,boolean ignored){
+        JSONObject data=get(key);
+        if(data==null)throw new IllegalArgumentException("文件记录不存在。");
+        data.remove("filmId");data.remove("desktopMatch");
+        Json.put(data,"ignored",ignored);Json.put(data,"associationManual",ignored);
+        ContentValues values=new ContentValues();values.put("json",data.toString());values.put("film_id","");
+        getWritableDatabase().update("files",values,"id=?",new String[]{key});
+    }
     synchronized void forget(String source){
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();

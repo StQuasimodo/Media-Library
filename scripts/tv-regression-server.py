@@ -502,7 +502,7 @@ def serve(root, log):
                             if changed: rows.append(video('scan-manual','Unrelated.Rename.2000.mp4'))
                         elif parent == 'scan-season':
                             rows = [video('scan-episode','01.mp4')]
-                            if changed: rows.append(video('scan-added','02.mp4'))
+                            if changed: rows.append(video('scan-added','02.1080p.WEB-DL.H264.mp4'))
                         else: rows = []
                         if not changed and parent == 'scan-a': rows.append(video('scan-manual','Manual.Source.2001.mp4'))
                     self.reply({'status':200,'code':0,'data':{'list':rows},'metadata':{'_total':len(rows)}})

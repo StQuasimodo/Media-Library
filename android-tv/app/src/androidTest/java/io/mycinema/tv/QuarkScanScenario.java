@@ -112,7 +112,9 @@ final class QuarkScanScenario {
             check("manually-selected-film".equals(Json.text(catalog.get(MANUAL),"filmId"))
                 &&"scan-b".equals(Json.text(catalog.get(MANUAL),"parent"))&&catalog.position(MANUAL)==31_000,"movement retains manual link and resume");
             check(catalog.get(IGNORED).optBoolean("ignored")&&!store.index(ROOT).get("quark:scan-missing").present,"revision-only update retains ignore and missing file is tombstoned");
-            check(seasonId.equals(Json.text(catalog.get("quark:scan-added"),"filmId"))&&Json.text(catalog.get(MATRIX),"name").contains("2160p"),"new episode reuses season and updated version is retained");
+            JSONObject added=catalog.get("quark:scan-added");
+            check(seasonId.equals(Json.text(added,"filmId"))&&added.getJSONObject("info").optInt("episode")==2
+                &&Json.text(catalog.get(MATRIX),"name").contains("2160p"),"numbered version reuses season and updated version is retained");
             try(NetworkScope scope=new NetworkScope();PlaybackRelay.Session playback=mount.openPlayback(catalog.get(MATRIX),scope);
                 Response response=MediaSources.HTTP.newCall(new Request.Builder().url(playback.endpoint.url)
                     .header("Authorization",playback.auth).header("Range","bytes=1000-1063").build()).execute()){

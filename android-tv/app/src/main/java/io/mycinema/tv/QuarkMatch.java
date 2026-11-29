@@ -24,7 +24,7 @@ final class QuarkMatch {
     static JSONObject hint(String filename,List<String> parents){
         JSONObject info=ResourceName.parse(filename);
         String bare=filename.replaceFirst("\\.[^.]+$","").trim();
-        Matcher numbered=NUMBER_ONLY.matcher(bare),cross=SEASON_CROSS.matcher(bare);
+        Matcher cross=SEASON_CROSS.matcher(bare);
         String title=Json.text(info,"title");
         boolean tv=false;
         if(cross.find()){
@@ -46,7 +46,8 @@ final class QuarkMatch {
             }
             tv|=TV_FOLDER.matcher(folder).matches();
         }
-        if(tv&&numbered.matches()){
+        Matcher numbered=NUMBER_ONLY.matcher(title);
+        if(tv&&!info.optBoolean("episodeKnown")&&numbered.matches()){
             Json.put(info,"episode",Integer.parseInt(numbered.group(1)));
             Json.put(info,"episodeKnown",true);
             title="";

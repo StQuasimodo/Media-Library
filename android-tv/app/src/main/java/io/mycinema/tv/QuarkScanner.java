@@ -85,20 +85,46 @@ final class QuarkScanner {
         });
     }
 
-    boolean confirm(String group,String mediaType,String external,int chosenSeason){
+    static final class Approval {
+        final String group,mediaType,external;
+        final int season;
+        Approval(String group,String mediaType,String external,int season){
+            this.group=group;this.mediaType=mediaType;this.external=external;this.season=season;
+        }
+    }
+
+    boolean confirm(Approval approval){
         return start("确认入库",false,session->{
-            QuarkScanStore.Group record=session.store.group(session.root,group);
-            JSONObject candidate=null;
-            for(int i=0;i<record.candidates.length();i++){
-                JSONObject row=record.candidates.getJSONObject(i);
-                if(mediaType.equals(Json.text(row,"mediaType"))&&external.equals(Json.text(row,"externalId")))candidate=row;
-            }
-            if(candidate==null)throw new IllegalArgumentException("候选已变化，请重新选择。");
-            int season=QuarkMatch.season(record.hint);
-            if(season<0)season=chosenSeason;
-            int linked=importCandidate(session,record,candidate,season,true);
+            int linked=approve(session,approval);
             status=linked>0?"已入库并关联 "+linked+" 个资源":"资源已处理或移出扫描目录";
         });
+    }
+
+    boolean confirmBatch(List<Approval> approvals){
+        if(approvals.isEmpty())return false;
+        List<Approval> confirmed=new ArrayList<>(approvals);
+        return start("批量确认入库",false,session->{
+            int linked=0,index=0;
+            for(Approval approval:confirmed){
+                session.check();
+                status="正在确认 · "+(++index)+" / "+confirmed.size();
+                linked+=approve(session,approval);
+            }
+            status="已确认并关联 "+linked+" 个资源";
+        });
+    }
+
+    private int approve(Session session,Approval approval)throws Exception{
+        QuarkScanStore.Group record=session.store.group(session.root,approval.group);
+        if(!needsMatch(session,record))return 0;
+        for(int i=0;i<record.candidates.length();i++){
+            JSONObject candidate=record.candidates.getJSONObject(i);
+            if(approval.mediaType.equals(Json.text(candidate,"mediaType"))&&approval.external.equals(Json.text(candidate,"externalId"))){
+                int knownSeason=QuarkMatch.season(record.hint);
+                return importCandidate(session,record,candidate,knownSeason<0?approval.season:knownSeason,true);
+            }
+        }
+        throw new IllegalArgumentException("候选已变化，请重新选择。");
     }
 
     boolean link(String group,String film){

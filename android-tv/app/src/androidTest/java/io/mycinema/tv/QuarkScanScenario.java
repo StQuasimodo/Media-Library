@@ -81,13 +81,14 @@ final class QuarkScanScenario {
             String matrixId=Json.text(catalog.get(MATRIX),"filmId"),seasonId=Json.text(catalog.get(EPISODE),"filmId");
             check(!matrixId.isEmpty()&&!seasonId.isEmpty(),"automatic admissions: "+first);
             JSONObject movie=library.get(matrixId).film,season=library.get(seasonId).film;
-            check("603".equals(Json.text(movie,"externalId"))&&"1396:season:2".equals(Json.text(season,"externalId")),"new film and inferred television season");
+            check("603".equals(Json.text(movie,"externalId"))&&"9901396:season:2".equals(Json.text(season,"externalId")),"new film and inferred television season");
             check(artwork(movie,"poster").isFile()&&artwork(movie,"backdrop").isFile()&&artwork(season,"poster").isFile(),"new works cache actual artwork");
             JSONObject hint=catalog.get(EPISODE).getJSONObject("info");
             check(hint.optInt("episode")==1&&hint.optInt("season")==2,"bare numbered episode inherits parent season");
             QuarkScanStore.Group review=store.group(ROOT,store.index(ROOT).get(REVIEW).group);
             check("review".equals(review.state)&&review.candidates.length()>0&&QuarkScanner.high(review.candidates)==null,"ambiguous year remains in review");
-            check(scanner.confirm(review.key,"movie","603",-1),"manual candidate confirmation");
+            check(scanner.confirmBatch(java.util.Collections.singletonList(
+                new QuarkScanner.Approval(review.key,"movie","603",-1))),"batch accepts explicit medium confidence choice");
             await(()->!scanner.busy(),"manual candidate completes");
             check(matrixId.equals(Json.text(catalog.get(REVIEW),"filmId"))&&catalog.get(REVIEW).optBoolean("associationManual"),"confirmation reuses existing movie");
 

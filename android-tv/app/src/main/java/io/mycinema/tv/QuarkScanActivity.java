@@ -32,6 +32,7 @@ public final class QuarkScanActivity extends Activity {
     private TextView summary,status;
     private Button incremental,full,cancel,retry;
     private int seen=-1;
+    private final java.util.Map<String,QuarkScanner.Approval> approvals=new java.util.LinkedHashMap<>();
 
     private interface Read<T>{T run(QuarkScanStore store)throws Exception;}
     private interface Show<T>{void show(T answer);}
@@ -86,6 +87,12 @@ public final class QuarkScanActivity extends Activity {
         @Override public void run(){
             if(isFinishing())return;
             boolean active=scanner.busy();
+            View focus=getCurrentFocus();
+            if(active&&(focus==incremental||focus==full||focus==retry)){
+                cancel.setEnabled(true);cancel.requestFocus();
+            }else if(!active&&focus==cancel){
+                incremental.setEnabled(true);incremental.requestFocus();
+            }
             incremental.setEnabled(!active);full.setEnabled(!active);retry.setEnabled(!active);cancel.setEnabled(active);
             status.setText(scanner.status());
             if(seen!=scanner.revision()){
@@ -162,17 +169,22 @@ public final class QuarkScanActivity extends Activity {
             }
             return result;
         },pending->{
-            String[] labels=new String[pending.size()];
+            List<String> labels=new ArrayList<>();
+            if(review&&!approvals.isEmpty())labels.add("确认已选的 "+approvals.size()+" 组候选");
+            int first=labels.size();
             boolean high=false;
-            for(int i=0;i<labels.length;i++){
-                Pending item=pending.get(i);
+            for(Pending item:pending){
                 JSONObject candidate=QuarkScanner.high(item.group.candidates);
                 high|=candidate!=null;
-                labels[i]=item.title()+" · "+item.files.size()+" 个资源"+(candidate==null?"":" · 高置信度");
+                labels.add(item.title()+" · "+item.files.size()+" 个资源"
+                    +(approvals.containsKey(item.group.key)?" · 已选":candidate==null?"":" · 高置信度"));
             }
             AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(review?"待确认匹配":"未匹配资源").setNegativeButton("返回",null);
-            if(labels.length==0)dialog.setMessage("当前列表为空。");
-            else dialog.setItems(labels,(view,index)->pending(pending.get(index),0));
+            if(labels.isEmpty())dialog.setMessage("当前列表为空。");
+            else dialog.setItems(labels.toArray(new String[0]),(view,index)->{
+                if(index<first)confirmSelected();
+                else pending(pending.get(index-first),0);
+            });
             if(review&&high)dialog.setNeutralButton("批量确认高置信度",(v,n)->new AlertDialog.Builder(this)
                 .setTitle("确认所有高置信度候选？").setNegativeButton("返回",null)
                 .setPositiveButton("确认并入库",(d,k)->run(scanner.confirmHigh())).show());
@@ -204,7 +216,13 @@ public final class QuarkScanActivity extends Activity {
             details.addView(text(Json.text(choice,"reason"),16));
             panel.addView(top);
             artwork.transientImage(poster,Json.text(choice,"posterUrl"),160,232);
-            button(panel,"确认此候选",()->{dialog.dismiss();confirm(group,choice);});
+            button(panel,"确认此候选",()->{dialog.dismiss();confirm(group,choice,false);});
+            if("review".equals(group.state)){
+                if(approvals.containsKey(group.key))button(panel,"从批量选择中移除",()->{
+                    approvals.remove(group.key);dialog.dismiss();queue(true);
+                });
+                button(panel,"加入批量确认",()->{dialog.dismiss();confirm(group,choice,true);});
+            }
             if(group.candidates.length()>1)button(panel,"切换候选 "+(index+1)+"/"+group.candidates.length(),()->{
                 dialog.dismiss();
                 String[] candidates=new String[group.candidates.length()];
@@ -225,10 +243,27 @@ public final class QuarkScanActivity extends Activity {
         if(panel.getChildCount()>1)panel.getChildAt(1).requestFocus();
     }
 
-    private void confirm(QuarkScanStore.Group group,JSONObject candidate){
+    private void confirmSelected(){
+        List<QuarkScanner.Approval> selected=new ArrayList<>(approvals.values());
+        new AlertDialog.Builder(this).setTitle("确认 "+selected.size()+" 组已选候选？")
+            .setMessage("会按所选作品和季度入库并关联资源。")
+            .setNegativeButton("返回",(d,n)->queue(true)).setPositiveButton("确认并入库",(d,n)->{
+                boolean started=scanner.confirmBatch(selected);
+                run(started);
+                if(started)approvals.clear();
+            }).show();
+    }
+
+    private void decide(String group,String type,String id,int season,boolean batch){
+        QuarkScanner.Approval approval=new QuarkScanner.Approval(group,type,id,season);
+        if(batch){approvals.put(group,approval);queue(true);}
+        else run(scanner.confirm(approval));
+    }
+
+    private void confirm(QuarkScanStore.Group group,JSONObject candidate,boolean batch){
         String type=Json.text(candidate,"mediaType"),id=Json.text(candidate,"externalId");
         if(!"tv".equals(type)||QuarkMatch.season(group.hint)>=0){
-            run(scanner.confirm(group.key,type,id,-1));
+            decide(group.key,type,id,-1,batch);
             return;
         }
         read(store->{
@@ -245,7 +280,7 @@ public final class QuarkScanActivity extends Activity {
             }
             if(labels.isEmpty()){status.setText("此剧没有可确认的季度资料，请关联已有收藏。");return;}
             RemoteUi.showList(new AlertDialog.Builder(this).setTitle("确认这批文件对应的季")
-                .setItems(labels.toArray(new String[0]),(d,n)->run(scanner.confirm(group.key,type,id,seasons.get(n))))
+                .setItems(labels.toArray(new String[0]),(d,n)->decide(group.key,type,id,seasons.get(n),batch))
                 .setNegativeButton("返回",null),0);
         });
     }

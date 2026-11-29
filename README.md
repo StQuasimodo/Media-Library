@@ -23,6 +23,6 @@
 
 ## 了解更多
 
-[电脑到电视迁移](docs/DESKTOP-TV-TRANSFER.md) · [安装与配置](docs/USAGE.md) · [夸克自动匹配](docs/QUARK-MATCHING.md) · [视觉设计](docs/DESIGN.md) · [开发指南](docs/DEVELOPMENT.md) · [全部文档](docs/README.md)
+[电脑到电视迁移](docs/DESKTOP-TV-TRANSFER.md) · [安装与配置](docs/USAGE.md) · [电脑端夸克匹配](docs/QUARK-MATCHING.md) · [电视端夸克扫描与匹配](docs/TV-QUARK-SCAN.md) · [视觉设计](docs/DESIGN.md) · [开发指南](docs/DEVELOPMENT.md) · [全部文档](docs/README.md)
 
 个人非商业项目。影视资料与图片来自TMDB；本产品未获得TMDB的认可或认证。

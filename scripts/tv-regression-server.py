@@ -489,7 +489,7 @@ def serve(root, log):
                         if parent == '0':
                             rows = [folder('scan-root','影视')]
                         elif parent == 'scan-root':
-                            rows = [folder('scan-a','电影'),folder('scan-b','Breaking Bad (2008)')]
+                            rows = [folder('scan-a','电影'),folder('scan-b','Archive Station (2008)')]
                         elif parent == 'scan-a':
                             rows = [video('scan-matrix','The.Matrix.1999.2160p.HEVC.mp4' if changed else 'The.Matrix.1999.1080p.H264.mp4'),
                                     video('scan-review','The.Matrix.720p.H264.mp4'),video('scan-ignored','Unknown.Title.2024.mp4',2 if changed else 1)]
@@ -533,6 +533,7 @@ def serve(root, log):
             series = {'id': 1396, 'credits': {'cast': [], 'crew': []}, 'created_by': [], 'keywords': {'keywords': []}, 'name': '绝命毒师', 'original_name': 'Breaking Bad', 'first_air_date': '2008-01-20', 'overview': '受控整剧简介', 'poster_path': '/whole-poster.png', 'backdrop_path': '/whole-still.png', 'genres': [{'name': '剧情'}], 'seasons': [
                 {'season_number': n, 'name': f'第{n}季', 'air_date': f'{2007+n}-01-20', 'episode_count': 7 if n == 1 else 13, 'overview': f'受控第{n}季简介'} for n in [1, 2, 3]]}
             movie = {'id': 603, 'credits': {'cast': [], 'crew': []}, 'created_by': [], 'keywords': {'keywords': []}, 'title': '黑客帝国', 'original_title': 'The Matrix', 'release_date': '1999-03-31', 'overview': '受控电影简介', 'runtime': 136, 'poster_path': '/movie-poster.png', 'backdrop_path': '/movie-still.png', 'genres': [{'name': '科幻'}]}
+            scan_series = {**series, 'id': 9901396, 'name': '档案站', 'original_name': 'Archive Station'}
             if path.endswith('/images'):
                 base = path.removesuffix('/images')
                 n = int(base.rsplit('/', 1)[1]) if '/season/' in base else None
@@ -547,12 +548,13 @@ def serve(root, log):
                 is_tv = path.startswith('/tv/')
                 self.reply({'id': 60574 if is_tv else 900001, **({'name': '浴血黑帮', 'original_name': 'Peaky Blinders'} if is_tv else {'title': '浴血黑帮：不朽之人', 'original_title': 'Peaky Blinders: The Immortal Man'}), 'overview': '受控跨媒体关联资料', 'created_by': [{'id': 31}] if is_tv else [], 'credits': {'cast': [{'id': i} for i in (11, 12, 13)], 'crew': [{'id': 31, 'job': 'Writer'}]}, 'keywords': {'keywords': [{'name': 'based on television series'}]}})
             elif path == '/search/tv':
-                self.reply({'results': [series] if query.get('query', [''])[0].lower() in ['breaking bad', '绝命毒师'] else []})
+                term = query.get('query', [''])[0].lower()
+                self.reply({'results': [scan_series] if term == 'archive station' else [series] if term in ['breaking bad', '绝命毒师'] else []})
             elif path == '/search/movie':
                 self.reply({'results': [movie] if query.get('query', [''])[0].lower() in ['matrix', 'the matrix', '黑客帝国'] else []})
-            elif path == '/tv/1396':
-                self.reply(series)
-            elif path.startswith('/tv/1396/season/'):
+            elif path in ('/tv/1396','/tv/9901396'):
+                self.reply(scan_series if path.endswith('9901396') else series)
+            elif path.startswith(('/tv/1396/season/','/tv/9901396/season/')):
                 n = int(path.rsplit('/', 1)[1])
                 if mode == 'season3' and n == 3:
                     self.reply({}, 503)

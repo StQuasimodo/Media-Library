@@ -67,6 +67,11 @@ final class PlaybackController implements Closeable {
     private boolean playbackStarted;
     private long bufferBegan, bufferedAfterStart;
     private int bufferEpisodes;
+    private boolean softwarePreference, softwareFallback;
+    private MediaPlayer.ScaleType scale=MediaPlayer.ScaleType.SURFACE_BEST_FIT;
+    private int cacheMs=3000;
+    private long lastBufferStart;
+    private double measuredMbps;
     private volatile Snapshot snapshot=new Snapshot(State.STOPPED,0,0,0,"");
 
     PlaybackController(Context context,JSONObject file,Listener listener){this.context=context.getApplicationContext();this.file=Json.copy(file);this.listener=listener;}
@@ -79,11 +84,43 @@ final class PlaybackController implements Closeable {
             long now=android.os.SystemClock.elapsedRealtime();
             if(bufferBegan!=0){bufferedAfterStart+=now-bufferBegan;bufferBegan=0;}
             if(state==State.PLAYING)playbackStarted=true;
+            if(state==State.CONNECTING||state==State.BUFFERING)lastBufferStart=now;
             if(state==State.BUFFERING&&playbackStarted){bufferBegan=now;bufferEpisodes++;}
+            if(state==State.PLAYING)rememberDownload();
         }
         this.state=state;this.message=message;publish();
     }
     int bufferEpisodes(){return bufferEpisodes;}
+    long bufferingMs(){return android.os.SystemClock.elapsedRealtime()-lastBufferStart;}
+    long estimatedBufferAheadMs(){return (long)(cacheMs*Math.max(0,Math.min(buffered,100))/100);}
+    private void rememberDownload(){
+        StreamMetrics.Snapshot stream=streamSnapshot();
+        if(stream!=null&&stream.received>=1024*1024&&stream.downloadMbps()>0)
+            measuredMbps=measuredMbps==0?stream.downloadMbps():measuredMbps*.75+stream.downloadMbps()*.25;
+    }
+    double measuredMbps(){
+        StreamMetrics.Snapshot stream=streamSnapshot();
+        return stream!=null&&stream.received>=1024*1024&&stream.downloadMbps()>0
+            ?stream.downloadMbps():measuredMbps;
+    }
+
+    boolean softwareRequested(){return softwarePreference||softwareFallback;}
+    boolean softwarePreference(){return softwarePreference;}
+    void configure(boolean software,MediaPlayer.ScaleType display){
+        softwarePreference=software;
+        scale=display;
+    }
+    void selectDecoder(boolean software){
+        if(softwarePreference==software&&!softwareFallback)return;
+        softwarePreference=software;
+        softwareFallback=false;
+        reconnect();
+    }
+    MediaPlayer.ScaleType scale(){return scale;}
+    void setScale(MediaPlayer.ScaleType selected){
+        scale=selected;
+        if(player!=null)player.setVideoScale(scale);
+    }
     long rebufferMs(){return bufferedAfterStart+(bufferBegan==0?0:android.os.SystemClock.elapsedRealtime()-bufferBegan);}
     StreamMetrics.Snapshot streamSnapshot(){
         if(davSession!=null)return davSession.metrics.snapshot();
@@ -111,16 +148,32 @@ final class PlaybackController implements Closeable {
             double averageMbps=bytes*8.0/(duration*1000.0);
             text.append(String.format(java.util.Locale.ROOT," · 文件平均 %.2f Mb/s",averageMbps));
         }
+        text.append("\n解码请求：").append(softwareRequested()?"软件解码":"自动，优先尝试硬件解码");
+        if(softwareFallback)text.append("（回退）");
+        text.append(" · 实际后端无法由 LibVLC 确认");
         if(player!=null){
+            IMedia.VideoTrack track=player.getCurrentVideoTrack();
+            if(track!=null){
+                text.append("\n视频 ").append(track.codec==null?"未知":track.codec)
+                    .append(" · ").append(track.width).append("×").append(track.height);
+                if(track.frameRateNum>0&&track.frameRateDen>0)
+                    text.append(String.format(java.util.Locale.ROOT," · %.2f 帧/秒",(double)track.frameRateNum/track.frameRateDen));
+                if(track.bitrate>0)text.append(String.format(java.util.Locale.ROOT," · 视频 %.2f Mb/s",track.bitrate/1_000_000.0));
+                else if(cloud&&file.optLong("_cloudBitrate")>0)
+                    text.append(String.format(java.util.Locale.ROOT," · 服务端标称 %.2f Mb/s",file.optLong("_cloudBitrate")/1_000_000.0));
+            }
             long time=player.getTime();
             if(time>=0)text.append(" · 播放位置 ").append(time/1000).append(" 秒");
             IMedia media=player.getMedia();
             if(media!=null){
                 try{
                     IMedia.Stats stats=media.getStats();
-                    if(stats!=null)text.append("\n本次解码 ").append(stats.decodedVideo)
-                        .append(" 帧 · 显示 ").append(stats.displayedPictures)
-                        .append(" 帧 · 丢失 ").append(stats.lostPictures).append(" 帧");
+                    if(stats!=null){
+                        text.append("\n本次解码 ").append(stats.decodedVideo).append(" 帧 · 显示 ").append(stats.displayedPictures)
+                            .append(" 帧 · 丢失 ").append(stats.lostPictures).append(" 帧");
+                        long sampled=(long)stats.displayedPictures+stats.lostPictures;
+                        if(sampled>0)text.append(String.format(java.util.Locale.ROOT,"（%.1f%%）",100.0*stats.lostPictures/sampled));
+                    }
                 }finally{media.release();}
             }
         }
@@ -128,8 +181,8 @@ final class PlaybackController implements Closeable {
         StreamMetrics.Snapshot stream=streamSnapshot();
         if(stream==null)return text.append("尚无取流统计。").toString();
         text.append(String.format(java.util.Locale.ROOT,
-            "近 5 秒转发速度 %.2f Mb/s\n已读 %.2f MiB · 已转发 %.2f MiB\n上游请求 %d 次 · 续接／刷新 %d 次\n开播后缓冲 %d 次 · %.1f 秒\n",
-            stream.recentMbps(),stream.received/1048576.0,stream.forwarded/1048576.0,
+            "近 5 秒下载速度 %.2f Mb/s · 向播放器转发 %.2f Mb/s\n已读 %.2f MiB · 已转发 %.2f MiB\n上游请求 %d 次 · 续接／刷新 %d 次\n开播后缓冲 %d 次 · %.1f 秒\n",
+            stream.downloadMbps(),stream.recentMbps(),stream.received/1048576.0,stream.forwarded/1048576.0,
             stream.responses,stream.retries,bufferEpisodes(),rebufferMs()/1000.0));
         String[] labels={"获取地址","等待上游响应","读取视频数据","写给播放器"};
         for(StreamMetrics.Step step:StreamMetrics.Step.values()){
@@ -154,7 +207,7 @@ final class PlaybackController implements Closeable {
         if(time>=0&&reached){position=time;restoreAt=-1;pausedRestore=null;}
     }
     private void save(){if(loaded&&state!=State.ENDED){sample();listener.progress(position,duration);}}
-    private final Runnable timer=new Runnable(){@Override public void run(){if(player==null||disposed)return;sample();if(wantPaused&&loaded&&!restoreFailed&&restoreAt<0&&state!=State.PAUSED&&state!=State.ENDED&&state!=State.ERROR)pauseWhenRestored();publish();if(++ticks%5==0)save();main.postDelayed(this,1000);}};
+    private final Runnable timer=new Runnable(){@Override public void run(){if(player==null||disposed)return;sample();if(state==State.PLAYING)rememberDownload();if(wantPaused&&loaded&&!restoreFailed&&restoreAt<0&&state!=State.PAUSED&&state!=State.ENDED&&state!=State.ERROR)pauseWhenRestored();publish();if(++ticks%5==0)save();main.postDelayed(this,1000);}};
 
     void start(VLCVideoLayout video,long resume,boolean paused){
         if(disposed)return;stop();this.video=video;position=Math.max(0,resume);restoreAt=-1;duration=0;wantPaused=paused;mutedForRestore=paused;loaded=false;restoreApplied=false;buffered=0;loginAttempts=0;ticks=0;subtitleChecked=false;
@@ -174,11 +227,13 @@ final class PlaybackController implements Closeable {
                             // Only the winning, fully-resolved connection allocates a native decoder/Surface.
                             ArrayList<String> options=new ArrayList<>();options.add("--quiet");options.add("--no-video-title-show");
                             // The original stream can pause between CDN ranges on a shared link.
-                            options.add(readySession!=null?"--network-caching=3000":"--network-caching=1500");
+                            cacheMs=readySession!=null?3000:readyHls!=null?2200:1500;
+                            if(readySession!=null&&measuredMbps>0&&measuredMbps<12)cacheMs=4500;
+                            options.add("--network-caching="+cacheMs);
                             vlc=new LibVLC(context,options);player=new MediaPlayer(vlc);final MediaPlayer engine=player;
                             engine.attachViews(video,null,false,false);engine.setEventListener(event->onEvent(session,engine,event));mutedForRestore=wantPaused;
                             Media media=new Media(vlc,Uri.parse(endpoint==null?ready.url():endpoint.url.toString()));
-                            try{if(endpoint!=null)localLogin(endpoint,session,engine,media);seekAtOpen=wantPaused&&position>0;if(seekAtOpen)media.addOption(":start-time="+String.format(java.util.Locale.ROOT,"%.3f",position/1000.0));media.setHWDecoderEnabled(true,false);engine.setMedia(media);}finally{media.release();}
+                            try{if(endpoint!=null)localLogin(endpoint,session,engine,media);seekAtOpen=wantPaused&&position>0;if(seekAtOpen)media.addOption(":start-time="+String.format(java.util.Locale.ROOT,"%.3f",position/1000.0));media.setHWDecoderEnabled(!softwareRequested(),false);engine.setMedia(media);}finally{media.release();}
                             if(mutedForRestore)engine.setVolume(0);engine.play();main.postDelayed(timer,1000);
                         }catch(Exception|LinkageError failure){state(State.ERROR,"播放器启动失败，请重新连接或更换资源。");release();}
                     });pending=null;pendingSession=null;pendingHls=null;
@@ -197,6 +252,7 @@ final class PlaybackController implements Closeable {
         }
         else if(event.type==MediaPlayer.Event.Playing){
             if(restoreFailed){engine.pause();return;}loaded=true;loginAttempts=0;if(!restoreApplied){restoreApplied=true;engine.setRate(playbackRate);if(position>0){restoreAt=position;pausedRestore=wantPaused?new PausedRestore(position,restoreOutput()):null;if(!seekAtOpen)engine.setTime(position);}}
+            engine.setVideoScale(scale);
             if(wantPaused)pauseWhenRestored();else state(State.PLAYING,"");
             startSubtitles(engine);
             if(subtitleResumeOptions!=null){
@@ -205,7 +261,17 @@ final class PlaybackController implements Closeable {
             }
         }else if(event.type==MediaPlayer.Event.TimeChanged&&loaded&&restoreApplied){sample();if(wantPaused&&state!=State.PAUSED&&state!=State.ENDED)pauseWhenRestored();}
         else if(event.type==MediaPlayer.Event.Paused){if(mutedForRestore){mutedForRestore=false;engine.setVolume(100);}save();if(!restoreFailed)state(State.PAUSED,"");}
-        else if(event.type==MediaPlayer.Event.EncounteredError){save();String error=hlsRelay!=null?hlsRelay.error():relay==null?CinemaApplication.dav(context).error(file):relay.error(file);state(State.ERROR,error.isEmpty()?"无法播放该资源，请检查连接或更换电视支持的编码版本。":error);}
+        else if(event.type==MediaPlayer.Event.EncounteredError){
+            save();
+            String error=hlsRelay!=null?hlsRelay.error():relay==null?CinemaApplication.dav(context).error(file):relay.error(file);
+            StreamMetrics.Snapshot stream=streamSnapshot();
+            if(error.isEmpty()&&!softwareRequested()&&stream!=null&&stream.forwarded>=512*1024
+                    &&engine.getVideoTracksCount()>0&&restoreOutput()<=0){
+                softwareFallback=true;
+                start(video,position,wantPaused);
+                state(State.CONNECTING,"正在重试软件解码…");
+            }else state(State.ERROR,error.isEmpty()?"无法播放该资源，可切换画质、版本或解码模式。":error);
+        }
         else if(event.type==MediaPlayer.Event.EndReached){if(restoreFailed)return;wantPaused=true;restoreAt=-1;position=0;duration=Math.max(duration,engine.getLength());state(State.ENDED,"播放完毕");listener.progress(0,duration);}
     }
 
@@ -352,7 +418,7 @@ final class PlaybackController implements Closeable {
     private void pauseWhenRestored(){
         if(restoreFailed)return;
         if(!loaded||!restoreApplied||restoreAt>=0){state(State.BUFFERING,"正在恢复暂停位置…");return;}
-        if(player!=null){player.pause();state(State.PAUSED,"");}
+        if(player!=null)player.pause();
     }
     void toggle(){
         if(player==null){if(state==State.CONNECTING){wantPaused=!wantPaused;message=wantPaused?"连接后保持暂停":"";publish();}else reconnect();return;}wantPaused=!wantPaused;

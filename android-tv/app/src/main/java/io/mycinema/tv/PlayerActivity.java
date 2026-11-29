@@ -3,6 +3,13 @@ package io.mycinema.tv;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.SystemClock;
+import android.text.TextUtils;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -11,78 +18,280 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import org.json.JSONObject;
 import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.util.VLCVideoLayout;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** One embedded decoder, own remote-first controls; intents carry only stable catalog IDs. */
 public final class PlayerActivity extends Activity {
     static final String OPEN_PANEL="openPlaybackPanel", OPEN_AUDIO="audio", OPEN_SUBTITLES="subtitles";
     private String pendingPanel="";
-    private boolean returnPaused;
-    private Button audioButton, subtitleButton;
-    private MediaCatalog catalog;private JSONObject file;private PlaybackController controller;private VLCVideoLayout video;
-    private TextView title,status,seekFeedback,playbackTime;private android.widget.SeekBar timeline;private boolean draggingTimeline;private final android.os.Handler remote=new android.os.Handler(android.os.Looper.getMainLooper());private PlaybackController.State previousState;private boolean centerCaptured;private long lastSeekKey;
-    private LinearLayout controls;private Button toggle;private long resume;private String cloudVariant="";private CloudPlaybackProgress cloudProgress;private boolean cloudSaveFailed;
-    private final Runnable hideControls=()->{if(controller!=null&&!draggingTimeline&&controller.snapshot().state==PlaybackController.State.PLAYING&&hasWindowFocus())controls.setVisibility(View.GONE);};
+    private boolean returnPaused,centerCaptured,draggingTimeline,cloudSaveFailed,active;
+    private Button toggle,audioButton,subtitleButton,episodeButton,qualityButton;
+    private MediaCatalog catalog;
+    private JSONObject file;
+    private PlaybackController controller;
+    private VLCVideoLayout video;
+    private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
+    private SeekBar timeline;
+    private FrameLayout overlay;
+    private LinearLayout controls,trouble;
+    private View recoveryPanel;
+    private DetailPlayback detail;
+    private DetailPlayback.Resource currentResource;
+    private long resume,previewAt=-1,lastMeter;
+    private double liveMbps;
+    private String cloudVariant="";
+    private CloudPlaybackProgress cloudProgress;
+    private PlaybackController.State previousState;
+    private int focusBeforeHide;
+    private NetworkScope qualityScope;
+    private final ExecutorService qualityWorker=Executors.newSingleThreadExecutor();
+    private List<QuarkCloudVersions.Version> cachedVersions;
+    private long versionsAt;
+    private final android.os.Handler remote=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable hideControls=()->{
+        if(controller!=null&&!draggingTimeline&&previewAt<0&&controller.snapshot().state==PlaybackController.State.PLAYING
+                &&hasWindowFocus())setOverlay(false,true);
+    };
+    private final Runnable commitPreview=()->{
+        if(previewAt<0)return;
+        long target=previewAt;previewAt=-1;
+        if(controller!=null&&!controller.seekTo(target))showHint("当前无法定位");
+        scheduleHide();
+    };
+
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         String requested=state==null?getIntent().getStringExtra(OPEN_PANEL):state.getString(OPEN_PANEL);
         if(OPEN_AUDIO.equals(requested)||OPEN_SUBTITLES.equals(requested))pendingPanel=requested;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        catalog=new MediaCatalog(this);file=catalog.get(getIntent().getStringExtra("mediaKey"));if(file==null){finish();return;}cloudVariant=getIntent().getStringExtra("cloudVariant");if(cloudVariant==null)cloudVariant="";if(cloudVariant.length()>256||cloudVariant.contains("://")){finish();return;}
-        if(!cloudVariant.isEmpty()){
-            try{cloudProgress=new CloudPlaybackProgress(this);}catch(Exception failure){android.widget.Toast.makeText(this,"云端播放进度暂不可用，原数据已保留。",android.widget.Toast.LENGTH_LONG).show();finish();return;}Json.put(file,"_cloudVariant",cloudVariant);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        catalog=new MediaCatalog(this);
+        String key=state==null?getIntent().getStringExtra("mediaKey"):state.getString("mediaKey");
+        String selector=state==null?getIntent().getStringExtra("cloudVariant"):state.getString("cloudVariant");
+        if(!validSelector(selector)||key==null){finish();return;}
+        buildPlayer();
+        if(!openMedia(key,selector==null?"":selector,-1,false,0)){finish();return;}
+        toggle.requestFocus();
+    }
+
+    private static boolean validSelector(String selector){
+        return selector==null||selector.isEmpty()||selector.length()<=256&&selector.matches(
+            "(low|normal|high|super|2k|4k)\\|[0-9]{1,5}\\|[0-9]{1,5}\\|[A-Za-z0-9_ .\\-一-龥]+\\|[A-Za-z0-9_ .\\-一-龥]+\\|[0-9]{1,2}\\|HLS");
+    }
+
+    private boolean openMedia(String key,String selector,long carry,boolean paused,long variantBitrate){
+        JSONObject next=catalog.get(key);
+        if(next==null){subtitleNotice("此作品的播放资源已不可用。");return false;}
+        if(!selector.isEmpty()&&cloudProgress==null){
+            try{cloudProgress=new CloudPlaybackProgress(this);}
+            catch(Exception failure){subtitleNotice("无法保存云端播放进度，请检查存储空间。");return false;}
         }
-        resume=cloudVariant.isEmpty()?catalog.position(Json.text(file,"key")):cloudProgress.position(Json.text(file,"key"),cloudVariant);
+        PlaybackController before=controller;
+        if(before!=null)before.close();
+        boolean sameFile=file!=null&&key.equals(Json.text(file,"key"));
+        if(!sameFile)cachedVersions=null;
+        previewAt=-1;previousState=null;lastMeter=0;liveMbps=0;
+        file=next;cloudVariant=selector;
+        if(!selector.isEmpty()){
+            Json.put(file,"_cloudVariant",selector);
+            if(variantBitrate>0)Json.put(file,"_cloudBitrate",variantBitrate);
+        }
+        resume=carry>=0?carry:storedPosition();
         controller=new PlaybackController(this,file,new PlaybackController.Listener(){
             public void changed(PlaybackController.Snapshot snapshot){render(snapshot);}
-            public void progress(long position,long duration){resume=position;if(cloudVariant.isEmpty())catalog.progress(Json.text(file,"key"),position,duration);else try{cloudProgress.save(Json.text(file,"key"),cloudVariant,position,duration);cloudSaveFailed=false;}catch(Exception failure){if(!cloudSaveFailed)android.widget.Toast.makeText(PlayerActivity.this,"云端进度未能保存，请检查存储空间。",android.widget.Toast.LENGTH_LONG).show();cloudSaveFailed=true;}}
+            public void progress(long position,long duration){
+                resume=position;
+                if(cloudVariant.isEmpty())catalog.progress(key,position,duration);
+                else try{cloudProgress.save(key,cloudVariant,position,duration);cloudSaveFailed=false;}
+                catch(Exception failure){
+                    if(!cloudSaveFailed)subtitleNotice("云端进度未能保存，请检查存储空间。");
+                    cloudSaveFailed=true;
+                }
+            }
         });
-        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(0xff000000);video=new VLCVideoLayout(this);root.addView(video,new FrameLayout.LayoutParams(-1,-1));seekFeedback=new TextView(this);seekFeedback.setTextColor(MainActivity.PRIMARY);seekFeedback.setTextSize(24);seekFeedback.setGravity(Gravity.CENTER);seekFeedback.setVisibility(View.GONE);root.addView(seekFeedback,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
-        controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(dp(24),dp(12),dp(24),dp(18));controls.setBackgroundColor(0xdd101216);FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);root.addView(controls,params);
-        title=new TextView(this);title.setTextColor(MainActivity.PRIMARY);title.setTextSize(20);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setText(Json.text(file,"name")+(cloudVariant.isEmpty()?"":" · 云端HLS试播"));controls.addView(title);
-        playbackTime=new TextView(this);playbackTime.setTextColor(MainActivity.PRIMARY);playbackTime.setTextSize(16);controls.addView(playbackTime);
-        timeline=new android.widget.SeekBar(this);timeline.setId(R.id.player_timeline);timeline.setMax(1000);timeline.setFocusable(true);android.graphics.drawable.StateListDrawable focusTrack=new android.graphics.drawable.StateListDrawable();android.graphics.drawable.GradientDrawable trackRing=new android.graphics.drawable.GradientDrawable();trackRing.setColor(android.graphics.Color.TRANSPARENT);trackRing.setStroke(dp(2),MainActivity.ACCENT);trackRing.setCornerRadius(dp(6));focusTrack.addState(new int[]{android.R.attr.state_focused},trackRing);focusTrack.addState(new int[]{},new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));timeline.setBackground(focusTrack);timeline.setKeyProgressIncrement(1);timeline.setContentDescription("播放时间轴，左右键后退或前进10秒，确认键暂停或播放");timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));timeline.setThumbTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));controls.addView(timeline,new LinearLayout.LayoutParams(-1,dp(32)));
-        timeline.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(android.widget.SeekBar bar){draggingTimeline=true;remote.removeCallbacks(hideControls);}
-            public void onProgressChanged(android.widget.SeekBar bar,int value,boolean fromUser){if(fromUser&&controller!=null){PlaybackController.Snapshot state=controller.snapshot();playbackTime.setText(clock(state.duration*value/1000)+" / "+clock(state.duration));}}
-            public void onStopTrackingTouch(android.widget.SeekBar bar){draggingTimeline=false;if(controller!=null){PlaybackController.Snapshot state=controller.snapshot();if(!controller.seekTo(state.duration*bar.getProgress()/1000))status.setText("当前媒体源尚不支持定位，或仍在缓冲。");}scheduleHide();}
+        android.content.SharedPreferences settings=getPreferences(0);
+        MediaPlayer.ScaleType mode;
+        try{mode=MediaPlayer.ScaleType.valueOf(settings.getString("display","SURFACE_BEST_FIT"));}
+        catch(IllegalArgumentException invalid){mode=MediaPlayer.ScaleType.SURFACE_BEST_FIT;}
+        controller.configure(settings.getBoolean("software",false),mode);
+        loadContext(key);
+        if(active)controller.start(video,resume,paused);
+        return true;
+    }
+
+    private long storedPosition(){
+        String key=Json.text(file,"key");
+        return cloudVariant.isEmpty()?catalog.position(key):cloudProgress.position(key,cloudVariant);
+    }
+
+    private void loadContext(String key){
+        detail=null;currentResource=null;
+        JSONObject info=file.optJSONObject("info");
+        String name=Json.text(info,"title"),episode="";
+        if(info!=null&&info.optBoolean("episodeKnown"))
+            episode=(info.optBoolean("seasonKnown")?seasonLabel(info.optInt("season"))+"  /  ":"")+"第 "+info.optInt("episode")+" 集";
+        String film=Json.text(file,"filmId");
+        if(!film.isEmpty())try(Library library=new Library(this)){
+            Library.Item item=library.get(film);
+            name=item.seriesTitle().isEmpty()?item.title():item.seriesTitle();
+            detail=new DetailPlayback(item,catalog.forFilm(film));
+            for(DetailPlayback.Resource candidate:detail.files)if(candidate.key.equals(key))currentResource=candidate;
+            DetailPlayback.Episode selected=detail.episode(currentResource);
+            if(selected!=null)episode=selected.label(true).replace(" · ","  /  ");
+        }catch(IllegalArgumentException removed){/* The source can play without a current collection record. */}
+        title.setText(name.isEmpty()?Json.text(file,"name"):name);
+        String route=!cloudVariant.isEmpty()?"夸克云端 HLS":isQuark()?"夸克原画":"WebDAV";
+        sourceLine.setText(episode.isEmpty()?route:episode+"   •   "+route);
+        episodeButton.setVisibility(detail==null||detail.episodes.isEmpty()?View.GONE:View.VISIBLE);
+        qualityButton.setVisibility(isQuark()||detail!=null&&detail.files.size()>1?View.VISIBLE:View.GONE);
+    }
+
+    private boolean isQuark(){return "quark".equals(Json.text(file,"source"));}
+    private static String seasonLabel(int season){return season==0?"特别篇":"第 "+season+" 季";}
+
+    private void buildPlayer(){
+        FrameLayout root=new FrameLayout(this);
+        root.setBackgroundColor(0xff000000);
+        video=new VLCVideoLayout(this);
+        root.addView(video,new FrameLayout.LayoutParams(-1,-1));
+        overlay=new FrameLayout(this);
+        root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+        int side=getResources().getConfiguration().screenWidthDp<760?24:48;
+
+        LinearLayout heading=column();
+        heading.setPadding(dp(side),dp(26),dp(side),dp(30));
+        heading.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xe6000000,0x8f000000,0x00000000}));
+        title=label(32,0xfff6f7fa);
+        title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
+        sourceLine=label(16,0xffc5cbd6);
+        heading.addView(title);heading.addView(sourceLine);
+        overlay.addView(heading,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+
+        controls=column();
+        controls.setPadding(dp(side),dp(33),dp(side),dp(24));
+        controls.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00000000,0xa9000000,0xf60b0e14}));
+        overlay.addView(controls,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        timeline=new SeekBar(this,null,0,R.style.CinemaPlayerSeekBar);
+        timeline.setId(R.id.player_timeline);timeline.setMax(1000);timeline.setFocusable(true);
+        timeline.setContentDescription("时间轴，左右快退快进，长按加速，确认暂停或播放");
+        timeline.setPadding(dp(8),0,dp(8),0);
+        LayerDrawable layers=new LayerDrawable(new android.graphics.drawable.Drawable[]{
+            bar(0x668b98a9),new ClipDrawable(bar(0xff8292a9),Gravity.LEFT,ClipDrawable.HORIZONTAL),
+            new ClipDrawable(bar(0xffe7ecf4),Gravity.LEFT,ClipDrawable.HORIZONTAL)});
+        layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.secondaryProgress);layers.setId(2,android.R.id.progress);
+        timeline.setProgressDrawable(layers);
+        timeline.setThumbTintList(ColorStateList.valueOf(0xfff6f7fa));
+        timeline.setSplitTrack(false);
+        android.graphics.drawable.StateListDrawable focusTrack=new android.graphics.drawable.StateListDrawable();
+        GradientDrawable outline=bar(0x10101216);outline.setStroke(dp(2),MainActivity.ACCENT);
+        focusTrack.addState(new int[]{android.R.attr.state_focused},outline);
+        focusTrack.addState(new int[]{},bar(0x00101216));timeline.setBackground(focusTrack);
+        controls.addView(timeline,new LinearLayout.LayoutParams(-1,dp(38)));
+
+        LinearLayout times=row();
+        playbackTime=label(16,0xfff6f7fa);playbackTime.setTypeface(Typeface.MONOSPACE);
+        timeRemaining=label(15,0xffc5cbd6);timeRemaining.setGravity(Gravity.END);timeRemaining.setTypeface(Typeface.MONOSPACE);
+        times.addView(playbackTime,new LinearLayout.LayoutParams(0,-2,1));
+        times.addView(timeRemaining,new LinearLayout.LayoutParams(-2,-2));
+        controls.addView(times);
+
+        LinearLayout actions=row();
+        actions.setGravity(Gravity.CENTER_VERTICAL);actions.setPadding(0,dp(13),0,0);
+        toggle=action(actions,"暂停",R.id.player_toggle,this::toggle);primary(toggle);
+        episodeButton=action(actions,"选集",R.id.player_episodes,this::episodes);
+        qualityButton=action(actions,"画质与版本",R.id.player_quality,this::chooseQuality);
+        audioButton=action(actions,"音轨",R.id.player_audio,()->requestPanel(OPEN_AUDIO));
+        subtitleButton=action(actions,"字幕",R.id.player_subtitles,()->requestPanel(OPEN_SUBTITLES));
+        action(actions,"播放选项",R.id.player_options,this::tracks);
+        for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setNextFocusUpId(R.id.player_timeline);
+        timeline.setNextFocusDownId(R.id.player_toggle);
+        android.widget.HorizontalScrollView rail=new android.widget.HorizontalScrollView(this);
+        rail.setHorizontalScrollBarEnabled(false);rail.setFillViewport(true);rail.addView(actions);
+        controls.addView(rail);
+
+        LinearLayout buffer=column();
+        buffer.setGravity(Gravity.CENTER_HORIZONTAL);
+        buffer.setPadding(dp(20),dp(14),dp(20),dp(12));
+        buffer.setBackground(bar(0xe8141821));
+        bufferHeading=label(23,0xfff6f7fa);bufferHeading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        bufferHeading.setGravity(Gravity.CENTER);
+        bufferDetails=label(15,0xffc5cbd6);bufferDetails.setGravity(Gravity.CENTER);bufferDetails.setMaxWidth(dp(560));
+        bufferDetails.setPadding(0,dp(6),0,dp(3));
+        buffer.addView(bufferHeading);buffer.addView(bufferDetails);
+        trouble=row();trouble.setGravity(Gravity.CENTER);
+        action(trouble,"切换画质",R.id.player_recovery_quality,this::chooseQuality);
+        action(trouble,"重新连接",R.id.player_reconnect,this::retry);
+        buffer.addView(trouble);recoveryPanel=buffer;buffer.setVisibility(View.GONE);
+        FrameLayout.LayoutParams center=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER);
+        center.setMargins(dp(side),0,dp(side),dp(42));overlay.addView(buffer,center);
+
+        status=label(15,0xfff3f6fc);status.setVisibility(View.GONE);
+        status.setPadding(dp(14),dp(8),dp(14),dp(8));status.setBackground(bar(0xe4232a36));
+        FrameLayout.LayoutParams notice=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
+        notice.setMargins(dp(side),dp(28),dp(side),0);overlay.addView(status,notice);
+        seekFeedback=label(29,0xfff6f7fa);seekFeedback.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        seekFeedback.setGravity(Gravity.CENTER);seekFeedback.setVisibility(View.GONE);
+        seekFeedback.setPadding(dp(28),dp(12),dp(28),dp(12));seekFeedback.setBackground(bar(0xe31a1f29));
+        root.addView(seekFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        setContentView(root);
+        bindTimeline();
+    }
+
+    private void primary(Button button){
+        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+        GradientDrawable focus=bar(0xfff1f4f9);focus.setStroke(dp(2),MainActivity.ACCENT);
+        states.addState(new int[]{android.R.attr.state_focused},focus);
+        states.addState(new int[]{},bar(0xffdce4ef));
+        button.setBackground(states);button.setTextColor(0xff10141c);
+        button.setMinWidth(dp(108));button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+    }
+
+    private GradientDrawable bar(int color){
+        GradientDrawable background=new GradientDrawable();background.setColor(color);background.setCornerRadius(dp(6));
+        return background;
+    }
+    private LinearLayout column(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);return panel;}
+    private LinearLayout row(){return new LinearLayout(this);}
+    private TextView label(int size,int color){TextView text=new TextView(this);text.setTextSize(size);text.setTextColor(color);return text;}
+    private Button action(LinearLayout row,String label,int id,Runnable run){
+        Button button=button(label,run);button.setId(id);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.rightMargin=dp(10);
+        row.addView(button,lp);
+        return button;
+    }
+
+    private void bindTimeline(){
+        timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar bar){draggingTimeline=true;remote.removeCallbacks(hideControls);}
+            public void onProgressChanged(SeekBar bar,int value,boolean fromUser){
+                if(fromUser&&controller!=null){long duration=controller.snapshot().duration;writeTime(duration*value/1000,duration);}
+            }
+            public void onStopTrackingTouch(SeekBar bar){
+                draggingTimeline=false;
+                if(controller!=null&&!controller.seekTo(controller.snapshot().duration*bar.getProgress()/1000))showHint("当前无法定位");
+                scheduleHide();
+            }
         });
         timeline.setOnKeyListener((view,code,event)->{
-            if(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT){if(event.getAction()==KeyEvent.ACTION_DOWN){long now=android.os.SystemClock.uptimeMillis();if(event.getRepeatCount()==0||now-lastSeekKey>=200){lastSeekKey=now;seek((code==KeyEvent.KEYCODE_DPAD_LEFT?-1:1)*(event.getRepeatCount()>8?30000:10000));}}return true;}
-            if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){toggle();scheduleHide();}return true;}return false;
+            if(isSeekKey(code)){handleSeekKey(code,event);return true;}
+            if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER){
+                if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){toggle();scheduleHide();}
+                return true;
+            }
+            return false;
         });
-        status=new TextView(this);status.setTextColor(MainActivity.PRIMARY);status.setTextSize(14);controls.addView(status);
-        LinearLayout actions=new LinearLayout(this);
-        toggle=button("暂停 / 播放",this::toggle);
-        toggle.setId(R.id.player_toggle);
-        toggle.setNextFocusUpId(R.id.player_timeline);
-        timeline.setNextFocusDownId(R.id.player_toggle);
-        actions.addView(toggle);
-        audioButton=button("音轨",()->requestPanel(OPEN_AUDIO));
-        audioButton.setId(R.id.player_audio);
-        actions.addView(audioButton);
-        subtitleButton=button("字幕",()->requestPanel(OPEN_SUBTITLES));
-        subtitleButton.setId(R.id.player_subtitles);
-        actions.addView(subtitleButton);
-        actions.addView(button("后退10秒",()->seek(-10000)));
-        actions.addView(button("前进10秒",()->seek(10000)));
-        actions.addView(button("双字幕",this::openDualSubtitles));
-        actions.addView(button("重新连接",this::retry));
-        actions.addView(button("退出播放",this::finish));
-        for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setNextFocusUpId(R.id.player_timeline);
-        android.widget.HorizontalScrollView rail=new android.widget.HorizontalScrollView(this);
-        rail.setHorizontalScrollBarEnabled(false);
-        rail.addView(actions);
-        controls.addView(rail);
-        setContentView(root);
-        toggle.requestFocus();
-
     }
+
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);scheduleHide();openPendingPanel();}}
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -92,11 +301,11 @@ public final class PlayerActivity extends Activity {
         super.onRestart();
         if(catalog!=null&&file!=null){
             String key=Json.text(file,"key");
-            resume=cloudProgress==null?catalog.position(key):cloudProgress.position(key,cloudVariant);
+            resume=storedPosition();
         }
     }
     @Override protected void onStart(){
-        super.onStart();
+        super.onStart();active=true;
         if(controller!=null)controller.start(video,resume,returnPaused||!pendingPanel.isEmpty());
         returnPaused=false;
     }
@@ -104,6 +313,7 @@ public final class PlayerActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle saved){
         super.onSaveInstanceState(saved);
         saved.putString(OPEN_PANEL,pendingPanel);
+        saved.putString("mediaKey",Json.text(file,"key"));saved.putString("cloudVariant",cloudVariant);
     }
 
     private void requestPanel(String panel){
@@ -143,25 +353,201 @@ public final class PlayerActivity extends Activity {
     }
     private void retry(){if(controller!=null)controller.reconnect();}
     private void render(PlaybackController.Snapshot state){
-        if(status==null)return;
-        if(previousState!=state.state){previousState=state.state;if(state.state==PlaybackController.State.PLAYING)scheduleHide();else{remote.removeCallbacks(hideControls);controls.setVisibility(View.VISIBLE);}}
-        if(timeline!=null&&!draggingTimeline){timeline.setProgress(state.duration>0?(int)Math.max(0,Math.min(1000,state.position*1000/state.duration)):0);timeline.setEnabled(state.duration>0&&controller!=null&&controller.engine()!=null&&controller.engine().isSeekable());playbackTime.setText(clock(state.position)+" / "+(state.duration>0?clock(state.duration):"时长未知"));}
-        if(!state.message.isEmpty()){status.setText(state.message);return;}
-        String prefix=state.state==PlaybackController.State.CONNECTING?"正在连接媒体源… · ":state.state==PlaybackController.State.BUFFERING?"正在缓冲 "+Math.round(state.buffered)+"% · ":state.state==PlaybackController.State.PAUSED?"已暂停 · ":"";
-        status.setText(prefix+"左右键定位   确认键暂停/播放   菜单键打开更多播放选项");
-        if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||state.state==PlaybackController.State.PLAYING))
-            remote.post(this::openPendingPanel);
+        if(status==null||controller==null)return;
+        if(previousState!=state.state){
+            previousState=state.state;
+            if(state.state==PlaybackController.State.PLAYING)scheduleHide();
+            else if(state.state!=PlaybackController.State.STOPPED){
+                remote.removeCallbacks(hideControls);setOverlay(true,true);
+            }
+        }
+        boolean seekable=state.duration>0&&controller.engine()!=null&&controller.engine().isSeekable();
+        if(!draggingTimeline&&previewAt<0){
+            timeline.setProgress(ticks(state.position,state.duration));
+            // LibVLC exposes its caching progress, not the end time of a continuous range.
+            timeline.setSecondaryProgress(ticks(state.position+controller.estimatedBufferAheadMs(),state.duration));
+            timeline.setEnabled(seekable);
+            writeTime(state.position,state.duration);
+        }
+        boolean playing=state.state==PlaybackController.State.PLAYING;
+        String playLabel=playing?"暂停":"播放";
+        if(!playLabel.contentEquals(toggle.getText()))toggle.setText(playLabel);
+        boolean waiting=state.state==PlaybackController.State.CONNECTING||state.state==PlaybackController.State.BUFFERING;
+        boolean failed=state.state==PlaybackController.State.ERROR;
+        recoveryPanel.setVisibility(waiting||failed?View.VISIBLE:View.GONE);
+        if(waiting||failed){
+            long now=SystemClock.elapsedRealtime();
+            if(now-lastMeter>=500){
+                StreamMetrics.Snapshot stream=controller.streamSnapshot();liveMbps=stream==null?0:stream.downloadMbps();lastMeter=now;
+            }
+            String heading=failed?"播放中断":state.state==PlaybackController.State.CONNECTING?"正在连接":"正在缓冲 "+Math.round(state.buffered)+"%";
+            if(!heading.contentEquals(bufferHeading.getText()))bufferHeading.setText(heading);
+            String note=!state.message.isEmpty()?state.message:waiting?String.format(Locale.ROOT,
+                "%.1f Mb/s 下载   /   %.1f 秒等待",liveMbps,controller.bufferingMs()/1000.0):"可切换画质或重新连接";
+            if(!note.contentEquals(bufferDetails.getText()))bufferDetails.setText(note);
+            trouble.setVisibility(failed||controller.bufferingMs()>=4000?View.VISIBLE:View.GONE);
+            findViewById(R.id.player_recovery_quality).setVisibility(qualityButton.getVisibility());
+        }
+        if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);
     }
+    private void writeTime(long position,long duration){
+        String clock=clock(position)+(duration>0?"  /  "+clock(duration):"");
+        if(!clock.contentEquals(playbackTime.getText()))playbackTime.setText(clock);
+        String remaining=duration>0?"−"+clock(Math.max(0,duration-position)):"";
+        if(!remaining.contentEquals(timeRemaining.getText()))timeRemaining.setText(remaining);
+    }
+    private static int ticks(long value,long total){return total<=0?0:(int)Math.max(0,Math.min(1000,value*1000/total));}
     private int dp(int value){return RemoteUi.dp(this,value);}
-    private Button button(String text,Runnable action){Button button=new Button(this);button.setText(text);button.setAllCaps(false);button.setTextSize(16);button.setTextColor(MainActivity.PRIMARY);RemoteUi.button(button);button.setOnClickListener(view->action.run());return button;}
-    private void toggle(){if(controller!=null)controller.toggle();}
-    private void seek(long delta){if(controller==null||!controller.seek(delta)){status.setText("当前媒体源尚不支持定位，或仍在缓冲。");return;}if(controls.getVisibility()!=View.VISIBLE){seekFeedback.setText((delta<0?"后退 ":"前进 ")+Math.abs(delta)/1000+" 秒");seekFeedback.setVisibility(View.VISIBLE);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1300);}scheduleHide();}
-    private static String clock(long value){long seconds=Math.max(0,value)/1000;return String.format(Locale.ROOT,"%d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60);}
+    private Button button(String text,Runnable action){
+        Button button=new Button(this);button.setText(text);button.setAllCaps(false);button.setTextSize(16);
+        button.setTextColor(MainActivity.PRIMARY);button.setPadding(dp(14),0,dp(14),0);RemoteUi.button(button);
+        button.setOnClickListener(view->action.run());return button;
+    }
+    private void toggle(){
+        if(controller==null)return;
+        if(controller.snapshot().state==PlaybackController.State.ERROR){retry();return;}
+        controller.toggle();
+    }
+    private static String clock(long value){
+        long seconds=Math.max(0,value)/1000;
+        return seconds>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60)
+            :String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+    }
+
+    private static boolean isSeekKey(int code){
+        return code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT
+            ||code==KeyEvent.KEYCODE_MEDIA_REWIND||code==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+    }
+
+    private void handleSeekKey(int code,KeyEvent event){
+        if(event.getAction()==KeyEvent.ACTION_UP){remote.removeCallbacks(commitPreview);commitPreview.run();return;}
+        if(event.getAction()!=KeyEvent.ACTION_DOWN||controller==null)return;
+        PlaybackController.Snapshot current=controller.snapshot();
+        if(current.duration<=0||controller.engine()==null||!controller.engine().isSeekable()){showHint("当前无法定位");return;}
+        long step=event.getRepeatCount()>=12?60_000:event.getRepeatCount()>=5?30_000:10_000;
+        if(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_MEDIA_REWIND)step=-step;
+        long base=previewAt<0?current.position:previewAt;
+        previewAt=Math.min(Math.max(0,current.duration-1000),Math.max(0,base+step));
+        timeline.setProgress(ticks(previewAt,current.duration));writeTime(previewAt,current.duration);
+        seekFeedback.setText(clock(previewAt)+"  /  "+clock(current.duration));
+        if(overlay.getVisibility()!=View.VISIBLE){
+            seekFeedback.setVisibility(View.VISIBLE);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1000);
+        }
+        remote.removeCallbacks(hideControls);
+        remote.removeCallbacks(commitPreview);remote.postDelayed(commitPreview,500);
+    }
+
+    private void showHint(String message){
+        status.setText(message);status.setVisibility(View.VISIBLE);
+        remote.removeCallbacks(clearHint);remote.postDelayed(clearHint,2300);
+    }
+    private final Runnable clearHint=()->{if(status!=null)status.setVisibility(View.GONE);};
+
+    private void episodes(){
+        if(detail==null||detail.episodes.isEmpty()){showHint("此作品暂无可切换剧集");return;}
+        DetailPlayback.Episode selected=detail.episode(currentResource);
+        int activeIndex=detail.episodes.indexOf(selected);
+        List<String> labels=new ArrayList<>();
+        List<DetailPlayback.Episode> targets=new ArrayList<>();
+        if(activeIndex>0){labels.add("上一集");targets.add(detail.episodes.get(activeIndex-1));}
+        if(activeIndex>=0&&activeIndex+1<detail.episodes.size()){labels.add("下一集");targets.add(detail.episodes.get(activeIndex+1));}
+        int offset=labels.size();
+        for(DetailPlayback.Episode ep:detail.episodes){
+            labels.add(ep.label(detail.season<0)+(ep==selected?"     正在播放":""));
+            targets.add(ep);
+        }
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选集")
+            .setItems(labels.toArray(new String[0]),(view,index)->openEpisode(targets.get(index)))
+            .setNegativeButton("返回",null),offset+Math.max(0,activeIndex));
+    }
+
+    private void adjacentEpisode(int direction){
+        if(detail==null){showHint("此作品暂无可切换剧集");return;}
+        int selected=detail.episodes.indexOf(detail.episode(currentResource)),next=selected+direction;
+        if(selected<0||next<0||next>=detail.episodes.size()){showHint(direction>0?"已是最后一集":"已是第一集");return;}
+        openEpisode(detail.episodes.get(next));
+    }
+
+    private void openEpisode(DetailPlayback.Episode episode){
+        DetailPlayback.Resource next=episode.versions.get(0);
+        for(DetailPlayback.Resource version:episode.versions)
+            if(catalog.position(version.key)>0){next=version;break;}
+        if(next!=currentResource)openMedia(next.key,"",-1,false,0);
+    }
+
+    private void chooseQuality(){
+        if(!isQuark()){showVersions(java.util.Collections.emptyList(),null,"");return;}
+        if(cachedVersions!=null&&SystemClock.elapsedRealtime()-versionsAt<120_000){
+            showVersions(cachedVersions,PlaybackVersionPolicy.recommend(cachedVersions,controller.measuredMbps(),
+                PlaybackVersionPolicy.advertised()),"");
+            return;
+        }
+        if(qualityScope!=null)return;
+        showHint("正在读取夸克云端版本…");
+        NetworkScope scope=new NetworkScope().background();qualityScope=scope;
+        JSONObject selected=file;double speed=controller.measuredMbps();
+        qualityWorker.execute(()->{
+            List<QuarkCloudVersions.Version> versions;
+            String status="";
+            try{versions=new MediaSources(this).withScope(scope).cloudVersions(selected);}
+            catch(Exception unavailable){versions=java.util.Collections.emptyList();status="云端版本暂不可用，可选择原文件。";}
+            List<QuarkCloudVersions.Version> found=versions;
+            QuarkCloudVersions.Version recommended=PlaybackVersionPolicy.recommend(found,speed,PlaybackVersionPolicy.advertised());
+            String note=status;
+            remote.post(()->{
+                if(qualityScope!=scope)return;
+                qualityScope=null;
+                if(!scope.cancelled()&&!isFinishing()&&active&&selected==file){
+                    if(note.isEmpty()){cachedVersions=found;versionsAt=SystemClock.elapsedRealtime();}
+                    showVersions(found,recommended,note);
+                }
+                scope.close();
+            });
+        });
+    }
+
+    private void showVersions(List<QuarkCloudVersions.Version> cloud,QuarkCloudVersions.Version recommended,String note){
+        List<String> labels=new ArrayList<>();
+        List<Runnable> choices=new ArrayList<>();
+        String key=Json.text(file,"key");
+        labels.add((isQuark()?"夸克原画":"当前原文件")+(cloudVariant.isEmpty()?"     正在播放":""));
+        choices.add(()->changeVersion(key,"",0));
+        int selected=0;
+        for(QuarkCloudVersions.Version item:cloud){
+            if(!item.canTrial())continue;
+            String selector=item.selector();
+            boolean playing=selector.equals(cloudVariant);
+            if(playing)selected=labels.size();
+            String resolution=item.height>0?item.height+"p":"清晰度未标注";
+            String bitrate=item.bitrate>0?String.format(Locale.ROOT,"  /  %.1f Mb/s",item.bitrate/1_000_000.0):"";
+            labels.add(resolution+"  /  云端 HLS"+bitrate+(playing?"     正在播放":item==recommended?"     推荐":""));
+            choices.add(()->changeVersion(key,selector,item.bitrate));
+        }
+        if(detail!=null){
+            DetailPlayback.Episode episode=detail.episode(currentResource);
+            for(DetailPlayback.Resource resource:episode!=null?episode.versions:detail.episodes.isEmpty()?detail.files:java.util.Collections.<DetailPlayback.Resource>emptyList()){
+                if(resource.key.equals(key))continue;
+                labels.add(resource.versionLabel());
+                choices.add(()->changeVersion(resource.key,"",0));
+            }
+        }
+        if(!note.isEmpty())showHint(note);
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("画质与版本")
+            .setItems(labels.toArray(new String[0]),(dialog,index)->choices.get(index).run()).setNegativeButton("返回",null),selected);
+    }
+
+    private void changeVersion(String key,String selector,long bitrate){
+        if(key.equals(Json.text(file,"key"))&&selector.equals(cloudVariant))return;
+        PlaybackController.Snapshot snapshot=controller.snapshot();
+        if(qualityScope!=null){qualityScope.close();qualityScope=null;}
+        boolean paused=snapshot.state==PlaybackController.State.PAUSED;
+        openMedia(key,selector,snapshot.position,paused,bitrate);
+    }
     private void tracks(){
         if(controller==null)return;
         if(controller.engine()==null){showStreamDiagnostics();return;}
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle("播放选项")
-            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放"},
+            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放"},
                 (dialog,index)->{
                     if(index<2)selectTracks(index==0);
                     else if(index==2)chooseExternalSubtitle();
@@ -169,9 +555,37 @@ public final class PlayerActivity extends Activity {
                     else if(index==5)selectSpeed();
                     else if(index==6)playbackInfo();
                     else if(index==7)showStreamDiagnostics();
-                    else openDualSubtitles();
+                    else if(index==8)openDualSubtitles();
+                    else if(index==9)displayOptions();
+                    else if(index==10)decoderOptions();
+                    else if(index==11)retry();
+                    else finish();
                 })
             .setNegativeButton("返回",null),0);
+    }
+    private void displayOptions(){
+        MediaPlayer.ScaleType[] modes={MediaPlayer.ScaleType.SURFACE_BEST_FIT,MediaPlayer.ScaleType.SURFACE_FIT_SCREEN,
+            MediaPlayer.ScaleType.SURFACE_FILL,MediaPlayer.ScaleType.SURFACE_16_9,MediaPlayer.ScaleType.SURFACE_4_3,
+            MediaPlayer.ScaleType.SURFACE_ORIGINAL};
+        String[] labels={"适合画面","裁切填满屏幕","拉伸填满","16:9","4:3","原始像素"};
+        int selected=0;
+        for(int i=0;i<modes.length;i++)if(modes[i]==controller.scale())selected=i;
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("画面比例")
+            .setSingleChoiceItems(labels,selected,(d,index)->{
+                controller.setScale(modes[index]);
+                getPreferences(0).edit().putString("display",modes[index].name()).apply();
+                d.dismiss();
+            }).setNegativeButton("返回",null),selected);
+    }
+
+    private void decoderOptions(){
+        int selected=controller.softwarePreference()?1:0;
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("解码设置")
+            .setSingleChoiceItems(new String[]{"自动，优先硬件解码","仅软件解码"},selected,(d,index)->{
+                d.dismiss();
+                getPreferences(0).edit().putBoolean("software",index==1).apply();
+                controller.selectDecoder(index==1);
+            }).setNegativeButton("返回",null),selected);
     }
     private void openDualSubtitles(){
         if(controller==null)return;
@@ -207,7 +621,7 @@ public final class PlayerActivity extends Activity {
         int selected=2;for(int i=0;i<rates.length;i++)if(Math.abs(controller.playbackRate()-rates[i])<0.01f)selected=i;
         final PlaybackController current=controller;final MediaPlayer engine=current.engine();
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle("播放速度").setSingleChoiceItems(labels,selected,(dialog,index)->{
-            if(controller==current&&current.engine()==engine){if(!current.setPlaybackRate(rates[index]))status.setText("当前媒体暂不支持该播放速度。");}
+            if(controller==current&&current.engine()==engine){if(!current.setPlaybackRate(rates[index]))showHint("当前媒体暂不支持该播放速度。");}
             dialog.dismiss();
         }).setNegativeButton("返回",null),selected);
     }
@@ -271,7 +685,7 @@ public final class PlayerActivity extends Activity {
                 MediaPlayer current=controller==null?null:controller.engine();if(current!=player)return;
                 long next=index==2?0:Math.max(-60000000L,Math.min(60000000L,delay+(index==0?-500000L:500000L)));
                 boolean ok=audio?player.setAudioDelay(next):player.setSpuDelay(next);
-                if(ok)adjustDelay(audio);else status.setText("无法调整"+label+"同步，请确认媒体正在播放。");
+                if(ok)adjustDelay(audio);else showHint("无法调整"+label+"同步，请确认媒体正在播放。");
             }).setNegativeButton("完成",null),0);
     }
     private void selectTracks(boolean audio){
@@ -297,17 +711,83 @@ public final class PlayerActivity extends Activity {
             }).setNegativeButton("返回",null),selected);
     }
     private final Runnable clearSeek=()->{if(seekFeedback!=null)seekFeedback.setVisibility(View.GONE);};
-    private void scheduleHide(){remote.removeCallbacks(hideControls);if(controls!=null&&controller!=null&&controller.snapshot().state==PlaybackController.State.PLAYING)remote.postDelayed(hideControls,5000);}
-    @Override public void onUserInteraction(){super.onUserInteraction();scheduleHide();}
-    private void showControls(){controls.setVisibility(View.VISIBLE);toggle.requestFocus();scheduleHide();}
-    @Override public boolean dispatchKeyEvent(KeyEvent event){int code=event.getKeyCode();if((code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER)&&(centerCaptured||controls!=null&&controls.getVisibility()!=View.VISIBLE)){if(event.getAction()==KeyEvent.ACTION_DOWN){if(event.getRepeatCount()==0){centerCaptured=true;toggle();showControls();}}else if(event.getAction()==KeyEvent.ACTION_UP)centerCaptured=false;return true;}return super.dispatchKeyEvent(event);}
-    @Override public boolean onKeyDown(int code,KeyEvent event){
-        if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE||code==KeyEvent.KEYCODE_MEDIA_PLAY||code==KeyEvent.KEYCODE_MEDIA_PAUSE){if(event.getRepeatCount()==0&&controller!=null){if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)toggle();else controller.setPaused(code==KeyEvent.KEYCODE_MEDIA_PAUSE);}return true;}
-        if(code==KeyEvent.KEYCODE_MENU){if(event.getRepeatCount()==0)tracks();return true;}
-        if(code==KeyEvent.KEYCODE_MEDIA_REWIND||code==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||controls.getVisibility()!=View.VISIBLE&&(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT)){long now=android.os.SystemClock.uptimeMillis();if(event.getRepeatCount()==0||now-lastSeekKey>=200){lastSeekKey=now;seek((code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_MEDIA_REWIND?-1:1)*(event.getRepeatCount()>8?30000:10000));}return true;}
-        if(controls.getVisibility()!=View.VISIBLE&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){showControls();return true;}return super.onKeyDown(code,event);
+    private void scheduleHide(){
+        remote.removeCallbacks(hideControls);
+        if(overlay!=null&&controller!=null&&controller.snapshot().state==PlaybackController.State.PLAYING)
+            remote.postDelayed(hideControls,5000);
     }
-    @Override public void onBackPressed(){if(controls.getVisibility()==View.VISIBLE){remote.removeCallbacks(hideControls);controls.setVisibility(View.GONE);}else{showControls();AlertDialog prompt=new AlertDialog.Builder(this).setTitle("退出播放？").setMessage("进度会保存在电视本机。").setNegativeButton("继续播放",null).setPositiveButton("退出",(dialog,n)->finish()).create();prompt.setOnShowListener(d->prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());prompt.show();}}
-    @Override protected void onStop(){remote.removeCallbacksAndMessages(null);centerCaptured=false;if(seekFeedback!=null)seekFeedback.setVisibility(View.GONE);if(controller!=null)controller.stop();super.onStop();}
-    @Override protected void onDestroy(){remote.removeCallbacksAndMessages(null);if(controller!=null)controller.close();if(catalog!=null)catalog.close();if(cloudProgress!=null)cloudProgress.close();super.onDestroy();}
+    @Override public void onUserInteraction(){super.onUserInteraction();scheduleHide();}
+
+    private void setOverlay(boolean visible,boolean animated){
+        if(visible&&overlay.getVisibility()==View.VISIBLE&&overlay.getAlpha()>=.99f)return;
+        if(!visible&&overlay.getVisibility()!=View.VISIBLE)return;
+        overlay.animate().cancel();
+        if(visible){
+            if(overlay.getVisibility()!=View.VISIBLE)overlay.setAlpha(0);
+            overlay.setVisibility(View.VISIBLE);
+            if(animated&&UiMotion.enabled(this))overlay.animate().alpha(1).setDuration(160).start();
+            else overlay.setAlpha(1);
+        }else{
+            View current=getCurrentFocus();
+            if(current!=null)focusBeforeHide=current.getId();
+            if(animated&&UiMotion.enabled(this))overlay.animate().alpha(0).setDuration(200)
+                .withEndAction(()->overlay.setVisibility(View.GONE)).start();
+            else{overlay.setAlpha(0);overlay.setVisibility(View.GONE);}
+        }
+    }
+    private boolean controlsVisible(){return overlay!=null&&overlay.getVisibility()==View.VISIBLE&&overlay.getAlpha()>.1f;}
+    private void showControls(){
+        setOverlay(true,true);
+        View last=findViewById(focusBeforeHide);
+        if(last==null||!last.isShown()||!last.requestFocus())toggle.requestFocus();
+        scheduleHide();
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        int code=event.getKeyCode();
+        if((code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER)&&(centerCaptured||overlay!=null&&!controlsVisible())){
+            if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){centerCaptured=true;toggle();showControls();}
+            else if(event.getAction()==KeyEvent.ACTION_UP)centerCaptured=false;
+            return true;
+        }
+        if(code==KeyEvent.KEYCODE_MEDIA_REWIND||code==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                ||!controlsVisible()&&isSeekKey(code)){handleSeekKey(code,event);return true;}
+        return super.dispatchKeyEvent(event);
+    }
+    @Override public boolean onKeyDown(int code,KeyEvent event){
+        if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE||code==KeyEvent.KEYCODE_MEDIA_PLAY||code==KeyEvent.KEYCODE_MEDIA_PAUSE){
+            if(event.getRepeatCount()==0&&controller!=null){
+                if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)toggle();else controller.setPaused(code==KeyEvent.KEYCODE_MEDIA_PAUSE);
+            }
+            return true;
+        }
+        if(code==KeyEvent.KEYCODE_MEDIA_NEXT||code==KeyEvent.KEYCODE_MEDIA_PREVIOUS){
+            if(event.getRepeatCount()==0)adjacentEpisode(code==KeyEvent.KEYCODE_MEDIA_NEXT?1:-1);
+            return true;
+        }
+        if(code==KeyEvent.KEYCODE_MENU){if(event.getRepeatCount()==0)tracks();return true;}
+        if(!controlsVisible()&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){showControls();return true;}
+        return super.onKeyDown(code,event);
+    }
+    @Override public void onBackPressed(){
+        if(controlsVisible()&&controller!=null&&controller.snapshot().state==PlaybackController.State.PLAYING){
+            remote.removeCallbacks(hideControls);setOverlay(false,true);return;
+        }
+        AlertDialog prompt=new AlertDialog.Builder(this).setTitle("退出播放？").setMessage("进度会保存在电视本机。")
+            .setNegativeButton("继续播放",null).setPositiveButton("退出",(dialog,n)->finish()).create();
+        prompt.setOnShowListener(d->prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());prompt.show();
+    }
+    @Override protected void onStop(){
+        active=false;remote.removeCallbacksAndMessages(null);centerCaptured=false;previewAt=-1;
+        if(qualityScope!=null){qualityScope.close();qualityScope=null;}
+        if(seekFeedback!=null)seekFeedback.setVisibility(View.GONE);
+        if(controller!=null)controller.stop();
+        super.onStop();
+    }
+    @Override protected void onDestroy(){
+        remote.removeCallbacksAndMessages(null);qualityWorker.shutdownNow();
+        if(controller!=null)controller.close();
+        if(catalog!=null)catalog.close();
+        if(cloudProgress!=null)cloudProgress.close();
+        super.onDestroy();
+    }
 }

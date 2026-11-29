@@ -39,6 +39,11 @@ if(build.nativeLibraries){
   assert.equal(playback.result,'passed');assert.equal(playback.apiLevel,22);
   assert.ok(playback.decodedVideo>0&&playback.decodedAudio>0&&playback.displayedPictures>0,'Actual API22 playback must pass before distributing a decoder APK.');
   const code=versionCode;
+  if(code>=34){
+    const dav=JSON.parse(readFileSync(join(evidence,'.harness/tv-playback/quark-dav-report.json'),'utf8'));
+    assert.equal(playback.immersivePlayerOverlayVerified,true);
+    assert.equal(dav.playerQualitySwitchVerified,true);
+  }
   if(code>=32){assert.equal(playback.quarkScanVerified,true);assert.equal(playback.quarkScanIncremental.parsed,4);}
   if(code>=5){const dav=JSON.parse(readFileSync(join(evidence,'.harness/tv-playback/quark-dav-report.json'),'utf8'));assert.equal(dav.result,'passed');assert.equal(dav.buildRun,runId);assert.equal(dav.actualLocalWebDavServer,true);}
   if(code>=6){const dav=JSON.parse(readFileSync(join(evidence,'.harness/tv-playback/quark-dav-report.json'),'utf8'));assert.equal(dav.localForwardingHops,1);assert.equal(dav.byteExactDropAndExpiryRecovery,true);assert.equal(dav.nativePlaybackAfterDropAndExpiry,true);assert.equal(dav.manualReconnectResumes,true);assert.ok(dav.continuousPlaybackWallMs>=90000);}

@@ -202,6 +202,8 @@ final class MediaTransfer {
         private final long last;
         private long next;
         private boolean closedWindow;
+        private int depth=4;
+        private int fastResponses;
 
         RangeWindow(JSONObject file, StreamMetrics metrics, long next, long last) {
             this.file = file;
@@ -211,16 +213,20 @@ final class MediaTransfer {
         }
 
         synchronized void fill() {
-            while (!closedWindow && pending.size() < 4 && next <= last) {
+            while (!closedWindow && pending.size() < depth && next <= last) {
                 long start = next;
                 long end = segmentEnd(start, last);
                 next = end + 1;
                 pending.add(workers.submit(() -> {
                     try (StreamMetrics.Request timing = metrics.open()) {
+                        long started=System.nanoTime();
                         NetworkScope.Exchange exchange = open(file, bytes(start, end), false, calls,
                             new ReadAttempt(timing), "请求后续视频");
                         synchronized (this) {
                             if (!closedWindow) {
+                                long wait=System.nanoTime()-started;
+                                if(wait>650_000_000L){depth=4;fastResponses=0;}
+                                else if(wait<220_000_000L&&++fastResponses>=4)depth=2;
                                 unclaimed.add(exchange);
                                 return exchange;
                             }
@@ -339,7 +345,7 @@ final class MediaTransfer {
                         if(count<0&&partEnd>=0&&offset<=partEnd)throw new IOException("Media ended early");
                     }
                     catch(IOException failure){if(!quark||shape.total<=0||retries>=2)throw failure;dropped=true;break;}
-                    if(count<0)return;
+                    if(count<0){current.complete();current=null;return;}
                     int written=0;
                     attempt.timing.begin(StreamMetrics.Step.WRITE);
                     try{write(output,buffer,count);written=count;}finally{attempt.timing.finish(written);}
@@ -356,8 +362,10 @@ final class MediaTransfer {
                         }
                     }
                 }
-                scope.check();if(end>=0&&offset>end)return;if(partEnd<0)return;
-                current.close();current=null;
+                scope.check();
+                if(dropped)current.close();else current.complete();
+                current=null;
+                if(end>=0&&offset>end||partEnd<0)return;
                 if(backOff && window!=null){
                     // Finish the active range, then release all competing requests.
                     pausePrefetch(file);

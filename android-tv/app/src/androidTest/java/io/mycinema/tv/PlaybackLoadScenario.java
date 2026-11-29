@@ -142,6 +142,7 @@ final class PlaybackLoadScenario {
             Json.put(result,"upstreamRequests",current.stream.responses);
             Json.put(result,"transportRetries",current.stream.retries);
             Json.put(result,"recentForwardedMbps",current.stream.recentMbps());
+            Json.put(result,"recentDownloadMbps",current.stream.downloadMbps());
             JSONObject waits=new JSONObject();
             for(StreamMetrics.Step step:StreamMetrics.Step.values())Json.put(waits,step.name(),current.stream.maxMs(step));
             Json.put(result,"maxWaitMs",waits);
@@ -234,6 +235,8 @@ final class PlaybackLoadScenario {
             writeReport();
             JSONObject moderate1080=measure("load-1080-moderate","load_shared_link",30);
             Json.put(report,"shared12MbpsModerate1080p",moderate1080);
+            closePlayer();
+            Json.put(report,"shared12MbpsHevc1080p",measure("load-1080-hevc","load_shared_link",30));
             closePlayer();
             writeReport();
             JSONObject capped1080=measure("load-1080","load_shared_link",30);

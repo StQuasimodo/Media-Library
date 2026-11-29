@@ -37,7 +37,7 @@ collect() {
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q01-quark-dav-playing.png > "$out/q01-quark-dav-playing.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q02-cloud-versions.png > "$out/q02-cloud-versions.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q03-cloud-hls-playing.png > "$out/q03-cloud-hls-playing.png" || true
-  for image in quark-scan.png q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png; do
+  for image in player-overlay.png player-video-only.png player-quality.png quark-scan.png q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png; do
     timeout 10s adb exec-out run-as io.mycinema.tv cat "files/$image" > "$out/$image" || true
   done
   # The following collection regression probes the PUBLIC TMDB endpoint first.
@@ -64,6 +64,7 @@ assert report['dualSubtitleFourCombinationsVerified'] and report['detailPlayback
 assert report['quarkAutoSubtitleRendered'] and report['quarkManualSubtitleRendered']
 assert report['externalDavSrtTrackVerified'] and report['subtitleCopiesRemovedOnExit']
 assert report['styledPlaybackDialogsAndDpadVerified']
+assert report['immersivePlayerOverlayVerified']
 assert report['quarkScanVerified'] and report['quarkScanIncremental']['parsed']==4
 bridge=json.load(open('.harness/tv-playback/quark-dav-report.json'))
 assert bridge['result']=='passed' and bridge['buildRun']==os.environ['GITHUB_RUN_ID']
@@ -71,6 +72,7 @@ assert bridge['cloudBackupRestoredNativeResume']
 assert bridge['cloudPlaybackVerified'] and bridge['cloudHlsByteExactRenewal'] and bridge['cloudHlsSeekPauseResume'] and bridge['cloudOriginalProgressPreserved']
 assert bridge['cloudHlsCacheEvictionReusesRoot'] and bridge['cloudHlsConcurrentExpirySingleRefresh']
 assert bridge['cloudHlsByteExactDropAndExpiry'] and bridge['cloudHlsNativeDropAndExpiryVerified'] and bridge['cloudHlsBlockedManifestCancelled']
+assert bridge['playerQualitySwitchVerified']
 assert bridge['cloudHlsContinuousWallMs']>=90000 and bridge['cloudHlsContinuousAdvanceMs']>=85000 and bridge['cloudHlsContinuousDisplayedPictures']>0
 load=json.load(open('.harness/tv-playback/load-report.json'))
 assert load['result']=='passed' and load['apiLevel']==22 and load['buildRun']==os.environ['GITHUB_RUN_ID']

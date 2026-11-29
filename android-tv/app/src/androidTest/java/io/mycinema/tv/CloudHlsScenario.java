@@ -109,12 +109,49 @@ final class CloudHlsScenario {
     }
     private long cloudPosition(String key,String selector){try(CloudPlaybackProgress cloud=new CloudPlaybackProgress(context)){return cloud.position(key,selector);}}
     private void open(String key,String selector)throws Exception {activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class).putExtra("mediaKey",key).putExtra("cloudVariant",selector).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+    private void verifyVersionMenu(String key,String selector,long original,JSONObject report)throws Exception{
+        open(key,selector);
+        await(()->player()!=null&&player().isPlaying()&&frames()>0,"cloud session ready for version switching");
+        PlaybackController cloud=controller();
+        test.runOnMainSync(()->activity.findViewById(R.id.player_quality).performClick());
+        await(()->menuVisible("画质与版本"),"quality control opens the native chooser");
+        Bitmap screenshot=test.getUiAutomation().takeScreenshot();
+        check(screenshot!=null,"quality chooser screenshot");
+        try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),"player-quality.png"))){
+            screenshot.compress(Bitmap.CompressFormat.PNG,100,output);
+        }finally{screenshot.recycle();}
+        long at=cloud.snapshot().position;
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->controller()!=cloud&&relay()==null&&player()!=null&&player().isPlaying()
+            &&frames()>0&&player().getTime()>=at-1500,"choose original and carry position in the same activity");
+        PlaybackController raw=controller();
+        test.runOnMainSync(()->activity.findViewById(R.id.player_quality).performClick());
+        await(()->menuVisible("画质与版本"),"chooser reopens from the original version");
+        long rawPosition=raw.snapshot().position;
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->controller()!=raw&&relay()!=null&&player()!=null&&player().isPlaying()
+            &&frames()>0&&player().getTime()>=rawPosition-1500,"choose HLS from original without leaving the player");
+        PlayerActivity owner=activity;
+        test.runOnMainSync(owner::finish);
+        await(owner::isDestroyed,"version switch persists within playback lifecycle");
+        activity=null;
+        try(MediaCatalog catalog=new MediaCatalog(context)){catalog.progress(key,original,180000);}
+        Json.put(report,"playerQualitySwitchVerified",true);
+    }
+    private boolean menuVisible(String text){
+        android.view.accessibility.AccessibilityNodeInfo nodes=test.getUiAutomation().getRootInActiveWindow();
+        return nodes!=null&&!nodes.findAccessibilityNodeInfosByText(text).isEmpty()&&
+            nodes.findAccessibilityNodeInfosByText("夸克原画").size()>0;
+    }
     void run(MediaSources.Entry video,String key,JSONObject report)throws Exception {
         MediaSources sources=new MediaSources(context);String selector="";for(QuarkCloudVersions.Version version:sources.cloudVersions(video.json()))if(version.canTrial())selector=version.selector();check(!selector.isEmpty(),"fixture ready HLS candidate");final String variant=selector;
         long original;try(MediaCatalog catalog=new MediaCatalog(context)){original=catalog.position(key);}try(CloudPlaybackProgress cloud=new CloudPlaybackProgress(context)){cloud.save(key,variant,0,180000);}
         try{
-            Json.put(report,"cloudHlsPhase","protocol");protocol(sources,video,variant,report);rejectsChangedGraphAndUnsafeBinary(sources,video,variant,report);cancellation(sources,video,variant,report);Json.put(report,"cloudHlsPhase","native-open");open(key,variant);
+            Json.put(report,"cloudHlsPhase","protocol");protocol(sources,video,variant,report);rejectsChangedGraphAndUnsafeBinary(sources,video,variant,report);cancellation(sources,video,variant,report);Json.put(report,"cloudHlsPhase","native-open");long opened=android.os.SystemClock.elapsedRealtime();open(key,variant);
             await(()->player()!=null&&player().isPlaying()&&player().getTime()>1500&&frames()>0,"cloud HLS/fMP4 really decodes and displays frames");
+            Json.put(report,"cloudStartAndAdvance1500Ms",android.os.SystemClock.elapsedRealtime()-opened);
             IMedia media=player().getMedia();try{check(media.getUri().getHost().equals("127.0.0.1"),"decoder consumes only local HLS");IMedia.Stats stats=media.getStats();check(stats!=null&&stats.decodedVideo>0&&stats.decodedAudio>0,"HLS actual video and audio decode counters");Json.put(report,"cloudHlsDecodedVideo",stats.decodedVideo);Json.put(report,"cloudHlsDecodedAudio",stats.decodedAudio);}finally{media.release();}
             String info=PlayerActivity.playbackInfoText(player());Json.put(report,"cloudHlsActualTrackInfo",info);check(info.contains("1920 × 1080"),"HLS runtime dimensions from demuxer rather than filename/tier");
             Json.put(report,"cloudHlsPhase","native-drop-and-continuity");nativeContinuity(report);Json.put(report,"cloudHlsPhase","native-seek-pause-resume");
@@ -144,6 +181,7 @@ final class CloudHlsScenario {
             open(key,variant);await(()->player()!=null&&player().isPlaying()&&player().getTime()>=saved-1000&&frames()>0,"cloud activity reopens and resumes backup-restored trial progress");Json.put(report,"cloudBackupRestoredNativeResume",true);
             test.runOnMainSync(activity::finish);test.waitForIdleSync();activity=null;
             try(MediaCatalog catalog=new MediaCatalog(context)){check(catalog.position(key)==original&&!catalog.get(key).toString().contains("_cloudVariant")&&!catalog.get(key).toString().contains("cloud-fixture-private"),"original progress and persistent media identity remain unchanged");}
+            verifyVersionMenu(key,variant,original,report);
             check(fixture(null).optInt("cloudHeaderErrors")==0,"all decoder child requests retain correct credential boundary");
             Json.put(report,"cloudPlaybackVerified",true);Json.put(report,"cloudHlsSeekPauseResume",true);Json.put(report,"cloudOriginalProgressPreserved",true);Json.put(report,"cloudHlsSavedTrialPositionMs",saved);Json.put(report,"cloudHlsPhysicalTvVerified",false);Json.put(report,"cloudHlsRealAccountVerified",false);Json.put(report,"cloudHlsPhase","complete");
         }catch(Throwable failure){

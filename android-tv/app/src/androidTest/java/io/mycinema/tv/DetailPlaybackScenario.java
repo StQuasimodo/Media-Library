@@ -128,7 +128,7 @@ final class DetailPlaybackScenario {
                 addFile(catalog,video,currentSeason,"-wrong-season","Breaking.Bad.S03E09.mp4");
 
                 test.setInTouchMode(false);
-                detail=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                detail=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
                 Method show=MainActivity.class.getDeclaredMethod("show",String.class,String.class);
                 show.setAccessible(true);
                 test.runOnMainSync(()->{
@@ -145,7 +145,19 @@ final class DetailPlaybackScenario {
                 check(detail.findViewById(R.id.detail_version).isShown(),"multiple versions are on a separate action");
                 screenshot("detail-playback");
 
-                key(KeyEvent.KEYCODE_DPAD_RIGHT);
+                for(int step=0;step<4;step++)key(KeyEvent.KEYCODE_DPAD_RIGHT);
+                check(focused().equals("版本"),"version selector is reachable in the action row");
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->visible("2160P"),"same episode offers the separate 4K file");
+                key(KeyEvent.KEYCODE_DPAD_DOWN);
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->button(R.id.detail_primary).equals("播放第 1 集"),"4K selection changes the resource within the same episode");
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->visible("选择播放版本"),"version selector can reopen");
+                key(KeyEvent.KEYCODE_DPAD_UP);
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->button(R.id.detail_primary).equals("继续播放第 1 集"),"original version recovers its separate resume position");
+                for(int step=0;step<3;step++)key(KeyEvent.KEYCODE_DPAD_LEFT);
                 check(focused().equals("音轨"),"audio is immediately to the right of play");
                 selectPlayer(video.key(),PlayerActivity.OPEN_AUDIO);
                 await(()->visible("音轨")&&controller()!=null&&controller().snapshot().state==PlaybackController.State.PAUSED,

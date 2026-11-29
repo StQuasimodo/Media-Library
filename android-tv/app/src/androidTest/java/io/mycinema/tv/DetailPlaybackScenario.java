@@ -115,10 +115,12 @@ final class DetailPlaybackScenario {
     void run(MediaSources.Entry video)throws Exception{
         try(Library library=new Library(context);MediaCatalog catalog=new MediaCatalog(context)){
             String otherSeason=saveSeason(library,1),currentSeason=saveSeason(library,2);
-            String originalFilm=Json.text(catalog.get(video.key()),"filmId");
+            JSONObject existing=catalog.get(video.key());
+            String originalFilm=existing==null?"":Json.text(existing,"filmId");
             long originalPosition=catalog.position(video.key());
             try{
-                catalog.associate(video.key(),currentSeason);
+                if(existing==null)catalog.put(video,currentSeason);
+                else catalog.associate(video.key(),currentSeason);
                 catalog.progress(video.key(),6000,180000);
                 addFile(catalog,video,currentSeason,"-4k","Breaking.Bad.S02E01.2160p.HEVC.mkv");
                 addFile(catalog,video,currentSeason,"-second","Breaking.Bad.S02E02-720p.mkv");

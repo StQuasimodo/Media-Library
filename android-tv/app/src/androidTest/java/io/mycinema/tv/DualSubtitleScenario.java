@@ -140,6 +140,16 @@ final class DualSubtitleScenario {
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             waitFor(()->MPVLib.getPropertyDouble("time-pos")>pausedAt+11,"remote resume");
             return (long)(MPVLib.getPropertyDouble("time-pos")*1000);
+        }catch(Exception|AssertionError error){
+            if(activity!=null){
+                Bitmap shot=test.getUiAutomation().takeScreenshot();
+                if(shot!=null){
+                    try(FileOutputStream out=new FileOutputStream(new File(activity.getFilesDir(),"dual-failure.png"))){
+                        shot.compress(Bitmap.CompressFormat.PNG,100,out);
+                    }catch(java.io.IOException ignored){}finally{shot.recycle();}
+                }
+            }
+            throw error;
         }finally{test.removeMonitor(monitor);if(activity!=null)test.runOnMainSync(activity::finish);test.waitForIdleSync();}
     }
 }

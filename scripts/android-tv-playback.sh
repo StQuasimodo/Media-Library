@@ -37,7 +37,7 @@ collect() {
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q01-quark-dav-playing.png > "$out/q01-quark-dav-playing.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q02-cloud-versions.png > "$out/q02-cloud-versions.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q03-cloud-hls-playing.png > "$out/q03-cloud-hls-playing.png" || true
-  for image in q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png dual-0.png dual-1.png dual-2.png dual-3.png; do
+  for image in q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png; do
     timeout 10s adb exec-out run-as io.mycinema.tv cat "files/$image" > "$out/$image" || true
   done
   # The following collection regression probes the PUBLIC TMDB endpoint first.

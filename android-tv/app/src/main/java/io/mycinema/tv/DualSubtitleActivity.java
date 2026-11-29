@@ -284,6 +284,11 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             status.setText("这条轨道已用于另一条字幕。");return;
         }
         MPVLib.command(new String[]{"set",properties[slot],id<0?"no":Integer.toString(id)});
+        // On API 22 a paused Surface can retain its previous subtitle layer until a new frame.
+        if(Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"))
+            &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("seekable"))){
+            MPVLib.command(new String[]{"no-osd","seek","0","relative+exact"});
+        }
         String kind=id<0?"关":(externalTracks.containsValue(id)?"外挂 ":"内嵌 ")+id;
         selectors[slot].setText((slot==0?"主字幕":"副字幕")+" · "+kind);
         status.setText("");

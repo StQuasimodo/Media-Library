@@ -133,6 +133,8 @@ final class ExternalSubtitleScenario {
             MediaSources.Entry video=null;
             for(MediaSources.Entry file:directory)if(file.video())video=file;
             require(video!=null,"controlled season video is present");
+            new DetailPlaybackScenario(test).run(video);
+            Json.put(report,"detailPlaybackControlsVerified",true);
             launch(video);
             await(()->engine()!=null&&engine().isPlaying()&&engine().getSpuTrack()>=0
                 && painted(239,83,183,"q04-auto-subtitle.png"),"matched ASS text is drawn");
@@ -164,9 +166,6 @@ final class ExternalSubtitleScenario {
             finish();
             await(this::noCopies,"Quark subtitle copies are removed on exit");
             Json.put(report,"dualSubtitleFourCombinationsVerified",true);
-
-            new DetailPlaybackScenario(test).run(video);
-            Json.put(report,"detailPlaybackControlsVerified",true);
 
             MediaSources.Entry external=null;
             for(MediaSources.Entry file:sources.list("webdav",sources.root("webdav")))if(file.video())external=file;

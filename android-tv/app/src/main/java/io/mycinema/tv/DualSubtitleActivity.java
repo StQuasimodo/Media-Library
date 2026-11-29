@@ -48,6 +48,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     private JSONObject file;
     private String key, variant;
     private long resume;
+    private boolean startPaused;
     private MediaSources.Lease endpoint;
     private File subtitleFontDirectory;
     private SurfaceHolder surface;
@@ -66,6 +67,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         file=catalog.get(key);
         if(file==null){finish();return;}
         resume=getIntent().getLongExtra("position",0);
+        startPaused=getIntent().getBooleanExtra("startPaused",false);
         if(!variant.isEmpty())cloud=new CloudPlaybackProgress(this);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xff000000);
@@ -77,6 +79,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         controls.setGravity(Gravity.CENTER);
         root.addView(controls,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         button("播放／暂停",this::pause);
+        button("音轨",this::chooseAudio);
         selectors[0]=button("主字幕",()->choose(0));
         selectors[1]=button("副字幕",()->choose(1));
         button("返回",this::finish);
@@ -163,6 +166,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             String auth=endpoint.headers.get("Authorization");
             if(auth!=null)option("http-header-fields","Authorization: "+auth);
             if(resume>0)option("start",Double.toString(resume/1000.0));
+            if(startPaused)option("pause","yes");
             option("sub-pos","90");option("secondary-sub-pos","8");
             MPVLib.init();
             initialized=true;
@@ -216,6 +220,36 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         if(!initialized)return;
         MPVLib.setPropertyBoolean("pause",!Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause")));
         showControls();
+    }
+
+    private void chooseAudio(){
+        if(!initialized)return;
+        Integer count=MPVLib.getPropertyInt("track-list/count");
+        String active=MPVLib.getPropertyString("aid");
+        List<String> labels=new ArrayList<>();
+        List<Integer> ids=new ArrayList<>();
+        int selected=0;
+        for(int index=0;count!=null&&index<count;index++){
+            String track="track-list/"+index+"/";
+            if(!"audio".equals(MPVLib.getPropertyString(track+"type")))continue;
+            Integer id=MPVLib.getPropertyInt(track+"id");
+            if(id==null)continue;
+            String language=MPVLib.getPropertyString(track+"lang");
+            String title=MPVLib.getPropertyString(track+"title");
+            String codec=MPVLib.getPropertyString(track+"codec");
+            labels.add("音轨 "+id+(language==null?"":" · "+language)+(title==null?"":" · "+title)+(codec==null?"":" · "+codec));
+            ids.add(id);
+            if(id.toString().equals(active))selected=ids.size()-1;
+        }
+        if(ids.isEmpty()){
+            status.setText("此资源没有可选音轨。");
+            return;
+        }
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("音轨")
+            .setItems(labels.toArray(new String[0]),(dialog,index)->{
+                if(initialized)MPVLib.setPropertyString("aid",ids.get(index).toString());
+            })
+            .setNegativeButton("返回",null),selected);
     }
 
     private void choose(int slot){

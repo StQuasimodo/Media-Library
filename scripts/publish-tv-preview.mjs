@@ -64,6 +64,7 @@ if(build.nativeLibraries){
     const load=JSON.parse(readFileSync(join(evidence,'.harness/tv-playback/load-report.json'),'utf8'));
     assert.equal(load.shared12MbpsModerate1080p.playbackQuality,'continuous');
     assert.equal(playback.dualSubtitleFourCombinationsVerified,true);
+    if(code>=30)assert.equal(playback.detailPlaybackControlsVerified,true);
     assert.equal(playback.buildRun,runId);
   }
   if(code>=7){const dav=JSON.parse(readFileSync(join(evidence,'.harness/tv-playback/quark-dav-report.json'),'utf8'));for(const check of ['boundedMultiSegmentByteExact','headWithoutUpstreamHead','suffixRangeByteExact','wrongInitialRangeRejected','concurrentExpirySingleRefresh','leaseApiCancellationVerified','playbackSessionRevoked','pausedReconnectPreserved','rapidReconnectVerified','endedReconnectRestarts','stoppedSessionCannotRestart'])assert.equal(dav[check],true,check);}

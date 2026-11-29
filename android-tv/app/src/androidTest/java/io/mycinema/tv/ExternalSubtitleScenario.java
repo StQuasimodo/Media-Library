@@ -165,6 +165,9 @@ final class ExternalSubtitleScenario {
             await(this::noCopies,"Quark subtitle copies are removed on exit");
             Json.put(report,"dualSubtitleFourCombinationsVerified",true);
 
+            new DetailPlaybackScenario(test).run(video);
+            Json.put(report,"detailPlaybackControlsVerified",true);
+
             MediaSources.Entry external=null;
             for(MediaSources.Entry file:sources.list("webdav",sources.root("webdav")))if(file.video())external=file;
             require(external!=null,"controlled external DAV video is present");

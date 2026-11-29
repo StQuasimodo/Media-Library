@@ -20,12 +20,19 @@ import java.util.Locale;
 
 /** One embedded decoder, own remote-first controls; intents carry only stable catalog IDs. */
 public final class PlayerActivity extends Activity {
+    static final String OPEN_PANEL="openPlaybackPanel", OPEN_AUDIO="audio", OPEN_SUBTITLES="subtitles";
+    private String pendingPanel="";
+    private boolean returnPaused;
+    private Button audioButton, subtitleButton;
     private MediaCatalog catalog;private JSONObject file;private PlaybackController controller;private VLCVideoLayout video;
     private TextView title,status,seekFeedback,playbackTime;private android.widget.SeekBar timeline;private boolean draggingTimeline;private final android.os.Handler remote=new android.os.Handler(android.os.Looper.getMainLooper());private PlaybackController.State previousState;private boolean centerCaptured;private long lastSeekKey;
     private LinearLayout controls;private Button toggle;private long resume;private String cloudVariant="";private CloudPlaybackProgress cloudProgress;private boolean cloudSaveFailed;
     private final Runnable hideControls=()->{if(controller!=null&&!draggingTimeline&&controller.snapshot().state==PlaybackController.State.PLAYING&&hasWindowFocus())controls.setVisibility(View.GONE);};
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        super.onCreate(state);
+        String requested=state==null?getIntent().getStringExtra(OPEN_PANEL):state.getString(OPEN_PANEL);
+        if(OPEN_AUDIO.equals(requested)||OPEN_SUBTITLES.equals(requested))pendingPanel=requested;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         catalog=new MediaCatalog(this);file=catalog.get(getIntent().getStringExtra("mediaKey"));if(file==null){finish();return;}cloudVariant=getIntent().getStringExtra("cloudVariant");if(cloudVariant==null)cloudVariant="";if(cloudVariant.length()>256||cloudVariant.contains("://")){finish();return;}
         if(!cloudVariant.isEmpty()){
             try{cloudProgress=new CloudPlaybackProgress(this);}catch(Exception failure){android.widget.Toast.makeText(this,"云端播放进度暂不可用，原数据已保留。",android.widget.Toast.LENGTH_LONG).show();finish();return;}Json.put(file,"_cloudVariant",cloudVariant);
@@ -50,9 +57,33 @@ public final class PlayerActivity extends Activity {
             if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){toggle();scheduleHide();}return true;}return false;
         });
         status=new TextView(this);status.setTextColor(MainActivity.PRIMARY);status.setTextSize(14);controls.addView(status);
-        LinearLayout actions=new LinearLayout(this);toggle=button("暂停 / 播放",this::toggle);toggle.setId(R.id.player_toggle);toggle.setNextFocusUpId(R.id.player_timeline);timeline.setNextFocusDownId(R.id.player_toggle);actions.addView(toggle);actions.addView(button("后退10秒",()->seek(-10000)));actions.addView(button("前进10秒",()->seek(10000)));actions.addView(button("音轨 / 字幕",this::tracks));actions.addView(button("双字幕",this::openDualSubtitles));actions.addView(button("重新连接",this::retry));actions.addView(button("退出播放",this::finish));android.widget.HorizontalScrollView rail=new android.widget.HorizontalScrollView(this);rail.setHorizontalScrollBarEnabled(false);rail.addView(actions);controls.addView(rail);setContentView(root);toggle.requestFocus();
+        LinearLayout actions=new LinearLayout(this);
+        toggle=button("暂停 / 播放",this::toggle);
+        toggle.setId(R.id.player_toggle);
+        toggle.setNextFocusUpId(R.id.player_timeline);
+        timeline.setNextFocusDownId(R.id.player_toggle);
+        actions.addView(toggle);
+        audioButton=button("音轨",()->requestPanel(OPEN_AUDIO));
+        audioButton.setId(R.id.player_audio);
+        actions.addView(audioButton);
+        subtitleButton=button("字幕",()->requestPanel(OPEN_SUBTITLES));
+        subtitleButton.setId(R.id.player_subtitles);
+        actions.addView(subtitleButton);
+        actions.addView(button("后退10秒",()->seek(-10000)));
+        actions.addView(button("前进10秒",()->seek(10000)));
+        actions.addView(button("双字幕",this::openDualSubtitles));
+        actions.addView(button("重新连接",this::retry));
+        actions.addView(button("退出播放",this::finish));
+        for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setNextFocusUpId(R.id.player_timeline);
+        android.widget.HorizontalScrollView rail=new android.widget.HorizontalScrollView(this);
+        rail.setHorizontalScrollBarEnabled(false);
+        rail.addView(actions);
+        controls.addView(rail);
+        setContentView(root);
+        toggle.requestFocus();
+
     }
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);scheduleHide();}}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);scheduleHide();openPendingPanel();}}
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==42 && result==RESULT_OK && data!=null)resume=data.getLongExtra("position",resume);
@@ -64,7 +95,52 @@ public final class PlayerActivity extends Activity {
             resume=cloudProgress==null?catalog.position(key):cloudProgress.position(key,cloudVariant);
         }
     }
-    @Override protected void onStart(){super.onStart();if(controller!=null)controller.start(video,resume,false);}
+    @Override protected void onStart(){
+        super.onStart();
+        if(controller!=null)controller.start(video,resume,returnPaused||!pendingPanel.isEmpty());
+        returnPaused=false;
+    }
+
+    @Override protected void onSaveInstanceState(Bundle saved){
+        super.onSaveInstanceState(saved);
+        saved.putString(OPEN_PANEL,pendingPanel);
+    }
+
+    private void requestPanel(String panel){
+        if(controller==null)return;
+        PlaybackController.State state=controller.snapshot().state;
+        if(state==PlaybackController.State.ERROR||state==PlaybackController.State.STOPPED||state==PlaybackController.State.ENDED){
+            subtitleNotice("媒体就绪后可选择音轨和字幕。");
+            return;
+        }
+        pendingPanel=panel;
+        if(state==PlaybackController.State.PLAYING||state==PlaybackController.State.PAUSED)openPendingPanel();
+        else subtitleNotice("正在读取媒体轨道…");
+    }
+
+    private void openPendingPanel(){
+        if(pendingPanel.isEmpty()||controller==null||!hasWindowFocus()||isFinishing())return;
+        PlaybackController.State current=controller.snapshot().state;
+        if(current!=PlaybackController.State.PAUSED&&current!=PlaybackController.State.PLAYING)return;
+        String panel=pendingPanel;
+        pendingPanel="";
+        if(OPEN_AUDIO.equals(panel)){
+            audioButton.requestFocus();
+            selectTracks(true);
+        }else{
+            subtitleButton.requestFocus();
+            showSubtitleOptions();
+        }
+    }
+
+    private void showSubtitleOptions(){
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
+            .setItems(new String[]{"选择内嵌字幕","选择同目录外挂字幕","主副字幕"},(dialog,index)->{
+                if(index==0)selectTracks(false);
+                if(index==1)chooseExternalSubtitle();
+                if(index==2)openDualSubtitles();
+            }).setNegativeButton("返回",null),0);
+    }
     private void retry(){if(controller!=null)controller.reconnect();}
     private void render(PlaybackController.Snapshot state){
         if(status==null)return;
@@ -72,7 +148,9 @@ public final class PlayerActivity extends Activity {
         if(timeline!=null&&!draggingTimeline){timeline.setProgress(state.duration>0?(int)Math.max(0,Math.min(1000,state.position*1000/state.duration)):0);timeline.setEnabled(state.duration>0&&controller!=null&&controller.engine()!=null&&controller.engine().isSeekable());playbackTime.setText(clock(state.position)+" / "+(state.duration>0?clock(state.duration):"时长未知"));}
         if(!state.message.isEmpty()){status.setText(state.message);return;}
         String prefix=state.state==PlaybackController.State.CONNECTING?"正在连接媒体源… · ":state.state==PlaybackController.State.BUFFERING?"正在缓冲 "+Math.round(state.buffered)+"% · ":state.state==PlaybackController.State.PAUSED?"已暂停 · ":"";
-        status.setText(prefix+"左右键定位   确认键暂停/播放   菜单键选择音轨与字幕");
+        status.setText(prefix+"左右键定位   确认键暂停/播放   菜单键打开更多播放选项");
+        if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||state.state==PlaybackController.State.PLAYING))
+            remote.post(this::openPendingPanel);
     }
     private int dp(int value){return RemoteUi.dp(this,value);}
     private Button button(String text,Runnable action){Button button=new Button(this);button.setText(text);button.setAllCaps(false);button.setTextSize(16);button.setTextColor(MainActivity.PRIMARY);RemoteUi.button(button);button.setOnClickListener(view->action.run());return button;}
@@ -97,9 +175,10 @@ public final class PlayerActivity extends Activity {
     }
     private void openDualSubtitles(){
         if(controller==null)return;
+        returnPaused=controller.snapshot().state==PlaybackController.State.PAUSED;
         startActivityForResult(new Intent(this,DualSubtitleActivity.class)
             .putExtra("mediaKey",Json.text(file,"key")).putExtra("cloudVariant",cloudVariant)
-            .putExtra("position",controller.snapshot().position),42);
+            .putExtra("position",controller.snapshot().position).putExtra("startPaused",returnPaused),42);
     }
     private void subtitleNotice(String message){
         if(!isFinishing())android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_SHORT).show();

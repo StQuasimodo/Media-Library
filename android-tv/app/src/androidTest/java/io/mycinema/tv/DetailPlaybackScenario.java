@@ -1,0 +1,215 @@
+package io.mycinema.tv;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
+
+import org.json.JSONObject;
+import org.videolan.libvlc.MediaPlayer;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+final class DetailPlaybackScenario {
+    private final Instrumentation test;
+    private final Context context;
+    private final Field controllerField;
+    private MainActivity detail;
+    private PlayerActivity player;
+
+    DetailPlaybackScenario(Instrumentation test)throws Exception{
+        this.test=test;
+        context=test.getTargetContext();
+        controllerField=PlayerActivity.class.getDeclaredField("controller");
+        controllerField.setAccessible(true);
+    }
+
+    private interface Condition {boolean met()throws Exception;}
+    private void await(Condition condition,String label)throws Exception{
+        long end=SystemClock.elapsedRealtime()+20000;
+        do{
+            if(condition.met())return;
+            Thread.sleep(100);
+        }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError("detail playback: "+label);
+    }
+
+    private void check(boolean result,String label){
+        if(!result)throw new AssertionError("detail playback: "+label);
+    }
+
+    private void key(int code)throws Exception{
+        test.sendKeyDownUpSync(code);
+        test.waitForIdleSync();
+        Thread.sleep(140);
+    }
+
+    private String button(int id){
+        View view=detail.findViewById(id);
+        return view instanceof TextView?((TextView)view).getText().toString():"";
+    }
+
+    private String focused(){
+        View current=detail.getCurrentFocus();
+        return current instanceof TextView?((TextView)current).getText().toString():"";
+    }
+
+    private boolean visible(String label){
+        AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+        if(root==null)return false;
+        for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
+            if(node.isVisibleToUser())return true;
+        }
+        return false;
+    }
+
+    private PlaybackController controller()throws Exception{
+        return player==null?null:(PlaybackController)controllerField.get(player);
+    }
+
+    private void selectPlayer(String expectedKey,String panel)throws Exception{
+        Instrumentation.ActivityMonitor monitor=test.addMonitor(PlayerActivity.class.getName(),null,false);
+        try{
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            player=(PlayerActivity)test.waitForMonitorWithTimeout(monitor,12000);
+            check(player!=null,"focused action launches the player");
+            check(expectedKey.equals(player.getIntent().getStringExtra("mediaKey")),"player opens the selected episode and version");
+            check(panel.equals(player.getIntent().getStringExtra(PlayerActivity.OPEN_PANEL)),"correct screen opens");
+        }finally{test.removeMonitor(monitor);}
+    }
+
+    private void closePlayer()throws Exception{
+        if(player==null)return;
+        PlayerActivity closing=player;
+        test.runOnMainSync(closing::finish);
+        await(closing::isDestroyed,"returns from player");
+        player=null;
+        test.waitForIdleSync();
+    }
+
+    private String saveSeason(Library library,int season){
+        JSONObject item=new JSONObject();
+        Json.put(item,"title","遥控试看 · 第 "+season+" 季");
+        Json.put(item,"mediaType","tv");
+        Json.put(item,"externalId","900123:season:"+season);
+        Json.put(item,"series",TmdbClient.series("tmdb:tv:900123","遥控试看",season));
+        return library.saveCandidate(item).id();
+    }
+
+    private void addFile(MediaCatalog catalog,MediaSources.Entry original,String film,String suffix,String name){
+        catalog.put(new MediaSources.Entry(original.source,original.id+suffix,name,original.parent,false,original.size),film);
+    }
+
+    void run(MediaSources.Entry video)throws Exception{
+        try(Library library=new Library(context);MediaCatalog catalog=new MediaCatalog(context)){
+            String otherSeason=saveSeason(library,1),currentSeason=saveSeason(library,2);
+            String originalFilm=Json.text(catalog.get(video.key()),"filmId");
+            long originalPosition=catalog.position(video.key());
+            try{
+                catalog.associate(video.key(),currentSeason);
+                catalog.progress(video.key(),6000,180000);
+                addFile(catalog,video,currentSeason,"-4k","Breaking.Bad.S02E01.2160p.HEVC.mkv");
+                addFile(catalog,video,currentSeason,"-second","Breaking.Bad.S02E02-720p.mkv");
+                addFile(catalog,video,currentSeason,"-tenth","Breaking.Bad.S02E10.1080p.mkv");
+                addFile(catalog,video,currentSeason,"-no-number","Breaking.Bad.Unnumbered.mp4");
+                addFile(catalog,video,currentSeason,"-multi","Breaking.Bad.S02E06E07.mp4");
+                addFile(catalog,video,currentSeason,"-wrong-season","Breaking.Bad.S03E09.mp4");
+
+                test.setInTouchMode(false);
+                detail=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                Method show=MainActivity.class.getDeclaredMethod("show",String.class,String.class);
+                show.setAccessible(true);
+                test.runOnMainSync(()->{
+                    try{show.invoke(detail,"film",currentSeason);}
+                    catch(Exception error){throw new IllegalStateException(error);}
+                });
+                await(()->focused().equals("继续播放第 1 集"),"initial focus picks the episode with resume progress");
+                ViewGroup rail=(ViewGroup)detail.findViewById(R.id.detail_episode_rail);
+                ViewGroup list=(ViewGroup)rail.getChildAt(0);
+                List<String> labels=new ArrayList<>();
+                for(int i=0;i<list.getChildCount();i++)labels.add(((TextView)list.getChildAt(i)).getText().toString());
+                check(labels.equals(Arrays.asList("第 1 集","第 2 集","第 10 集")),"numeric episode order, duplicate versions and ambiguous records");
+                check(detail.findViewById(R.id.detail_season)!=null,"imported same-series seasons have a picker");
+                check(detail.findViewById(R.id.detail_version).isShown(),"multiple versions are on a separate action");
+                screenshot("detail-playback");
+
+                key(KeyEvent.KEYCODE_DPAD_RIGHT);
+                check(focused().equals("音轨"),"audio is immediately to the right of play");
+                selectPlayer(video.key(),PlayerActivity.OPEN_AUDIO);
+                await(()->visible("音轨")&&controller()!=null&&controller().snapshot().state==PlaybackController.State.PAUSED,
+                    "audio panel opens from real paused media");
+                MediaPlayer engine=controller().engine();
+                check(engine.getAudioTracksCount()>=2,"audio panel reads the two real audio tracks");
+                int oldAudio=engine.getAudioTrack();
+                MediaPlayer.TrackDescription[] tracks=engine.getAudioTracks();
+                int active=0,alternate=-1;
+                for(int index=0;index<tracks.length;index++){
+                    if(tracks[index].id==oldAudio)active=index;
+                    else if(tracks[index].id>=0)alternate=index;
+                }
+                check(alternate>=0,"a real alternate audio track exists");
+                MediaPlayer.TrackDescription target=tracks[alternate];
+                await(()->visible(target.name),"alternative audio row is visible");
+                int direction=alternate>active?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP;
+                for(int i=0;i<Math.abs(alternate-active);i++)key(direction);
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->engine.getAudioTrack()==target.id,"selected audio track is applied");
+                closePlayer();
+                await(()->focused().equals("音轨"),"audio focus restored");
+
+                key(KeyEvent.KEYCODE_DPAD_RIGHT);
+                check(focused().equals("字幕"),"subtitles follow audio");
+                selectPlayer(video.key(),PlayerActivity.OPEN_SUBTITLES);
+                await(()->visible("选择内嵌字幕")&&visible("选择同目录外挂字幕")&&visible("主副字幕"),
+                    "subtitle entry exposes embedded, sidecar and dual subtitles");
+                key(KeyEvent.KEYCODE_BACK);
+                closePlayer();
+                await(()->focused().equals("字幕"),"subtitle focus restored");
+
+                key(KeyEvent.KEYCODE_DPAD_RIGHT);
+                check(focused().equals("选集"),"episode picker is beside subtitles");
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->visible("第 10 集"),"episode picker shows the third item");
+                key(KeyEvent.KEYCODE_DPAD_DOWN);
+                key(KeyEvent.KEYCODE_DPAD_CENTER);
+                await(()->focused().equals("第 2 集"),"picker returns focus to the selected episode");
+                check(button(R.id.detail_primary).equals("播放第 2 集"),"selecting an episode updates the play target");
+                check(!detail.findViewById(R.id.detail_version).isShown(),"single resource does not show a version selector");
+                key(KeyEvent.KEYCODE_DPAD_LEFT);
+                check(focused().equals("第 1 集"),"left goes back to episode 1");
+                selectPlayer(video.key(),"");
+                await(()->controller()!=null&&controller().engine()!=null&&controller().engine().isPlaying(),
+                    "episode card starts actual playback");
+                closePlayer();
+                await(()->focused().equals("第 1 集"),"player exit restores the exact episode");
+            }finally{
+                closePlayer();
+                if(detail!=null)test.runOnMainSync(detail::finish);
+                catalog.associate(video.key(),originalFilm);
+                catalog.progress(video.key(),originalPosition,180000);
+                library.remove(currentSeason);
+                library.remove(otherSeason);
+            }
+        }
+    }
+
+    private void screenshot(String name)throws Exception{
+        Bitmap image=test.getUiAutomation().takeScreenshot();
+        if(image==null)throw new AssertionError("detail playback screenshot");
+        try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),name+".png"))){
+            image.compress(Bitmap.CompressFormat.PNG,100,output);
+        }finally{image.recycle();}
+    }
+}

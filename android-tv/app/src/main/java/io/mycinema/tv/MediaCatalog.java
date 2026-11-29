@@ -34,10 +34,27 @@ final class MediaCatalog extends SQLiteOpenHelper {
         getWritableDatabase().insertWithOnConflict("files",null,v,SQLiteDatabase.CONFLICT_REPLACE);return get(file.key());
     }
     synchronized JSONObject get(String key){try(Cursor c=getReadableDatabase().rawQuery("SELECT json,film_id FROM files WHERE id=?",new String[]{key})){if(!c.moveToFirst())return null;JSONObject data=Json.object(c.getString(0));Json.put(data,"filmId",c.getString(1));return data;}}
-    synchronized List<JSONObject> forFilm(String film){List<JSONObject> result=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT json FROM files WHERE film_id=?",new String[]{film})){while(c.moveToNext())result.add(Json.object(c.getString(0)));}java.util.Collections.sort(result,(a,b)->{JSONObject aa=a.optJSONObject("info"),bb=b.optJSONObject("info");int byEpisode=Integer.compare(aa==null?0:aa.optInt("episode"),bb==null?0:bb.optInt("episode"));return byEpisode!=0?byEpisode:Json.text(a,"name").compareToIgnoreCase(Json.text(b,"name"));});return result;}
+    synchronized List<DetailPlayback.Resource> forFilm(String film){
+        List<DetailPlayback.Resource> result=new ArrayList<>();
+        try(Cursor rows=getReadableDatabase().rawQuery(
+                "SELECT files.json, progress.position, progress.duration FROM files LEFT JOIN progress ON files.id=progress.id WHERE film_id=?",new String[]{film})){
+            while(rows.moveToNext()){
+                long position=resumePosition(rows.getLong(1),rows.getLong(2));
+                result.add(new DetailPlayback.Resource(Json.object(rows.getString(0)),position));
+            }
+        }
+        java.util.Collections.sort(result,(a,b)->{
+            int byName=Json.text(a.file,"name").compareToIgnoreCase(Json.text(b.file,"name"));
+            return byName==0?a.key.compareTo(b.key):byName;
+        });
+        return result;
+    }
     synchronized void associate(String key,String film){JSONObject data=get(key);if(data==null)throw new IllegalArgumentException("文件记录不存在。");Json.put(data,"associationManual",true);Json.put(data,"ignored",false);data.remove("desktopMatch");data.remove("filmId");ContentValues values=new ContentValues();values.put("json",data.toString());values.put("film_id",film);getWritableDatabase().update("files",values,"id=?",new String[]{key});}
     synchronized void ignore(String key,boolean ignored){associate(key,"");JSONObject data=get(key);data.remove("filmId");Json.put(data,"ignored",ignored);Json.put(data,"associationManual",ignored);ContentValues values=new ContentValues();values.put("json",data.toString());getWritableDatabase().update("files",values,"id=?",new String[]{key});}
     synchronized void forget(String source){getWritableDatabase().delete("files","id LIKE ?",new String[]{source+":%"});getWritableDatabase().delete("progress","id LIKE ?",new String[]{source+":%"});}
-    synchronized long position(String key){try(Cursor c=getReadableDatabase().rawQuery("SELECT position,duration FROM progress WHERE id=?",new String[]{key})){if(!c.moveToFirst())return 0;long time=c.getLong(0),length=c.getLong(1);return length>0&&length-time<15000?0:time;}}
+    synchronized long position(String key){try(Cursor c=getReadableDatabase().rawQuery("SELECT position,duration FROM progress WHERE id=?",new String[]{key})){if(!c.moveToFirst())return 0;long time=c.getLong(0),length=c.getLong(1);return resumePosition(time,length);}}
+    private static long resumePosition(long position,long duration){
+        return duration>0&&duration-position<15000?0:position;
+    }
     synchronized void progress(String key,long time,long duration){if(time<0)return;ContentValues values=new ContentValues();values.put("id",key);values.put("position",time);values.put("duration",duration);getWritableDatabase().insertWithOnConflict("progress",null,values,SQLiteDatabase.CONFLICT_REPLACE);}
 }

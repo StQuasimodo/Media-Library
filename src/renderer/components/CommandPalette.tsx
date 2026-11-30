@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollectionEntry } from '@shared/types';
 import { api } from '../lib/api';
 import { useAsyncData, useDebounced } from '../lib/useAsync';
 import { imageUrl, formatRating, statusLabel } from '../lib/format';
 import { Icon, type IconName } from './icons';
+import { GlassLayers } from './Glass';
 import { NAV_ITEMS } from './navigation';
 
 interface ActionItem {
@@ -37,6 +38,8 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const debounced = useDebounced(query, 220);
 
   const results = useAsyncData<CollectionEntry[]>(
@@ -48,13 +51,25 @@ export function CommandPalette({
     [debounced],
   );
 
-  useEffect(() => {
-    if (open) {
-      setQuery('');
-      setActiveIndex(0);
-      window.setTimeout(() => inputRef.current?.focus(), 10);
-    }
+  useLayoutEffect(() => {
+    if (!open) return;
+    const trigger = document.activeElement;
+    const panel = panelRef.current;
+    setQuery('');
+    setActiveIndex(0);
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => {
+      cancelAnimationFrame(frame);
+      if ((document.activeElement === document.body || panel?.contains(document.activeElement)) &&
+          trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
   }, [open]);
+
+  useEffect(() => {
+    if (open && document.activeElement === inputRef.current)
+      activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [open, activeIndex]);
 
   const actions = useMemo<ActionItem[]>(() => {
     const navigation = NAV_ITEMS.map((item) => ({
@@ -106,6 +121,16 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (event.key === 'Tab') {
+        const candidates = panelRef.current?.querySelectorAll<HTMLElement>('input, button');
+        if (candidates?.length) {
+          const first = candidates[0], last = candidates[candidates.length - 1];
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
@@ -121,7 +146,7 @@ export function CommandPalette({
         setActiveIndex((current) => (current - 1 + items.length) % Math.max(items.length, 1));
         return;
       }
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && document.activeElement === inputRef.current) {
         const item = items[activeIndex];
         if (item) {
           event.preventDefault();
@@ -145,7 +170,8 @@ export function CommandPalette({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="palette-panel" role="dialog" aria-modal="true" aria-label="全局搜索">
+      <div ref={panelRef} className="palette-panel glass" data-glass="dark" role="dialog" aria-modal="true" aria-label="全局搜索">
+        <GlassLayers />
         <div className="palette-input-row">
           <Icon name="search" size={17} />
           <input
@@ -171,6 +197,8 @@ export function CommandPalette({
                 type="button"
                 className="palette-item"
                 data-active={globalIndex === activeIndex}
+                ref={globalIndex === activeIndex ? activeRef : undefined}
+                onFocus={() => setActiveIndex(globalIndex)}
                 onMouseEnter={() => setActiveIndex(globalIndex)}
                 onClick={item.run}
               >
@@ -213,6 +241,8 @@ export function CommandPalette({
                 type="button"
                 className="palette-item"
                 data-active={globalIndex === activeIndex}
+                ref={globalIndex === activeIndex ? activeRef : undefined}
+                onFocus={() => setActiveIndex(globalIndex)}
                 onMouseEnter={() => setActiveIndex(globalIndex)}
                 onClick={item.run}
               >

@@ -58,7 +58,7 @@
 }
 
 .hero-layer.is-entering {
-  animation: hero-crossfade 300ms var(--ease) both;
+  animation: hero-crossfade var(--dur-hero) var(--ease) both;
 }
 
 .hero-layer[data-empty='true'] {

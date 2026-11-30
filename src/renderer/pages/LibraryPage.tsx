@@ -3,16 +3,22 @@ import {folderTitle} from '@shared/folderTitle';
 import {seriesFolders} from '@shared/franchises';
 import {SeriesFolderDialog} from '../components/SeriesFolderDialog';
 import {PosterImage} from '../components/PosterImage';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type MouseEvent, type KeyboardEvent } from 'react';
 import type { LibrarySort, WatchStatus } from '@shared/types';
 import { groupSeriesEntries,identifySeries } from '@shared/series';
 import { useResolveSeries } from '../lib/useSeries';
 import { useBrowseState } from '../lib/useBrowseState';
-import { api } from '../lib/api';
+import { api, describeError } from '../lib/api';
 import { useAppState } from '../lib/appState';
 import { useAsyncData, useDebounced } from '../lib/useAsync';
 import { consumeSearchFocus } from '../lib/shortcuts';
 import { EmptyState, ErrorState, PosterCard, SkeletonGrid } from '../components/primitives';
+import { GlassLayers } from '../components/Glass';
+import { HeroBackdrop } from '../components/HeroBackdrop';
+import { PosterMenu, type PosterMenuAnchor } from '../components/PosterMenu';
+import { backdropUrl } from '../lib/format';
+import { artworkTone } from '../lib/artworkTone';
+import { useToast } from '../lib/toast';
 import { Icon } from '../components/icons';
 import { PageHeading } from '../components/PageHeading';
 import { LibraryRefreshButton, LibraryRefreshNotice } from '../components/LibraryRefresh';
@@ -28,7 +34,11 @@ const SORT_OPTIONS: Array<{ value: LibrarySort; label: string }> = [
 ];
 
 export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
-  const { version, settings, info } = useAppState();
+  const { version, settings, info, applySettings } = useAppState();
+  const toast = useToast();
+  const [wallFocus, setWallFocus] = useState<string>();
+  const [posterMenu, setPosterMenu] = useState<PosterMenuAnchor>();
+  const [densityBusy, setDensityBusy] = useState(false);
   const [view,setView]=useBrowseState('library.view', ()=>{try{return localStorage.getItem('mycinema.libraryView')??'wall';}catch{return 'wall';}});
   const [viewTransition,setViewTransition]=useState(false);
   const [folderKey,setFolderKey]=useBrowseState('library.folderKey', '');
@@ -87,6 +97,55 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
   const visibleList=view==='folders'&&currentFolder?currentFolder.entries:list;
   const hasFilters = Boolean(search || year || status !== 'all' || collectionId || seriesKey);
   const compact = settings.posterDensity === 'compact';
+  const delayedWallFocus = useDebounced(wallFocus, 140);
+  const active = visibleList.find(entry => entry.film.id === delayedWallFocus);
+  const wallBackground = !compact && active ? backdropUrl(active.film) : null;
+
+  const switchDensity = async () => {
+    if (densityBusy) return;
+    setDensityBusy(true);
+    try {
+      const next = await api.settings.update({ posterDensity: compact ? 'comfortable' : 'compact' });
+      applySettings(next.settings);
+    } catch (cause) {
+      toast.error(describeError(cause));
+    } finally {
+      setDensityBusy(false);
+    }
+  };
+
+  const posterFrom = (target: EventTarget | null) => target instanceof Element
+    ? target.closest<HTMLAnchorElement>('a.poster-card[data-browse-key]') : null;
+  const previewPoster = (event: PointerEvent | FocusEvent) => {
+    const poster = posterFrom(event.target);
+    if (!poster) return;
+    if (event.type === 'pointerover' && event.relatedTarget instanceof Node && poster.contains(event.relatedTarget)) return;
+    setWallFocus(poster.dataset.browseKey?.slice(5));
+    const tone = artworkTone(poster.querySelector('img'));
+    if (tone) poster.style.setProperty('--poster-halo', tone);
+  };
+  const openPosterMenu = (poster: HTMLAnchorElement, x: number, y: number) => {
+    const filmId = poster.dataset.browseKey?.slice(5);
+    if (filmId) setPosterMenu({ filmId, x, y, element: poster, title: poster.getAttribute('aria-label') ?? '作品操作' });
+  };
+  const contextMenu = (event: MouseEvent) => {
+    const poster = posterFrom(event.target);
+    if (!poster) return;
+    event.preventDefault();
+    openPosterMenu(poster, event.clientX, event.clientY);
+  };
+  const gridKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
+      const poster = posterFrom(event.target);
+      if (poster) {
+        const rect = poster.getBoundingClientRect();
+        event.preventDefault();
+        openPosterMenu(poster, rect.left + 10, rect.top + 18);
+        return;
+      }
+    }
+    handlePosterNavigation(event);
+  };
 
   const clearFilters = () => {
     setSearch('');
@@ -97,16 +156,25 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
   };
 
   return (
-    <>
+    <section className="library-stage">
+      {!compact ? <div className="library-atmosphere"><HeroBackdrop src={wallBackground} /></div> : null}
       <PageHeading className="library-heading" title="全部收藏" description={<span className="result-count">{entries.loading?'…':`${list.length} 部`}</span>}><button type="button" className="btn btn-secondary" onClick={onOpenImport}><Icon name="plus" size={14}/>添加作品</button></PageHeading>
       <div className="library-controls" aria-label="影视库浏览工具">
-        <div className="search-field"><span className="search-icon"><Icon name="search" size={15}/></span><input ref={searchRef} className="input" placeholder="搜索标题、原名、简介或笔记…" value={search} onChange={event=>setSearch(event.target.value)} aria-label="搜索影视库"/></div>
-        <div className="segmented" role="group" aria-label="影视库视图">{[['wall','海报墙'],['folders','系列文件夹']].map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>{setViewTransition(true);setView(key);setFolderKey('');try{localStorage.setItem('mycinema.libraryView',key);}catch{}}}>{label}</button>)}</div>
+        <div className="search-field glass" data-glass="lightweight">
+          <GlassLayers /><span className="search-icon glass-positioned"><Icon name="search" size={16}/></span>
+          <input ref={searchRef} className="input" placeholder="搜索标题、原名或笔记…" value={search} onChange={event=>setSearch(event.target.value)} aria-label="搜索影视库"/>
+          {search ? <button className="library-search-clear glass-positioned" type="button" aria-label="清空搜索" onClick={()=>{setSearch('');searchRef.current?.focus();}}><Icon name="close" size={13}/></button> : null}
+        </div>
+        <div className="segmented glass" data-glass="lightweight" role="group" aria-label="影视库视图"><GlassLayers />{[['wall','海报墙'],['folders','系列文件夹']].map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>{setViewTransition(true);setView(key);setFolderKey('');try{localStorage.setItem('mycinema.libraryView',key);}catch{}}}>{label}</button>)}</div>
+        <div className="library-tools glass" data-glass="lightweight"><GlassLayers />
         <select className="select library-sort" value={sort} onChange={event=>setSort(event.target.value as LibrarySort)} aria-label="排序方式">{SORT_OPTIONS.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>
         <button type="button" className="btn btn-secondary btn-sm" aria-expanded={filtersOpen} aria-controls="library-filters" onClick={()=>setFiltersOpen(!filtersOpen)}><Icon name="filter" size={14}/>筛选{hasFilters?<span className="filter-indicator" aria-label="已应用筛选"/>:null}</button><LibraryRefreshButton/>
-        <details className="library-organize"><summary className="btn btn-icon" aria-label="整理选项" title="整理选项"><Icon name="more" size={18}/></summary><div className="library-organize-menu"><button type="button" className="btn btn-ghost" onClick={event=>{setFolderDialog(true);event.currentTarget.closest('details')?.removeAttribute('open');}}>整理系列文件夹</button><label className="row gap-2"><input type="checkbox" aria-label="同系列聚合" checked={grouped} onChange={event=>{setGrouped(event.target.checked);try{localStorage.setItem('mycinema.groupSeries',String(event.target.checked));}catch{}}}/>同系列聚合</label></div></details>
+        <button type="button" className="btn btn-secondary btn-sm density-toggle" aria-label="高密度海报" aria-pressed={compact} disabled={densityBusy}
+          title={compact ? '切换到舒适浏览' : '切换到高密度海报'} onClick={()=>void switchDensity()}><Icon name="library" size={14} />高密度</button>
+        </div>
+        <details className="library-organize"><summary className="btn btn-icon" aria-label="整理选项" title="整理选项"><Icon name="more" size={18}/></summary><div className="library-organize-menu glass" data-glass="dark"><GlassLayers /><button type="button" className="btn btn-ghost" onClick={event=>{setFolderDialog(true);event.currentTarget.closest('details')?.removeAttribute('open');}}>整理系列文件夹</button><label className="row gap-2"><input type="checkbox" aria-label="同系列聚合" checked={grouped} onChange={event=>{setGrouped(event.target.checked);try{localStorage.setItem('mycinema.groupSeries',String(event.target.checked));}catch{}}}/>同系列聚合</label></div></details>
       </div>
-      {filtersOpen?<div className="library-filter-panel" id="library-filters" aria-label="收藏筛选条件">
+      {filtersOpen?<div className="library-filter-panel glass" data-glass="dark" id="library-filters" aria-label="收藏筛选条件"><GlassLayers />
         <label>观看状态<select className="select" value={status} onChange={event=>setStatus(event.target.value as WatchStatus|'all')} aria-label="按观看状态筛选"><option value="all">全部状态</option><option value="want">想看</option><option value="watching">观看中</option><option value="watched">已看完</option><option value="dropped">暂不观看</option></select></label>
         <label>年份<select className="select" value={year} onChange={event=>setYear(event.target.value)} aria-label="按年份筛选"><option value="">全部年份</option>{(years.data??[]).map(value=><option key={value} value={value}>{value}</option>)}</select></label>
         <label>专题<select className="select" value={collectionId} onChange={event=>setCollectionId(event.target.value)} aria-label="按专题筛选"><option value="">全部专题</option>{(collections.data??[]).map(collection=><option key={collection.id} value={collection.id}>{collection.name}</option>)}</select></label>
@@ -177,16 +245,22 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
           </EmptyState>
         )
       ) : view==='folders'&&!currentFolder ? (
-        <div key={`${view}:${folderKey}`} onKeyDown={handlePosterNavigation} className={`series-folder-grid${viewTransition ? ' is-view-entering' : ''}`}>{folders.map(folder=>folder.standalone?<PosterCard key={folder.key} entry={folder.entries[0]} compact={compact}/>:<button className="series-folder-card" data-browse-key={`folder:${folder.key}`} key={folder.key} onClick={()=>{setViewTransition(true);setFolderKey(folder.key);}}>
+        <div key={`${view}:${folderKey}`} onKeyDown={gridKey} onContextMenu={contextMenu} onFocusCapture={previewPoster} onPointerOver={previewPoster}
+          className={`series-folder-grid${compact ? ' is-compact' : ''}${viewTransition ? ' is-view-entering' : ''}`}>{folders.map(folder=>folder.standalone?<PosterCard key={folder.key} entry={folder.entries[0]} compact={compact}/>:<button className="series-folder-card" data-browse-key={`folder:${folder.key}`} key={folder.key} aria-label={`${folderTitle(folder.title)}，${folder.entries.length} 部作品`} title={compact ? folderTitle(folder.title) : undefined} onClick={()=>{setViewTransition(true);setFolderKey(folder.key);}}>
           <div className="series-folder-art">{folder.entries.slice(0,3).reverse().map((entry,index)=><div key={entry.id} className={`folder-poster folder-poster-${index}`}><PosterImage film={entry.film}/></div>)}</div><strong>{folderTitle(folder.title)}</strong><span className="folder-count">{folder.entries.length} 部作品</span>
         </button>)}</div>
       ) : (
-        <div key={`${view}:${folderKey}`} onKeyDown={handlePosterNavigation} className={`poster-grid${compact ? ' is-compact' : ''}${viewTransition ? ' is-view-entering' : ''}`}>
+        <div key={`${view}:${folderKey}`} onKeyDown={gridKey} onContextMenu={contextMenu} onFocusCapture={previewPoster} onPointerOver={previewPoster}
+          className={`poster-grid${compact ? ' is-compact' : ''}${viewTransition ? ' is-view-entering' : ''}`}>
           {visibleList.map((entry) => (
             <PosterCard key={entry.id} entry={entry} compact={compact} />
           ))}
         </div>
       )}
-    </>
+      {posterMenu ? <PosterMenu anchor={posterMenu} onClose={restore=>{
+        setPosterMenu(undefined);
+        if(restore)posterMenu.element.focus({preventScroll:true});
+      }}/> : null}
+    </section>
   );
 }

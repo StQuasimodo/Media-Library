@@ -10,6 +10,7 @@ import {
   type InputHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { GlassLayers } from './Glass';
 import { FilmLink } from './BrowseLink';
 import type { CollectionEntry } from '@shared/types';
 import { Icon, type IconName } from './icons';
@@ -137,7 +138,7 @@ export function Modal({
           </button>
         </header>
         <div className="modal-body">{children}</div>
-        {footer ? <footer className="modal-footer">{footer}</footer> : null}
+        {footer ? <footer className="modal-footer"><div className="modal-actions glass" data-glass="lightweight"><GlassLayers />{footer}</div></footer> : null}
       </div>
     </div>,
     document.body,
@@ -404,7 +405,7 @@ export function PosterCard({
     <FilmLink
       film={entry.film}
       title={entry.film.title}
-      className="poster-card"
+      className={`poster-card${compact ? ' poster-only' : ''}`}
       aria-label={`${entry.film.title}${entry.film.year ? `（${entry.film.year}）` : ''}`}
     >
       <div className="poster-frame">

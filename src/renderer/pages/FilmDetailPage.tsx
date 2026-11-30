@@ -1,3 +1,4 @@
+import { GlassLayers } from '../components/Glass';
 import {backdropUrl} from '../lib/format';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -161,7 +162,9 @@ export function FilmDetailPage() {
       <section ref={stageRef} className={`film-stage${backdrop || poster ? '' : ' no-art'}`}>
         <HeroBackdrop src={backdrop} />
         <div className="film-stage-scrim" />
-        <Link to={back.to} onClick={back.onClick} className="stage-back"><Icon name="chevronLeft" size={13} /> {back.label}</Link>
+        <Link to={back.to} onClick={back.onClick} className="stage-back glass" data-glass="clear">
+          <GlassLayers /><Icon name="chevronLeft" size={13} /><span>{back.label}</span>
+        </Link>
 
         <div className="film-stage-inner">
           <div className="film-poster">
@@ -196,7 +199,7 @@ export function FilmDetailPage() {
               ) : null}
             </div>
 
-            <div className="film-actions">
+            <div className="film-actions glass" data-glass="clear"><GlassLayers />
               <button type="button" className="btn cinema-primary" onClick={() => resourcesRef.current?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' })}>
                 查看资源 <Icon name="chevronRight" size={14} />
               </button>
@@ -221,7 +224,7 @@ export function FilmDetailPage() {
                 if (event.key === 'Escape') { event.preventDefault(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); }
               }}>
                 <summary>更多操作 <Icon name="chevronRight" size={12} /></summary>
-                <div className="film-tools-menu">
+                <div className="film-tools-menu glass" data-glass="dark"><GlassLayers />
                   {film.metadataSource==='tmdb'?<>
                     <button className="btn btn-icon" onClick={()=>setArtworkKind('poster')}>选择海报</button>
                     <button className="btn btn-icon" onClick={()=>setArtworkKind('backdrop')}>选择背景宣传图</button>

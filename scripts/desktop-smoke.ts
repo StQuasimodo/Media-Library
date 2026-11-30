@@ -142,6 +142,12 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   }
   await delay(550);
   await shot('01-home');
+  assert.equal(await js(`(() => {
+    const nav = document.querySelector('.cinema-nav[data-glass="clear"] .glass-layers');
+    return nav?.childElementCount === 4 && nav.getAttribute('aria-hidden') === 'true' &&
+      getComputedStyle(nav).pointerEvents === 'none' &&
+      getComputedStyle(nav.querySelector('.glass-cover')).backdropFilter.includes('blur(2px)');
+  })()`), true, 'immersive navigation samples the backdrop through four decorative layers');
   await js("document.querySelector('.rail-item').focus()");
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
@@ -189,6 +195,40 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js("document.querySelector('.page').scrollTop"), 0);
   checks.push('route change resets page scroll');
   await shot('03-library');
+  assert.equal(await js("!document.querySelector('.poster-card .glass-layers')"), true, 'poster artwork stays free of glass layers');
+  checks.push('decorative navigation material samples the background and leaves poster artwork clean');
+  const densityToggle = "document.querySelector('[aria-label=高密度海报]')";
+  await js(`${densityToggle}.click()`);
+  await waitFor(`${densityToggle}.getAttribute('aria-pressed') === 'true'`);
+  assert.equal(await js("window.cinema.settings.get().then(state=>state.settings.posterDensity)"), 'compact');
+  assert.equal(await js("getComputedStyle(document.querySelector('.poster-caption')).display"), 'none');
+  assert.equal(await js("!!document.querySelector('.poster-card').getAttribute('aria-label')"), true);
+  await shot('21-library-dense');
+  await js(`${densityToggle}.click()`);
+  await waitFor(`${densityToggle}.getAttribute('aria-pressed') === 'false'`);
+  assert.equal(await js("window.cinema.settings.get().then(state=>state.settings.posterDensity)"), 'comfortable');
+  checks.push('high-density poster view persists through real settings IPC and preserves accessible titles');
+  await js(`(() => {
+    const poster = document.querySelector('.poster-card');
+    poster.focus();
+    poster.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true}));
+  })()`);
+  await waitFor("document.activeElement.matches('.poster-context [role=menuitem]')");
+  await shot('22-poster-context');
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+  await waitFor("!document.querySelector('.poster-context') && document.activeElement.matches('.poster-card')");
+  checks.push('keyboard poster menu opens and Escape restores poster focus');
+  await js(`(() => {
+    const search = document.querySelector('[aria-label="打开全局搜索"]');
+    search.focus();
+    search.click();
+  })()`);
+  await waitFor("document.activeElement.matches('.palette-input')");
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+  await waitFor("!document.querySelector('.palette') && document.activeElement.matches('[aria-label=打开全局搜索]')");
+  checks.push('global search captures keyboard input and restores its trigger on Escape');
   await js("document.querySelector('[aria-controls=library-filters]').click()");
   await waitFor("!!document.querySelector('[aria-label=按观看状态筛选]')");
   const picker=await js(`(() => {

@@ -62,7 +62,7 @@ final class PlaybackController implements Closeable {
     private LibVLC vlc;private volatile MediaPlayer player;private VLCVideoLayout video;
     private PausedRestore pausedRestore;
     private int generation,ticks,loginAttempts;private long position,duration,restoreAt=-1;
-    private long resumeFirstFramesAt, resumeBeganAt;
+    private long resumeFirstFramesAt;
     private boolean resumeFallback;
     private boolean restoreFailed,loaded,restoreApplied,wantPaused,mutedForRestore,disposed;private float buffered,playbackRate=1f;
     private State state=State.STOPPED;private String message="";
@@ -219,7 +219,7 @@ final class PlaybackController implements Closeable {
                 if(!resumeFallback&&resumeFirstFramesAt>=0&&now-resumeFirstFramesAt>=1400&&player.isSeekable()){
                     resumeFallback=true;
                     player.setTime(restoreAt);
-                }else if(now-resumeBeganAt>=25_000){failRestore();return;}
+                }else if(resumeFirstFramesAt>=0&&now-resumeFirstFramesAt>=25_000){failRestore();return;}
             }
         }
         if(time>=0&&reached){
@@ -284,7 +284,6 @@ final class PlaybackController implements Closeable {
                                 engine.setMedia(media);
                             }finally{media.release();}
                             if(mutedForRestore)engine.setVolume(0);
-                            resumeBeganAt=android.os.SystemClock.elapsedRealtime();
                             engine.play();main.postDelayed(timer,1000);
                         }catch(Exception|LinkageError failure){state(State.ERROR,"播放器启动失败，请重新连接或更换资源。");release();}
                     });pending=null;pendingSession=null;pendingHls=null;

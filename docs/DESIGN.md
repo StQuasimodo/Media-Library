@@ -2,7 +2,7 @@
 
 设计方向：**PS5 式沉浸浏览 + 电影杂志排版 + 私人放映室的克制**。PS5 是交互骨架，杂志是审美参照。
 
-规则来源：产品视觉规范 + 2026-10-24 前端审计（见 AUDIT-2026-10-24.md）。修改界面之前先读这一页。
+修改界面前先读 [My Cinema 设计 Skill](../.agents/skills/my-cinema-design/SKILL.md)。阶段四的材质、Token、海报密度和 Android TV 规范在 Skill 中维护，下面保留项目原有布局与交互说明。
 
 ---
 
@@ -46,8 +46,8 @@
 
 | 层级 | 用途 | 字号 | 字重 | 备注 |
 |---|---|---|---|---|
-| Hero title | 主视觉标题 | `clamp(38px, 3.4vw, 54px)` | 650 | 负字距 -0.02em |
-| Film title | 详情页标题 | `clamp(34px, 3.8vw, 60px)` | 650 | |
+| Hero title | 主视觉标题 | `clamp(43px, 5vw, 80px)` | 600 | 矮窗口使用更小字号 |
+| Film title | 详情页标题 | `clamp(36px, 4vw, 64px)` | 600 | 字距 -0.038em |
 | Section | 区块标题 | 18px | 600 | |
 | Body | 正文 | 15px | 400 | 行高 1.8 |
 | Meta | 元信息 | 12.5px | 400 | `tabular-nums` |

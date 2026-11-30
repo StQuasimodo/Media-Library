@@ -84,7 +84,7 @@
   box-shadow: 0 14px 34px #0009;
 }
 .home .hero-copy { padding-bottom: 12px; }
-.home .hero-title { font-size: clamp(43px, 5vw, 80px); letter-spacing: -.038em; }
+.home .hero-title { font-size: clamp(43px, 5vw, 80px); font-weight: 600; letter-spacing: -.038em; }
 .home .hero-original { color: #d7deea; font-size: 14px; margin-top: 8px; }
 .home .hero-eyebrow { color: #e3e8f0; letter-spacing: .06em; margin-bottom: 10px; }
 .home .hero-meta { color: #d8deea; margin-top: 14px; }
@@ -112,7 +112,10 @@
   pointer-events: none;
   mask-image: linear-gradient(180deg, #000, #000 28%, transparent 94%);
 }
-.library-atmosphere .hero-layers { left: 24%; }
+.library-atmosphere .hero-layers {
+  left: 24%;
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
 .library-atmosphere .hero-layers[data-empty='true'] { opacity: 0; }
 .library-atmosphere .hero-layer { background-position: center 31%; filter: brightness(.52) saturate(.82); }
 .library-atmosphere::after {

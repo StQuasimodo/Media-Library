@@ -73,10 +73,14 @@ export function AppShell({
       cursor.style.opacity = '1';
       cursor.dataset.ready = 'true';
       if (animate) {
+        const style = getComputedStyle(nav);
+        const time = style.getPropertyValue('--dur-navigation').trim();
+        // Chromium may serialize the 300ms token as .3s.
+        const duration = parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
         cursorAnimation.current = cursor.animate([
           { transform: `translate3d(${previousLeft}px, -50%, 0) scaleX(${previous.width / target.width})` },
           { transform: `translate3d(${target.left}px, -50%, 0) scaleX(1)` },
-        ], { duration: Number.parseFloat(getComputedStyle(nav).getPropertyValue('--dur-navigation')) || 300, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
+        ], { duration: Number.isFinite(duration) ? duration : 300, easing: style.getPropertyValue('--ease').trim() });
       }
     };
     const schedule = () => { if (live && !frame) frame = requestAnimationFrame(place); };

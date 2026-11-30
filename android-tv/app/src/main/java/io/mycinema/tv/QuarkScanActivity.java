@@ -68,6 +68,7 @@ public final class QuarkScanActivity extends Activity {
         button(panel,"未匹配资源",()->queue(false));
         button(panel,"已忽略资源",this::ignored);
         button(panel,"扫描历史",this::history);
+        button(panel,"自动匹配历史",this::matchHistory);
         button(panel,"自动扫描设置",this::settings);
         button(panel,"返回影视源",this::finish);
         setContentView(scroll);
@@ -213,7 +214,7 @@ public final class QuarkScanActivity extends Activity {
             String meta=(year>0?year+" 年  ·  ":"")+("tv".equals(Json.text(choice,"mediaType"))?"剧集":"电影");
             if(season>=0)meta+=season==0?"  ·  特别篇":"  ·  第 "+season+" 季";
             details.addView(text(meta,15));
-            details.addView(text(Json.text(choice,"reason"),16));
+            details.addView(text(choice.optInt("score")+" 分 · "+Json.text(choice,"reason"),16));
             panel.addView(top);
             artwork.transientImage(poster,Json.text(choice,"posterUrl"),160,232);
             button(panel,"确认此候选",()->{dialog.dismiss();confirm(group,choice,false);});
@@ -236,6 +237,7 @@ public final class QuarkScanActivity extends Activity {
         }else panel.addView(text("未找到可靠候选，可搜索片名或关联已有收藏。",16));
         panel.addView(text(item.files.size()+" 个资源 · "+Json.text(item.files.get(0).file,"name"),14));
         button(panel,"手动搜索 TMDB",()->{dialog.dismiss();manualSearch(group);});
+        button(panel,"重新匹配",()->{dialog.dismiss();run(scanner.rematch(group.key));});
         button(panel,"关联已有收藏",()->{dialog.dismiss();linkExisting(group.key);});
         button(panel,"忽略资源",()->{dialog.dismiss();ignoreMembers(item.files);});
         button(panel,"返回",dialog::dismiss);
@@ -347,7 +349,8 @@ public final class QuarkScanActivity extends Activity {
     }
     private void settings(){
         String[] labels={"应用内自动增量扫描："+(scanner.enabled()?"开启":"关闭"),
-            "扫描间隔："+scanner.interval()+" 分钟","高置信度自动入库："+(scanner.autoImport()?"开启":"关闭")};
+            "扫描间隔："+scanner.interval()+" 分钟","高置信度自动入库："+(scanner.autoImport()?"开启":"关闭"),
+            "匹配模式："+modeLabel(scanner.mode())};
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle("自动扫描设置").setItems(labels,(d,n)->{
             if(n==0){scanner.configure(!scanner.enabled(),scanner.autoImport(),scanner.interval());settings();}
             if(n==1){
@@ -358,6 +361,37 @@ public final class QuarkScanActivity extends Activity {
                 }).setNegativeButton("返回",(v,k)->settings()),2);
             }
             if(n==2){scanner.configure(scanner.enabled(),!scanner.autoImport(),scanner.interval());settings();}
+            if(n==3){
+                String[] modes={"cautious","smart","fast"};
+                String[] options={"谨慎 · 优先确认年份与目录","智能 · 综合年份和季号","快速 · 接受更多唯一片名"};
+                RemoteUi.showList(new AlertDialog.Builder(this).setTitle("匹配模式").setItems(options,(v,i)->{
+                    scanner.mode(modes[i]);settings();
+                }).setNegativeButton("返回",(v,k)->settings()),java.util.Arrays.asList(modes).indexOf(scanner.mode()));
+            }
         }).setNegativeButton("返回",null),0);
+    }
+
+    private String modeLabel(String mode){return "cautious".equals(mode)?"谨慎":"fast".equals(mode)?"快速":"智能";}
+
+    private void matchHistory(){
+        read(store->store.matchHistory(root),rows->{
+            AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("自动匹配历史").setNegativeButton("返回",null);
+            if(rows.length()==0){dialog.setMessage("暂无自动匹配记录。");RemoteUi.showList(dialog,0);return;}
+            String[] labels=new String[rows.length()];
+            for(int i=0;i<labels.length;i++){
+                JSONObject row=rows.optJSONObject(i);
+                labels[i]=Json.text(row,"title")+" · "+row.optInt("count")+" 个资源"
+                    +(row.optBoolean("undone")?" · 已撤销":row.optBoolean("created")?" · 新入库":"")
+                    +"\n"+date(row.optLong("at"));
+            }
+            dialog.setItems(labels,(v,index)->{
+                JSONObject row=rows.optJSONObject(index);
+                AlertDialog.Builder detail=new AlertDialog.Builder(this).setTitle(Json.text(row,"title"))
+                    .setMessage(Json.text(row,"reason")).setNegativeButton("返回",(d,n)->matchHistory());
+                if(!row.optBoolean("undone"))detail.setPositiveButton("撤销匹配",(d,n)->run(scanner.undo(row.optLong("id"))));
+                detail.show();
+            });
+            RemoteUi.showList(dialog,0);
+        });
     }
 }

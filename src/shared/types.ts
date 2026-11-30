@@ -163,6 +163,7 @@ export interface MetadataSearchResult {
   overview: string | null;
   posterUrl: string | null;
   popularity: number;
+  aliases?: string[];
 }
 
 export interface MetadataCandidate extends MetadataSearchResult {
@@ -183,6 +184,7 @@ export interface MetadataSearchOptions {
   query: string;
   mediaType: MediaType | 'all';
   year?: number | null;
+  includeArtwork?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

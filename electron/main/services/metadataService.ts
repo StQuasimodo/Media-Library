@@ -94,6 +94,7 @@ export class MetadataService {
       query,
       mediaType,
       year: options.year ?? null,
+      ...(options.includeArtwork === false ? { includeArtwork: false } : {}),
     });
     if (results.length === 0) {
       throw new AppError('NO_RESULTS', `没有找到与「${query}」匹配的影视资料。`);
@@ -101,12 +102,16 @@ export class MetadataService {
     return results;
   }
 
-  async getCandidate(externalId: string, mediaType: MediaType): Promise<MetadataCandidate> {
+  matchAliases(externalId: string, mediaType: MediaType): Promise<string[]> {
+    return this.provider.matchAliases(externalId, mediaType);
+  }
+
+  async getCandidate(externalId: string, mediaType: MediaType, shows?: Map<string, MetadataCandidate>): Promise<MetadataCandidate> {
     if (!parseTmdbIdentity(externalId, mediaType)) throw new AppError('VALIDATION', '影视资料标识无效。');
     if (mediaType !== 'movie' && mediaType !== 'tv') {
       throw new AppError('VALIDATION', '作品类型无效。');
     }
-    return this.provider.getCandidate(externalId, mediaType);
+    return this.provider.getCandidate(externalId, mediaType, shows);
   }
 
   async seasons(seriesId: string) {

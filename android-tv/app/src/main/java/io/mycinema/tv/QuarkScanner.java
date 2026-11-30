@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,6 +29,7 @@ final class QuarkScanner {
     private static final long SEARCH_CACHE_MS=TimeUnit.MINUTES.toMillis(30);
     private final Context context;
     private final SharedPreferences settings;
+    private final JSONObject policy;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Map<String,SearchCache> searches=new LinkedHashMap<>(32,.75f,true);
     private volatile NetworkScope active;
@@ -38,11 +40,17 @@ final class QuarkScanner {
     QuarkScanner(Context context){
         this.context=context.getApplicationContext();
         settings=context.getSharedPreferences("quark-scanner",Context.MODE_PRIVATE);
+        JSONObject loaded;
+        try{loaded=Json.object(new String(TmdbClient.read(context.getAssets().open("quark-match-policy.json"),4096),StandardCharsets.UTF_8));}
+        catch(Exception unavailable){loaded=new JSONObject();}
+        policy=loaded;
     }
 
-    boolean enabled(){return settings.getBoolean("automatic",false);}
+    boolean enabled(){return settings.getBoolean("automatic",true);}
     boolean autoImport(){return settings.getBoolean("autoImport",true);}
     int interval(){return settings.getInt("interval",60);}
+    String mode(){return settings.getString("matchMode","smart");}
+    void mode(String value){if(policy.has(value))settings.edit().putString("matchMode",value).apply();}
     void configure(boolean automatic,boolean importing,int minutes){
         settings.edit().putBoolean("automatic",automatic).putBoolean("autoImport",importing).putInt("interval",minutes).apply();
     }
@@ -68,16 +76,36 @@ final class QuarkScanner {
             settings.edit().putLong("attempt:"+session.root,System.currentTimeMillis()).apply();
             if(full)searches.clear();
             Set<String> changed=inventory(session,full);
+            changed.addAll(session.store.deferred(session.root));
             match(session,changed,full);
         });
     }
 
     boolean retry(){return start("重试待匹配",true,session->match(session,null,true));}
 
+    boolean rematch(String key){
+        return start("重新匹配",false,session->{
+            QuarkScanStore.Group group=session.store.group(session.root,key);
+            if(!needsMatch(session,group))throw new IllegalArgumentException("请先撤销关联或恢复忽略，再重新匹配。");
+            session.store.holdAutomatic(session.root,key,false);
+            match(session,Collections.singleton(key),true);
+        });
+    }
+
+    boolean undo(long id){
+        return start("撤销自动匹配",false,session->{
+            session.check();
+            int removed=session.store.undo(context,session.library,session.root,id,session::check);
+            if(removed>0)collectionRevision++;
+            status=removed>0?"已撤销 "+removed+" 个资源关联，可在待确认队列修正":"资源关联已被人工调整";
+        });
+    }
+
     boolean search(String group,String query){
         return start("搜索影视候选",false,session->{
             JSONObject hint=Json.copy(session.store.group(session.root,group).hint);
             Json.put(hint,"title",query.trim());
+            session.store.holdAutomatic(session.root,group,true);
             JSONArray matches=search(session,hint,true);
             session.check();
             session.store.candidates(session.root,group,matches,state(matches));
@@ -130,7 +158,7 @@ final class QuarkScanner {
     boolean link(String group,String film){
         return start("关联收藏",false,session->{
             session.library.get(film);
-            int linked=link(session,group,film,true);
+            int linked=link(session,group,film,true,"人工关联");
             status="已关联 "+linked+" 个资源";
         });
     }
@@ -219,6 +247,10 @@ final class QuarkScanner {
         final SecretStore secret;
         final TmdbClient metadata;
         final String language;
+        final String mode=mode();
+        final Map<String,List<String>> aliases=new LinkedHashMap<>();
+        final Map<String,JSONObject> shows=new LinkedHashMap<>();
+        final Set<String> refreshed=new HashSet<>();
         Session(String root,long generation,NetworkScope scope,MediaCatalog catalog,Library library,Artwork artwork){
             this.root=root;this.generation=generation;this.scope=scope;this.library=library;this.artwork=artwork;
             store=new QuarkScanStore(catalog);sources=new MediaSources(context).withScope(scope);
@@ -340,13 +372,15 @@ final class QuarkScanner {
                 session.store.candidates(session.root,group.key,group.candidates,"unmatched");
                 continue;
             }
-            String local=owners.isEmpty()?QuarkMatch.existing(group.hint,collection):owners.iterator().next();
+            JSONObject hint=evidence(session,group);
+            Set<String> memory=session.store.memory(session.root,group.key,hint);
+            String local=group.hold?"":owners.isEmpty()?(autoImport()?QuarkMatch.existing(hint,collection,memory,session.mode,policy):""):owners.iterator().next();
             if(!local.isEmpty()){
                 try{session.library.get(local);}
                 catch(IllegalArgumentException missing){local="";}
             }
             if(!local.isEmpty()){
-                linked+=link(session,group.key,local,false);
+                linked+=link(session,group.key,local,false,owners.isEmpty()?(memory.contains(local)?"历史确认":"版本或剧集匹配已有收藏"):"延续已有资源关联");
                 Json.put(session.stats,"linked",linked);
                 continue;
             }
@@ -354,19 +388,38 @@ final class QuarkScanner {
         }
         for(QuarkScanStore.Group group:unresolved){
             session.check();
-            if(!session.secret.exists()||QuarkMatch.normal(Json.text(group.hint,"title")).length()<2){
+            JSONObject hint=evidence(session,group);
+            if(!session.secret.exists())continue;
+            if(QuarkMatch.normal(Json.text(hint,"title")).length()<2){
                 session.store.candidates(session.root,group.key,group.candidates,"unmatched");
                 continue;
             }
             if(scored>=80){deferred++;continue;}
             status="正在匹配 · "+(++scored)+" / "+unresolved.size()+" 组 · "+Json.text(group.hint,"title");
-            JSONArray candidates=refresh||group.candidates.length()==0?search(session,group.hint,false):group.candidates;
+            JSONObject related=group.hold||!autoImport()?null:QuarkMatch.relatedSeason(hint,collection,session.store.memory(session.root,group.key,hint),session.mode);
+            JSONArray candidates=related!=null?new JSONArray().put(related):search(session,hint,refresh);
             session.check();
             String state=state(candidates);
             session.store.candidates(session.root,group.key,candidates,state);
             JSONObject high=high(candidates);
-            if(high!=null&&autoImport()){
-                linked+=importCandidate(session,group,high,QuarkMatch.season(group.hint),false);
+            if(high!=null&&autoImport()&&!group.hold){
+                try{linked+=importCandidate(session,group,high,QuarkMatch.season(group.hint),false);}
+                catch(IllegalArgumentException error){
+                    String message=error.getMessage();
+                    if(QuarkMatch.season(hint)<0||message==null||
+                        !(message.contains("季资料")||message.contains("季度年份")||message.contains("没有这项资料"))){
+                        session.store.candidates(session.root,group.key,candidates,"pending");
+                        throw error;
+                    }
+                    Json.put(high,"high",false);
+                    Json.put(high,"reason",message);
+                    session.store.candidates(session.root,group.key,candidates,"review");
+                    reviewed++;
+                }catch(Exception retry){
+                    session.check();
+                    session.store.candidates(session.root,group.key,candidates,"pending");
+                    throw retry;
+                }
                 Json.put(session.stats,"linked",linked);
             }else if("review".equals(state))reviewed++;
         }
@@ -376,6 +429,20 @@ final class QuarkScanner {
         status=message+" · 已关联 "+linked+" · 待确认 "+reviewed
             +(deferred>0?" · "+deferred+" 组可继续重试":"")
             +(session.secret.exists()?"":" · 配置 TMDB 后可继续匹配");
+    }
+
+    private JSONObject evidence(Session session,QuarkScanStore.Group group){
+        JSONObject hint=Json.copy(group.hint);
+        Set<String> folders=new HashSet<>();
+        for(QuarkScanStore.Member member:session.store.members(session.root,group.key)){
+            JSONObject file=member.file.optJSONObject("info");
+            if(file==null)continue;
+            String folder=Json.text(file,"directoryTitle");
+            if(!folder.isEmpty())folders.add(folder);
+            if(file.optBoolean("episodeKnown"))Json.put(hint,"episodeKnown",true);
+        }
+        Json.put(hint,"directoryTitle",folders.size()==1?folders.iterator().next():null);
+        return hint;
     }
 
     private boolean needsMatch(Session session,QuarkScanStore.Group group){
@@ -388,21 +455,41 @@ final class QuarkScanner {
         if(title.isEmpty()||title.length()>200)return new JSONArray();
         String key=session.language+":"+QuarkMatch.queryKey(hint);
         SearchCache cache=searches.get(key);
-        if(refresh||cache==null||System.currentTimeMillis()-cache.at>SEARCH_CACHE_MS){
+        if(refresh&&session.refreshed.add(key)||cache==null||System.currentTimeMillis()-cache.at>SEARCH_CACHE_MS){
             List<JSONObject> rows=new ArrayList<>();
             if(!"tv".equals(Json.text(hint,"mediaType")))rows.addAll(session.metadata.search(title,"movie",false));
             session.check();
-            rows.addAll(session.metadata.search(title,"tv",false));
+            if(!"movie".equals(Json.text(hint,"mediaType")))rows.addAll(session.metadata.search(title,"tv",false));
             cache=new SearchCache(rows);
             searches.put(key,cache);
             if(searches.size()>64)searches.remove(searches.keySet().iterator().next());
         }
-        return QuarkMatch.rank(cache.rows,hint);
+        JSONArray ranked=QuarkMatch.rank(cache.rows,hint,session.mode,policy);
+        if(high(ranked)!=null)return ranked;
+        Map<String,List<String>> extra=new LinkedHashMap<>();
+        for(int i=0;i<Math.min(4,ranked.length());i++){
+            JSONObject row=ranked.getJSONObject(i);
+            String type=Json.text(row,"mediaType"),id=Json.text(row,"externalId"),identity=type+":"+id;
+            List<String> aliases=session.aliases.get(identity);
+            if(aliases==null){
+                try{aliases=session.metadata.matchAliases(id,type);session.aliases.put(identity,aliases);}
+                catch(Exception optional){session.check();continue;}
+            }
+            extra.put(identity,aliases);
+        }
+        if(extra.isEmpty())return ranked;
+        List<JSONObject> enriched=new ArrayList<>();
+        for(JSONObject row:cache.rows){
+            List<String> aliases=extra.get(Json.text(row,"mediaType")+":"+Json.text(row,"externalId"));
+            if(aliases==null){enriched.add(row);continue;}
+            JSONObject copy=Json.copy(row);Json.put(copy,"aliases",new JSONArray(aliases));enriched.add(copy);
+        }
+        return QuarkMatch.rank(enriched,hint,session.mode,policy);
     }
 
     private static String state(JSONArray rows){
         JSONObject first=rows.optJSONObject(0);
-        return first!=null&&first.optInt("score")>=100?"review":"unmatched";
+        return first!=null&&first.optInt("score")>=65?"review":"unmatched";
     }
     static JSONObject high(JSONArray rows){
         for(int i=0;i<rows.length();i++){
@@ -412,12 +499,12 @@ final class QuarkScanner {
         return null;
     }
 
-    private int link(Session session,String group,String film,boolean manual)throws Exception{
+    private int link(Session session,String group,String film,boolean manual,String reason)throws Exception{
         SQLiteDatabase db=session.store.database();
         db.beginTransaction();
         try{
             session.check();
-            int result=QuarkScanStore.link(db,"",session.root,group,film,manual);
+            int result=QuarkScanStore.link(db,"",session.root,group,session.library.get(film),manual,reason,false);
             session.check();
             db.setTransactionSuccessful();
             return result;
@@ -427,11 +514,14 @@ final class QuarkScanner {
     private int importCandidate(Session session,QuarkScanStore.Group group,JSONObject candidate,int season,boolean manual)throws Exception{
         String type=Json.text(candidate,"mediaType"),external=Json.text(candidate,"externalId");
         if("tv".equals(type)&&season>=0)external+=":season:"+season;
-        JSONObject detail=session.metadata.candidate(external,type);
+        JSONObject detail=session.metadata.candidate(external,type,session.shows);
         session.check();
+        int year=group.hint.optInt("year",-1);
+        if(!manual&&"tv".equals(type)&&season>=0&&year>=0&&year!=detail.optInt("year",-1)&&year!=candidate.optInt("year",-1))
+            throw new IllegalArgumentException("文件年份与剧集首播及对应季度年份均不一致，请确认。");
         JSONObject cached=session.artwork.cacheMetadata(detail,null);
         session.check();
-        int linked=session.store.importAndLink(context,session.library,session.root,group.key,cached,manual,session::check);
+        int linked=session.store.importAndLink(context,session.library,session.root,group.key,cached,manual,Json.text(candidate,"reason"),session::check);
         if(linked>0)collectionRevision++;
         return linked;
     }

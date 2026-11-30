@@ -1,5 +1,6 @@
 /** Independent read-only adapter; no OpenList code or dependency is bundled. */
-export interface Item { id: string; name: string; directory: boolean; video: boolean; size: number | null }
+import type { QuarkWebItem as Item } from '../../../../src/shared/quarkWeb';
+export type { Item };
 export class CheckError extends Error {
   constructor(readonly kind: 'login' | 'blocked' | 'network' | 'protocol', message: string) { super(message); }
 }
@@ -19,8 +20,9 @@ export function parsePage(httpStatus: number, body: unknown): { items: Item[]; t
   }
   const items = data.data.list.map((item: any): Item => {
     if (!item || typeof item.fid !== 'string' || !item.fid || typeof item.file_name !== 'string' || typeof item.file !== 'boolean') throw new CheckError('protocol', '目录条目格式不完整。');
+    const revision = item.file && /^\d{1,20}$/.test(String(item.updated_at ?? '')) ? String(item.updated_at) : undefined;
     return { id: item.fid, name: item.file_name, directory: !item.file, video: item.file && item.category === 1,
-      size: item.file && Number.isSafeInteger(item.size) && item.size>=0 ? item.size : null };
+      size: item.file && Number.isSafeInteger(item.size) && item.size>=0 ? item.size : null, ...(revision ? {revision} : {}) };
   });
   return { items, total: data.metadata._total };
 }

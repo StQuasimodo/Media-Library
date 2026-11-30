@@ -1,15 +1,35 @@
 import type { MediaType, MetadataSearchResult } from './types';
 import type { QuarkFolder } from './quark';
 import type { QuarkResourceInfo } from './quarkResource';
+import policy from './data/quark-match-policy.json';
+
+export type QuarkMatchMode = keyof typeof policy;
+export const matchModes: Record<QuarkMatchMode, string> = { cautious: '谨慎', smart: '智能', fast: '快速' };
 
 export interface QuarkSyncSource {
   folder: QuarkFolder | null;
   autoRead: boolean;
   autoImport: boolean;
+  matchMode: QuarkMatchMode;
   lastScanAt: string | null;
 }
 export interface QuarkMatchQuery { title: string; year: number | null; mediaType: MediaType | 'all' }
-export interface QuarkMatchCandidate extends MetadataSearchResult { confidence: 'high' | 'review' }
+export interface QuarkMatchCandidate extends MetadataSearchResult {
+  confidence: 'high' | 'review';
+  score: number;
+  reason: string;
+}
+export interface QuarkMatchEvent {
+  id: number;
+  key: string;
+  title: string;
+  at: string;
+  files: number;
+  created: boolean;
+  undone: boolean;
+  reason: string;
+}
+export interface QuarkApproval { key: string; externalId: string; mediaType: MediaType }
 export interface QuarkSyncGroup {
   key: string;
   season: number | null;
@@ -29,6 +49,7 @@ export interface QuarkSyncStatus {
   progress: string;
   error: string | null;
   groups: QuarkSyncGroup[];
+  history: QuarkMatchEvent[];
   videos: number;
 }
 export interface QuarkCloudResource {

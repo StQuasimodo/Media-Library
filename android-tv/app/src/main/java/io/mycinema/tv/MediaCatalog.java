@@ -12,10 +12,11 @@ import java.util.List;
 /** Separate additive catalog: existing collection DB/schema and backups stay readable. */
 final class MediaCatalog extends SQLiteOpenHelper {
     private final Context context;
-    MediaCatalog(Context context){super(context,"media-sources.db",null,2);this.context=context.getApplicationContext();getWritableDatabase();}
+    MediaCatalog(Context context){super(context,"media-sources.db",null,3);this.context=context.getApplicationContext();getWritableDatabase();}
     @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE files(id TEXT PRIMARY KEY,json TEXT NOT NULL,film_id TEXT NOT NULL DEFAULT '')");db.execSQL("CREATE TABLE progress(id TEXT PRIMARY KEY,position INTEGER NOT NULL,duration INTEGER NOT NULL)");QuarkScanStore.create(db);}
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
-        if(oldVersion==1&&newVersion==2)QuarkScanStore.create(db);
+        if(oldVersion==1&&newVersion==3)QuarkScanStore.create(db);
+        else if(oldVersion==2&&newVersion==3)QuarkScanStore.createMatching(db);
         else throw new IllegalStateException("媒体目录版本不兼容。");
     }
     synchronized JSONObject put(MediaSources.Entry file,String film){
@@ -81,7 +82,7 @@ final class MediaCatalog extends SQLiteOpenHelper {
         try{
             db.delete("files","id LIKE ?",new String[]{source+":%"});
             db.delete("progress","id LIKE ?",new String[]{source+":%"});
-            if("quark".equals(source))for(String table:new String[]{"scan_files","scan_groups","scan_history"})db.delete(table,null,null);
+            if("quark".equals(source))for(String table:new String[]{"scan_files","scan_groups","scan_history","scan_match_memory","scan_match_history"})db.delete(table,null,null);
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }

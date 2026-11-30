@@ -220,7 +220,7 @@ export class TmdbProvider {
 
     results.sort((a, b) => b.popularity - a.popularity);
     const visible = results.slice(0, 40);
-    await this.withPosters(visible, item => `/${item.mediaType}/${item.externalId}`,
+    if (options.includeArtwork !== false) await this.withPosters(visible, item => `/${item.mediaType}/${item.externalId}`,
       (item, url) => { item.posterUrl = url; }, config);
     return visible;
   }
@@ -268,12 +268,22 @@ export class TmdbProvider {
     return {seriesId,title:payload.name,seasons};
   }
 
-  async getCandidate(externalId: string, mediaType: MediaType): Promise<MetadataCandidate> {
+  async matchAliases(externalId: string, mediaType: MediaType): Promise<string[]> {
+    const identity = parseTmdbIdentity(externalId, mediaType);
+    if (!identity || identity.season !== null) return [];
+    const raw = await this.request<{ titles?: Array<{title?: string}>; results?: Array<{title?: string}> }>(
+      `/${mediaType}/${externalId}/alternative_titles`, this.requireConfig());
+    return (Array.isArray(raw.titles) ? raw.titles : Array.isArray(raw.results) ? raw.results : [])
+      .slice(0, 120).flatMap(item => typeof item?.title === 'string' && item.title.length <= 200 ? [item.title] : []);
+  }
+
+  async getCandidate(externalId: string, mediaType: MediaType, shows?: Map<string, MetadataCandidate>): Promise<MetadataCandidate> {
     const config = this.requireConfig();
     const identity = parseTmdbIdentity(externalId, mediaType);
     if (!identity) throw new AppError('VALIDATION', '影视资料标识无效。');
     if (identity.season !== null) {
-      const series = await this.fetchCandidate(identity.id, 'tv', config.apiKey, config.language);
+      const series = shows?.get(identity.id) ?? await this.fetchCandidate(identity.id, 'tv', config.apiKey, config.language);
+      shows?.set(identity.id, series);
       const path = `/tv/${identity.id}/season/${identity.season}`;
       type Season = { season_number?: number; air_date?: string; overview?: string; poster_path?: string | null; episodes?: Array<{ runtime?: number; still_path?: string | null }> };
       const season = await this.request<Season>(path, config);

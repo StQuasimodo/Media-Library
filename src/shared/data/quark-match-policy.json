@@ -1,0 +1,5 @@
+{
+  "cautious": { "score": 94, "margin": 18 },
+  "smart": { "score": 88, "margin": 14 },
+  "fast": { "score": 76, "margin": 10 }
+}

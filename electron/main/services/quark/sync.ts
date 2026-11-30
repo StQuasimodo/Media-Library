@@ -162,8 +162,12 @@ export class QuarkSync {
   private async matchPending(signal: AbortSignal, changed?: Set<string>) {
     this.phase='matching';
     const source=this.store.state();
-    const groups=this.status().groups.filter(group=>!changed || changed.has(group.key) ||
-      !group.film && group.state!=='ignored' && !this.store.choice(source.scope,source.folder!.id,group.key)?.cache);
+    const groups=this.status().groups.filter(group=>{
+      if (!changed || changed.has(group.key)) return true;
+      if (group.film || group.state==='ignored') return false;
+      const choice=this.store.choice(source.scope,source.folder!.id,group.key);
+      return !choice?.cache || source.autoImport && !choice.hold && group.candidates.some(item=>item.confidence==='high');
+    });
     const collection = this.context().repo.listAllFilms();
     // Previously confirmed links do not depend on TMDB being available. Apply
     // them before an unresolved group's authentication/network error can pause searches.
@@ -278,7 +282,10 @@ export class QuarkSync {
     const query=this.validateQuery(input);
     const {source,root,items}=this.group(key);
     this.active(signal);
-    if (manual) this.store.setQuery(source.scope,root,key,query);
+    if (manual) this.context().repo.inTransaction(()=>{
+      this.store.setQuery(source.scope,root,key,query);
+      this.store.hold(source.scope,root,key,true);
+    });
     try {
       const cacheKey=JSON.stringify([normalTitle(query.title),query.mediaType]);
       let results=this.searches.get(cacheKey);

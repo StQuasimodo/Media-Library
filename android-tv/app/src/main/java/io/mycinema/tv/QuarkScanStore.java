@@ -109,6 +109,14 @@ final class QuarkScanStore {
         return result;
     }
 
+    Set<String> deferred(String root){
+        Set<String> keys=new HashSet<>();
+        try(Cursor c=db.rawQuery("SELECT grp FROM scan_groups WHERE root=? AND state='pending' AND auto_hold=0",new String[]{root})){
+            while(c.moveToNext())keys.add(c.getString(0));
+        }
+        return keys;
+    }
+
     Group group(String root,String key)throws Exception{
         try(Cursor c=db.rawQuery("SELECT grp,hint,candidates,state,film,auto_hold FROM scan_groups WHERE root=? AND grp=?",new String[]{root,key})){
             if(c.moveToFirst())return new Group(c);
@@ -192,8 +200,8 @@ final class QuarkScanStore {
         try(Cursor row=db.rawQuery(sql,args)){return row.moveToFirst();}
     }
 
-    void allowAutomatic(String root,String group){
-        db.execSQL("UPDATE scan_groups SET auto_hold=0 WHERE root=? AND grp=?",new String[]{root,group});
+    void holdAutomatic(String root,String group,boolean hold){
+        db.execSQL("UPDATE scan_groups SET auto_hold=? WHERE root=? AND grp=?",new Object[]{hold?1:0,root,group});
     }
 
     Set<String> memory(String root,String group,JSONObject hint){

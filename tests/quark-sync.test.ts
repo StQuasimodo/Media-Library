@@ -254,6 +254,28 @@ describe('完整目录、匹配与真实 SQLite 关联',()=>{
     await service.rematch(event.key);
     expect(app.library.getFilmDetail(film.id).cloudResources).toHaveLength(2);
   });
+  it('TMDB 暂停后无需重命名资源，下一次增量会继续未完成匹配',async()=>{
+    tree.source=tree.source.slice(0,1);
+    service.configure(folder.id,true,true);
+    searchError=new AppError('NETWORK','短暂失联');
+    await service.scan();
+    expect(app.repo.listAllFilms()).toHaveLength(0);
+    searchError=null;
+    await service.scan();
+    expect(app.repo.listAllFilms().map(film=>film.externalId)).toEqual(['603']);
+  });
+  it('用户正在修正候选时，后台增量不会代为确认搜索结果',async()=>{
+    tree.source=[item('incorrect','The.Matrix.1999.1080p.mkv')];
+    service.configure(folder.id,true,false);
+    await service.scan();
+    const group=service.status().groups[0];
+    service.configure(folder.id,true,true);
+    await service.search(group.key,group.query);
+    await service.scan();
+    expect(app.repo.listAllFilms()).toHaveLength(0);
+    await service.confirm(group.key,'603','movie');
+    expect(app.repo.listAllFilms()).toHaveLength(1);
+  });
 });
 
 it.each(cases)('双端评分样本 · $name',fixture=>{

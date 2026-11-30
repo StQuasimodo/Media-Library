@@ -76,6 +76,7 @@ final class QuarkScanner {
             settings.edit().putLong("attempt:"+session.root,System.currentTimeMillis()).apply();
             if(full)searches.clear();
             Set<String> changed=inventory(session,full);
+            changed.addAll(session.store.deferred(session.root));
             match(session,changed,full);
         });
     }
@@ -86,7 +87,7 @@ final class QuarkScanner {
         return start("重新匹配",false,session->{
             QuarkScanStore.Group group=session.store.group(session.root,key);
             if(!needsMatch(session,group))throw new IllegalArgumentException("请先撤销关联或恢复忽略，再重新匹配。");
-            session.store.allowAutomatic(session.root,key);
+            session.store.holdAutomatic(session.root,key,false);
             match(session,Collections.singleton(key),true);
         });
     }
@@ -104,6 +105,7 @@ final class QuarkScanner {
         return start("搜索影视候选",false,session->{
             JSONObject hint=Json.copy(session.store.group(session.root,group).hint);
             Json.put(hint,"title",query.trim());
+            session.store.holdAutomatic(session.root,group,true);
             JSONArray matches=search(session,hint,true);
             session.check();
             session.store.candidates(session.root,group,matches,state(matches));
@@ -387,7 +389,8 @@ final class QuarkScanner {
         for(QuarkScanStore.Group group:unresolved){
             session.check();
             JSONObject hint=evidence(session,group);
-            if(!session.secret.exists()||QuarkMatch.normal(Json.text(hint,"title")).length()<2){
+            if(!session.secret.exists())continue;
+            if(QuarkMatch.normal(Json.text(hint,"title")).length()<2){
                 session.store.candidates(session.root,group.key,group.candidates,"unmatched");
                 continue;
             }
@@ -404,11 +407,18 @@ final class QuarkScanner {
                 catch(IllegalArgumentException error){
                     String message=error.getMessage();
                     if(QuarkMatch.season(hint)<0||message==null||
-                        !(message.contains("季资料")||message.contains("季度年份")||message.contains("没有这项资料")))throw error;
+                        !(message.contains("季资料")||message.contains("季度年份")||message.contains("没有这项资料"))){
+                        session.store.candidates(session.root,group.key,candidates,"pending");
+                        throw error;
+                    }
                     Json.put(high,"high",false);
                     Json.put(high,"reason",message);
                     session.store.candidates(session.root,group.key,candidates,"review");
                     reviewed++;
+                }catch(Exception retry){
+                    session.check();
+                    session.store.candidates(session.root,group.key,candidates,"pending");
+                    throw retry;
                 }
                 Json.put(session.stats,"linked",linked);
             }else if("review".equals(state))reviewed++;

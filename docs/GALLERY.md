@@ -2,6 +2,8 @@
 
 [返回My Cinema](../README.md) · [Windows下载](https://github.com/StQuasimodo/Media-Library/releases/tag/v1.3.0-beta.6) · [TV下载](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.0-alpha.11)
 
+[阶段四实跑截图对比](../.agents/skills/my-cinema-design/references/visual-review.md)
+
 ## 电影成为浏览的中心
 
 横向海报轨道与当前作品联动，保留大幅背景、克制排版和花体品牌。

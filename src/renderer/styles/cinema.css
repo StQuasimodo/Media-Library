@@ -296,6 +296,8 @@
 .palette-results { padding: 6px; overscroll-behavior: contain; }
 .palette-footer { color: #c1cada; }
 .palette-item { border-radius: 9px; }
+.palette-item-title, .palette-item-sub { display: block; }
+.palette-item-sub { margin-top: 3px; color: #aeb9ca; }
 .modal-footer { background: transparent; }
 .modal-actions {
   --glass-radius: var(--r-lg);

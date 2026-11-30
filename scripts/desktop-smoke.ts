@@ -225,10 +225,16 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     search.click();
   })()`);
   await waitFor("document.activeElement.matches('.palette-input')");
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Tab'});
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:'Tab'});
+  await waitFor("document.activeElement === document.querySelectorAll('.palette-item')[0]");
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Down'});
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:'Down'});
+  await waitFor("document.activeElement === document.querySelectorAll('.palette-item')[1] && document.activeElement.dataset.active === 'true'");
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
   await waitFor("!document.querySelector('.palette') && document.activeElement.matches('[aria-label=打开全局搜索]')");
-  checks.push('global search captures keyboard input and restores its trigger on Escape');
+  checks.push('global search moves keyboard focus between actions and restores its trigger on Escape');
   await js("document.querySelector('[aria-controls=library-filters]').click()");
   await waitFor("!!document.querySelector('[aria-label=按观看状态筛选]')");
   const picker=await js(`(() => {
@@ -290,14 +296,16 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await shot('04-film');
   const detailOpening=await js(`({hero:document.querySelector('.film-stage').getBoundingClientRect().height,title:document.querySelector('.film-title').getBoundingClientRect().top,height:innerHeight,scroll:document.querySelector('.page').scrollTop})`);
   assert.ok(detailOpening.hero>=detailOpening.height*.9&&detailOpening.title>detailOpening.height*.45&&detailOpening.scroll===0,'detail preserves most of first viewport for artwork');
-  await js("document.querySelector('.page').scrollTo({top:320,behavior:'instant'})");await delay(150);
+  const previousMotion = await js("document.documentElement.dataset.motion");
+  await js("document.documentElement.dataset.motion='full';document.querySelector('.page').scrollTo({top:320,behavior:'instant'})");
+  await waitFor("parseFloat(getComputedStyle(document.querySelector('.film-copy')).getPropertyValue('--detail-title-shift')) > 0");
   const detailScroll=await js(`({progress:Number(getComputedStyle(document.querySelector('.film-stage .hero-layers')).getPropertyValue('--detail-focus')),title:document.querySelector('.film-copy').getBoundingClientRect().top,shift:getComputedStyle(document.querySelector('.film-copy')).getPropertyValue('--detail-title-shift'),blur:getComputedStyle(document.querySelector('.film-stage .hero-layer'),'::after').filter})`);
-  assert.ok(detailScroll.progress>.3&&parseFloat(detailScroll.shift)>0&&detailScroll.blur==='blur(12px)','scroll blends an actual blurred layer and offsets title');
+  assert.ok(detailScroll.progress>.3&&parseFloat(detailScroll.shift)>0&&detailScroll.blur==='blur(12px)', `scroll blends an actual blurred layer and offsets title: ${JSON.stringify(detailScroll)}`);
   await shot('30-detail-scroll');
   await js("document.documentElement.dataset.motion='reduce';document.querySelector('.page').scrollTo({top:360,behavior:'instant'})");await delay(80);
   assert.equal(await js("getComputedStyle(document.querySelector('.film-copy')).getPropertyValue('--detail-title-shift')"),'0px');
   assert.equal(await js("getComputedStyle(document.querySelector('.film-stage .hero-layers')).getPropertyValue('--detail-art-shift')"),'0px');
-  await js("delete document.documentElement.dataset.motion;document.querySelector('.page').scrollTo({top:0,behavior:'instant'})");await delay(80);
+  await js(`document.documentElement.dataset.motion=${JSON.stringify(previousMotion ?? 'system')};document.querySelector('.page').scrollTo({top:0,behavior:'instant'})`);await delay(80);
   checks.push('large detail hero, progressive blur/title scroll and explicit reduced-motion preference verified in actual renderer');
   await js("document.querySelector('.film-tools summary').click()");
   await waitFor("document.querySelector('.film-tools').open");

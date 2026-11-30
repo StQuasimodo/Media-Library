@@ -136,14 +136,16 @@ export function CommandPalette({
         onClose();
         return;
       }
-      if (event.key === 'ArrowDown') {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
-        setActiveIndex((current) => (current + 1) % Math.max(items.length, 1));
-        return;
-      }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setActiveIndex((current) => (current - 1 + items.length) % Math.max(items.length, 1));
+        if (items.length === 0) return;
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const focusedItem = document.activeElement instanceof HTMLButtonElement;
+        const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>('.palette-item');
+        const current = focusedItem && buttons ? Array.from(buttons).findIndex(button => button === document.activeElement) : activeIndex;
+        const next = (current + step + items.length) % items.length;
+        setActiveIndex(next);
+        if (focusedItem) buttons?.[next]?.focus();
         return;
       }
       if (event.key === 'Enter' && document.activeElement === inputRef.current) {

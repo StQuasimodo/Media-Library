@@ -4,7 +4,7 @@
 
 ![My Cinema](artifacts/product/2026-11-15/home.png)
 
-[Windows 预览版 1.3.1-beta.1](https://github.com/StQuasimodo/Media-Library/releases/tag/v1.3.1-beta.1) · [Android TV 预览版 0.3.4-alpha.1](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.4-alpha.1) · [界面预览](docs/GALLERY.md) · [使用指南](docs/USAGE.md)
+[Windows 预览版 1.3.1-beta.1](https://github.com/StQuasimodo/Media-Library/releases/tag/v1.3.1-beta.1) · [Android TV 预览版 0.3.5-alpha.1](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.5-alpha.1) · [界面预览](docs/GALLERY.md) · [使用指南](docs/USAGE.md)
 
 ## 让收藏值得重看
 

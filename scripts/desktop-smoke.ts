@@ -206,6 +206,48 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js("document.querySelector('.page').scrollTop"), 0);
   checks.push('route change resets page scroll');
   await shot('03-library');
+  const segmentCentering = `(() => {
+    const control = document.querySelector('.library-view-switch');
+    const row = control.getBoundingClientRect();
+    return [...control.querySelectorAll('button')].map(button => {
+      const bounds = button.getBoundingClientRect();
+      const label = button.querySelector('span').getBoundingClientRect();
+      return { width: bounds.width, y: label.top + label.height / 2 - row.top - row.height / 2,
+        x: label.left + label.width / 2 - bounds.left - bounds.width / 2 };
+    });
+  })()`;
+  for (const [width, height] of [[1440, 900], [1024, 680]]) {
+    win.setContentSize(width, height);
+    await waitFor(`innerWidth === ${width}`);
+    const [wall, folders] = await js(segmentCentering);
+    assert.ok(Math.abs(wall.width - folders.width) < 1);
+    for (const label of [wall, folders]) assert.ok(Math.abs(label.x) < 1 && Math.abs(label.y) < 1, JSON.stringify(label));
+  }
+  win.setContentSize(1440, 900);
+  await waitFor('innerWidth === 1440');
+  const viewMotion=await js(`new Promise(resolve => {
+    const control=document.querySelector('.library-view-switch'),cursor=control.querySelector('.library-view-indicator');
+    const [wall,folders]=control.querySelectorAll('button'),start=performance.now();
+    const from=cursor.getBoundingClientRect().x,to=folders.getBoundingClientRect().x;
+    const frames=[];
+    folders.click();setTimeout(()=>wall.click(),80);setTimeout(()=>folders.click(),150);
+    function frame(now) {
+      const grid=document.querySelector('.poster-grid,.series-folder-grid');
+      frames.push({x:cursor.getBoundingClientRect().x,opacity:Number(getComputedStyle(grid).opacity)});
+      if(now-start<500)requestAnimationFrame(frame);else resolve({frames,from,to,mode:control.dataset.view});
+    }
+    requestAnimationFrame(frame);
+  })`);
+  assert.equal(viewMotion.mode,'folders');
+  assert.ok(Math.abs(viewMotion.frames.at(-1).x-viewMotion.to)<1);
+  assert.ok(viewMotion.frames.some((frame:any)=>frame.x>viewMotion.from+2&&frame.x<viewMotion.to-2),'view indicator has intermediate positions');
+  assert.ok(viewMotion.frames.every((frame:any)=>frame.opacity>=.89),'view switch keeps the grid visible');
+  await shot('24-library-view-folders');
+  await js("document.documentElement.dataset.motion='reduce';document.querySelector('.library-view-switch [aria-pressed=false]').click()");
+  await waitFor("!!document.querySelector('.poster-grid')");
+  assert.equal(await js("getComputedStyle(document.querySelector('.poster-grid')).opacity"),'1');
+  await js("document.documentElement.dataset.motion='full'");
+  checks.push('equal and centered library segments at two widths, interrupted animation, and reduced motion');
   if (artworkDir || fixtureArtwork) {
     const fightCard = "[...document.querySelectorAll('.poster-card')].find(poster=>poster.title==='搏击俱乐部')";
     await waitFor(`!!(${fightCard})?.querySelector('img.is-loaded')`);
@@ -214,6 +256,19 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     assert.match(await js(`getComputedStyle((${fightCard}), '::before').backgroundImage`), /mycinema:\/\/image\/poster\//);
     await shot('23-library-cached-artwork-focus');
     checks.push('focused poster reuses cached artwork for its color halo and landscape background');
+    const fade=await js(`new Promise(resolve=>{
+      [...document.querySelectorAll('.poster-card')].find(card=>card.title==='没有剧照的收藏').focus({preventScroll:true});
+      const started=performance.now(),states=[];
+      function frame(now){
+        const photo=document.querySelector('.library-atmosphere .hero-layer[style]');
+        states.push(photo ? Number(getComputedStyle(photo).opacity) : null);
+        if(now-started<700)requestAnimationFrame(frame);else resolve(states);
+      }
+      requestAnimationFrame(frame);
+    })`);
+    assert.ok(fade.some((opacity:number|null)=>opacity!==null&&opacity>.01&&opacity<.99),'a missing landscape fades the outgoing artwork before removing it');
+    assert.equal(fade.at(-1),null);
+    checks.push('missing library landscape removes the previous artwork through intermediate frames');
   }
   assert.equal(await js("!document.querySelector('.poster-card .glass-layers')"), true, 'poster artwork stays free of glass layers');
   checks.push('decorative navigation material samples the background and leaves poster artwork clean');

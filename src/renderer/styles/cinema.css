@@ -155,22 +155,48 @@
   background: #b8c9ec22;
   cursor: pointer;
 }
-.library-controls .segmented {
+.library-controls .library-view-switch {
+  --view-inset: 4px;
+  --view-gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   height: 44px;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--view-gap);
+  padding: var(--view-inset);
   background: transparent;
   border: 0;
 }
-.library-controls .segmented button {
-  color: #d5dcea;
-  border-radius: var(--r-pill);
-  padding-inline: 12px;
-}
-.library-controls .segmented button[aria-pressed='true'] {
-  color: #fff;
+.library-view-switch .library-view-indicator {
+  position: absolute;
+  inset: var(--view-inset) auto var(--view-inset) var(--view-inset);
+  width: calc((100% - 2 * var(--view-inset) - var(--view-gap)) / 2);
   background: #d8e6ff2e;
   box-shadow: inset 0 1px #e1eeff28;
+  border-radius: var(--r-pill);
+  pointer-events: none;
+  transition: transform var(--dur-view-switch) var(--ease);
+}
+.library-view-switch[data-view='folders'] .library-view-indicator {
+  transform: translateX(calc(100% + var(--view-gap)));
+}
+.library-controls .library-view-switch button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: auto;
+  color: #d5dcea;
+  background: transparent;
+  border-radius: var(--r-pill);
+  padding: 0 12px;
+  white-space: nowrap;
+  line-height: 1;
+}
+.library-controls .library-view-switch button:is(:hover,[aria-pressed='true']) {
+  color: #fff;
+  background: transparent;
+}
+@media (forced-colors: active) {
+  .library-view-indicator { border: 1px solid Highlight; }
 }
 .library-tools {
   display: inline-flex;

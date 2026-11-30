@@ -17,6 +17,11 @@ mkdirSync(profile);
 app.setPath('userData', profile);
 const artworkArg = process.argv.indexOf('--artwork-dir');
 const artworkDir = artworkArg >= 0 ? resolve(process.argv[artworkArg + 1]) : null;
+const fixtureArtwork = process.argv.includes('--visual-fixture') ? new Map([
+  ['fight-poster.jpg', 'fight.jpg'],
+  ['matrix-poster.jpg', 'matrix.jpg'],
+  ['fight-backdrop.jpg', 'backdrop.jpg'],
+]) : null;
 const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const checks: string[] = [];
 const errors: string[] = [];
@@ -48,7 +53,9 @@ async function seed() {
   const repo = new LibraryRepository(db);
   const images = new ImageCache({ root: join(profile, 'images'), fetchImpl: (async (url: string) => {
     const name = new URL(String(url)).pathname.split('/').at(-1)!;
-    const file = artworkDir && join(artworkDir, name);
+    const fixtureName = fixtureArtwork?.get(name);
+    const file = artworkDir ? join(artworkDir, name)
+      : fixtureName ? join(root, 'tests', 'fixtures', 'frontend-artwork', fixtureName) : null;
     return file && existsSync(file)
       ? new Response(readFileSync(file), { headers: { 'content-type': 'image/jpeg' } })
       : new Response('', { status: 404 });
@@ -135,10 +142,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js('window.cinema.library.stats().then(stats => stats.totalFilms)'), 3);
   checks.push('real preload IPC and SQLite');
   assert.equal(await js("document.querySelectorAll('.home .poster-card').length"), 0, 'home must not duplicate the focus rail');
-  if (artworkDir) {
+  if (artworkDir || fixtureArtwork) {
     await waitFor("document.querySelector('.rail-art img')?.naturalWidth > 0");
-    await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
-    checks.push('cached artwork loaded through mycinema protocol');
+    if (artworkDir) await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
+    checks.push('cached posters loaded through mycinema protocol');
   }
   await delay(550);
   await shot('01-home');
@@ -152,6 +159,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
   await waitFor(`document.querySelector('.hero-title')?.textContent === ${JSON.stringify(data.films[0].film.title)}`);
+  if (artworkDir || fixtureArtwork) {
+    await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
+    checks.push('cached landscape loaded through mycinema protocol on rail focus');
+  }
   checks.push('keyboard rail changes hero');
   const railWidths = await js(`new Promise(resolve => {
     const widths=[],start=performance.now();
@@ -195,6 +206,15 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js("document.querySelector('.page').scrollTop"), 0);
   checks.push('route change resets page scroll');
   await shot('03-library');
+  if (artworkDir || fixtureArtwork) {
+    const fightCard = "[...document.querySelectorAll('.poster-card')].find(poster=>poster.title==='搏击俱乐部')";
+    await waitFor(`!!(${fightCard})?.querySelector('img.is-loaded')`);
+    await js(`(${fightCard}).focus({preventScroll:true})`);
+    await waitFor("!!document.querySelector('.library-atmosphere .hero-layer[style]')");
+    assert.match(await js(`getComputedStyle((${fightCard}), '::before').backgroundImage`), /mycinema:\/\/image\/poster\//);
+    await shot('23-library-cached-artwork-focus');
+    checks.push('focused poster reuses cached artwork for its color halo and landscape background');
+  }
   assert.equal(await js("!document.querySelector('.poster-card .glass-layers')"), true, 'poster artwork stays free of glass layers');
   checks.push('decorative navigation material samples the background and leaves poster artwork clean');
   const densityToggle = "document.querySelector('[aria-label=高密度海报]')";

@@ -229,6 +229,19 @@
   transition: box-shadow var(--dur-focus) var(--ease), transform var(--dur-focus) var(--ease);
 }
 .poster-card:is(:hover, :focus-visible), .series-folder-card:is(:hover, :focus-visible) { z-index: 1; }
+.poster-card:is(:hover, :focus-visible):has(.poster-frame img.is-loaded)::before {
+  content: '';
+  position: absolute;
+  inset: 0 3px auto;
+  aspect-ratio: 2 / 3;
+  z-index: -1;
+  border-radius: var(--r-poster);
+  background: var(--poster-light-source) center / cover;
+  filter: blur(15px) saturate(1.18);
+  opacity: .32;
+  pointer-events: none;
+  animation: scene-reveal var(--dur-focus) var(--ease);
+}
 .poster-card:is(:hover, :focus-visible) .poster-frame {
   transform: translateY(-3px) scale(1.015);
   box-shadow: 0 14px 32px #0008, 0 2px 24px var(--poster-halo);

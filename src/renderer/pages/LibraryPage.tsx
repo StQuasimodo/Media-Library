@@ -17,7 +17,6 @@ import { GlassLayers } from '../components/Glass';
 import { HeroBackdrop } from '../components/HeroBackdrop';
 import { PosterMenu, type PosterMenuAnchor } from '../components/PosterMenu';
 import { backdropUrl } from '../lib/format';
-import { artworkTone } from '../lib/artworkTone';
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/icons';
 import { PageHeading } from '../components/PageHeading';
@@ -121,8 +120,6 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
     if (!poster) return;
     if (event.type === 'pointerover' && event.relatedTarget instanceof Node && poster.contains(event.relatedTarget)) return;
     setWallFocus(poster.dataset.browseKey?.slice(5));
-    const tone = artworkTone(poster.querySelector('img'));
-    if (tone) poster.style.setProperty('--poster-halo', tone);
   };
   const openPosterMenu = (poster: HTMLAnchorElement, x: number, y: number) => {
     const filmId = poster.dataset.browseKey?.slice(5);

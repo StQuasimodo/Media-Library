@@ -8,10 +8,12 @@ import {
   useRef,
   type ReactNode,
   type InputHTMLAttributes,
+  type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { GlassLayers } from './Glass';
 import { FilmLink } from './BrowseLink';
+import { imageUrl } from '../lib/format';
 import type { CollectionEntry } from '@shared/types';
 import { Icon, type IconName } from './icons';
 import { PosterImage } from './PosterImage';
@@ -401,11 +403,13 @@ export function PosterCard({
   compact?: boolean;
   showStatus?: boolean;
 }) {
+  const artwork = imageUrl(entry.film.posterPath);
   return (
     <FilmLink
       film={entry.film}
       title={entry.film.title}
       className={`poster-card${compact ? ' poster-only' : ''}`}
+      style={artwork ? { '--poster-light-source': `url("${artwork}")` } as CSSProperties : undefined}
       aria-label={`${entry.film.title}${entry.film.year ? `（${entry.film.year}）` : ''}`}
     >
       <div className="poster-frame">

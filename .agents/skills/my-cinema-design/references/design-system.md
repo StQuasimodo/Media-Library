@@ -4,7 +4,7 @@
 
 - Align the brand, artwork rail, primary reading line and film information to the same page gutter. Windows uses a fluid 32–88 px gutter. The artwork may extend under navigation and outside the reading column.
 - Use the local platform fonts. Windows film titles use Segoe UI Variable Display with the established Chinese fallbacks. Interface text uses Segoe UI Variable Text. Preserve the italic Palatino-style My Cinema wordmark as a separate brand treatment. Use the original film title in normal case with modest tracking.
-- The neutral space, charcoal content, cold-white text and restrained ice-blue focus are the interface palette. Artwork keeps its own color. A poster can lend a subdued shadow tint to its focused frame. Semantic status colors also have a label or icon.
+- The neutral space, charcoal content, cold-white text and restrained ice-blue focus are the interface palette. Artwork keeps its own color. A focused poster can reuse its decoded image on a local blurred layer behind the frame, visible only around the poster. Semantic status colors also have a label or icon.
 - The core scale is 4 px. Combine tight internal gaps with larger gaps between groups. Windows posters are 2:3 with an 8 px radius. Menus use 14 px corners, control vessels 20–24 px, and compact pill controls have fully rounded ends. The soft poster elevation starts with `0 6px 18px #0005` and rises to `0 14px 32px #0008` with a small color-tinted halo.
 
 ## Materials

@@ -21,7 +21,13 @@
 | 详情下滑后的画面和标题 | [详情滚动](../../../../artifacts/product/2026-11-30/detail-scroll.webp) |
 | 1024 × 680 下的工具栏和海报 | [窄窗口](../../../../artifacts/product/2026-11-30/library-1024.webp) |
 
-Windows Electron 单独留档，包含无图首页、焦点切换后的横图、详情、密集海报墙与右键菜单。 [升级前 Windows 运行](https://github.com/StQuasimodo/Media-Library/actions/runs/46387788256) · [阶段四 Windows 运行和截图](https://github.com/StQuasimodo/Media-Library/actions/runs/46390833585)
+## Windows Electron 原生窗口
+
+以下截图来自 Windows 上启动的应用窗口。样本收藏包含两张缓存海报、一张缓存横图和一条缺图记录。完整原生截图还覆盖密集海报墙、右键菜单、滚动和不同窗口尺寸。 [升级前 Windows 运行](https://github.com/StQuasimodo/Media-Library/actions/runs/46387788256) · [阶段四 Windows 运行和完整截图](https://github.com/StQuasimodo/Media-Library/actions/runs/46390833585)
+
+| 首页 | 影视库焦点 | 详情页 |
+|---|---|---|
+| [![Windows 首页](../../../../artifacts/product/2026-11-30/windows-home.webp)](../../../../artifacts/product/2026-11-30/windows-home.webp) | [![Windows 影视库](../../../../artifacts/product/2026-11-30/windows-library.webp)](../../../../artifacts/product/2026-11-30/windows-library.webp) | [![Windows 详情](../../../../artifacts/product/2026-11-30/windows-detail.webp)](../../../../artifacts/product/2026-11-30/windows-detail.webp) |
 
 ## 迭代记录
 

@@ -59,6 +59,10 @@ if(build.nativeLibraries){
     const load=JSON.parse(readFileSync(join(evidence,'.harness/tv-playback/load-report.json'),'utf8'));
     assert.equal(load.buildRun,runId);assert.equal(load.result,'passed');assert.equal(load.apiLevel,22);
     assert.equal(load.highBitrate1080p.playbackQuality,'continuous');
+    if(code>=35){
+      assert.equal(load.openAtSavedPosition.verified,true);
+      assert.ok(load.openAtSavedPosition.firstTargetFramesMs<8000);
+    }
     if(code>=26)assert.equal(load.parallelDelayed1080p.playbackQuality,'continuous');
     if(code>=28){
       assert.equal(load.shared12Mbps720p.playbackQuality,'continuous');

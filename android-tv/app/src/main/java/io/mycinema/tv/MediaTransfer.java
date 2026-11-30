@@ -278,7 +278,14 @@ final class MediaTransfer {
     void serve(JSONObject file,String header,boolean head,OutputStream output,NetworkScope scope) throws IOException {
         serve(file,header,head,output,scope,metrics,false);
     }
+    interface PrefetchPolicy {boolean allows(long rangeStart);}
+
     void serve(JSONObject file,String header,boolean head,OutputStream output,NetworkScope scope,StreamMetrics metrics,boolean playbackVideo) throws IOException {
+        serve(file,header,head,output,scope,metrics,playbackVideo,start->true);
+    }
+
+    void serve(JSONObject file,String header,boolean head,OutputStream output,NetworkScope scope,
+               StreamMetrics metrics,boolean playbackVideo,PrefetchPolicy policy) throws IOException {
         RangeWindow window=null;
         ReadAttempt attempt=new ReadAttempt(metrics.open());
         boolean started=false;NetworkScope.Exchange current=null;InputStream prefetched=null;
@@ -355,7 +362,7 @@ final class MediaTransfer {
                     if(sampling && sampledBytes>=1024*1024){
                         sampling=false;
                         backOff=readNanos>=260_000_000L;
-                        if(window==null && readNanos<190_000_000L && mayPrefetch(file) && lookaheadSlot.tryAcquire()){
+                        if(window==null && readNanos<190_000_000L && policy.allows(from) && mayPrefetch(file) && lookaheadSlot.tryAcquire()){
                             window=new RangeWindow(file,metrics,partEnd+1,end);
                             scope.own(window.cancellation);
                             window.fill();

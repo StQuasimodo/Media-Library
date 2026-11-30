@@ -76,6 +76,7 @@ assert bridge['playerQualitySwitchVerified']
 assert bridge['cloudHlsContinuousWallMs']>=90000 and bridge['cloudHlsContinuousAdvanceMs']>=85000 and bridge['cloudHlsContinuousDisplayedPictures']>0
 load=json.load(open('.harness/tv-playback/load-report.json'))
 assert load['result']=='passed' and load['apiLevel']==22 and load['buildRun']==os.environ['GITHUB_RUN_ID']
+assert load['openAtSavedPosition']['verified'] and load['openAtSavedPosition']['firstTargetFramesMs']<8000
 assert load['highBitrate1080p']['playbackQuality']=='continuous'
 assert load['parallelDelayed1080p']['playbackQuality']=='continuous'
 assert load['1080pStallReproduced'] and load['diagnosticDialogVerified']

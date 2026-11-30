@@ -45,9 +45,12 @@ final class PlaybackRelay implements Closeable {
     String password(){return password;}
     String authorization(){return "Basic "+Base64.encodeToString((username()+":"+password).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);}
     final class Session implements Closeable {
-        final MediaSources.Lease endpoint;final String fileId,auth;final StreamMetrics metrics=new StreamMetrics();private final boolean directory;private volatile boolean background;
+        final MediaSources.Lease endpoint;final String fileId,auth;final StreamMetrics metrics=new StreamMetrics();private final boolean directory;private volatile boolean background, resumePending;
+        void restoring(){resumePending=true;}
+        void resumed(){resumePending=false;}
         private final Set<NetworkScope> owned=new HashSet<>();private boolean ended;
         private Session(String fileId,HttpUrl url,boolean directory){this.fileId=fileId;this.directory=directory;auth="Basic "+Base64.encodeToString(((directory?"listing:":"playback:")+UUID.randomUUID()).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);Map<String,String> headers=new LinkedHashMap<>();headers.put("Authorization",auth);endpoint=new MediaSources.Lease(url,headers);}
+        private boolean mayPrefetch(long requestStart){return !resumePending||requestStart>0;}
         private synchronized void attach(NetworkScope scope) throws IOException {if(ended)throw new IOException("Playback session ended");if(background)scope.background();owned.add(scope);}
         private synchronized void detach(NetworkScope scope){owned.remove(scope);}
         @Override public void close(){
@@ -98,7 +101,7 @@ final class PlaybackRelay implements Closeable {
                 if(node.entry.directory){status(output,405);return;}target=node.entry.json();video=node.entry.video();
             }else if(!path.equals("/"+token)||!(method.equals("GET")||method.equals("HEAD"))){status(output,404);return;}
             if(session==null)transfer.serve(target,value(headers,"range",""),method.equals("HEAD"),output,scope);
-            else transfer.serve(target,value(headers,"range",""),method.equals("HEAD"),output,scope,session.metrics,video);
+            else transfer.serve(target,value(headers,"range",""),method.equals("HEAD"),output,scope,session.metrics,video,session::mayPrefetch);
         }catch(QuarkDavTree.Missing missing){try{status(socket.getOutputStream(),404);}catch(IOException ignored){}}
         catch(Exception failure){if(!closed&&!scope.cancelled()){error="媒体读取中断，有限重试未能完成。请检查网络、登录状态或更换资源后重试。";try{status(socket.getOutputStream(),502);}catch(IOException ignored){}}}
         }catch(IOException ignored){}

@@ -150,6 +150,53 @@ final class PlaybackLoadScenario {
         return result;
     }
 
+    private void verifyResumeAtOpen() throws Exception {
+        control("load_clean&fault=resume_early_delay");
+        try{
+            String key="quark:load-1080";
+            long target=12_000;
+            try(MediaCatalog catalog=new MediaCatalog(context)){
+                require(catalog.get(key)!=null,"1080p fixture is already indexed");
+                catalog.progress(key,target,28_000);
+                require(catalog.position(key)==target,"resume uses actual stored position");
+            }
+            long opened=SystemClock.elapsedRealtime();
+            activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class)
+                .putExtra("mediaKey",key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            FrameSample current=sample();
+            while(!atResumeTarget(current,target)&&!current.state.equals("ERROR")
+                &&SystemClock.elapsedRealtime()-opened<7900){
+                Thread.sleep(100);
+                current=sample();
+            }
+            long elapsed=SystemClock.elapsedRealtime()-opened;
+            JSONObject fixture;
+            try(Response response=MediaSources.HTTP.newCall(new Request.Builder()
+                .url("http://10.0.2.2:8765/").build()).execute()){
+                require(response.isSuccessful(),"resume Range trace is available");
+                fixture=new JSONObject(response.body().string());
+            }
+            org.json.JSONArray ranges=fixture.getJSONArray("resumeRanges");
+            JSONObject result=new JSONObject();
+            Json.put(result,"firstTargetFramesMs",elapsed);
+            Json.put(result,"savedPositionMs",target);
+            Json.put(result,"nativePositionMs",current.time);
+            Json.put(result,"displayedFrames",current.pictures);
+            Json.put(result,"state",current.state);
+            Json.put(result,"ranges",ranges);
+            Json.put(report,"openAtSavedPosition",result);
+            boolean requestedTarget=false;
+            for(int i=0;i<ranges.length();i++)if(ranges.getJSONArray(i).getLong(0)>=20*1024*1024)requestedTarget=true;
+            require(requestedTarget&&atResumeTarget(current,target)&&elapsed<8000,
+                "opening must decode at the saved position before the simulated 8-second prefix delay");
+            Json.put(result,"verified",true);
+        }finally{closePlayer();control("load_clean");}
+    }
+
+    private static boolean atResumeTarget(FrameSample current,long target){
+        return current.pictures>0&&Math.abs(current.time-target)<2500&&current.state.equals("PLAYING");
+    }
+
     private boolean waitForText(String text) throws InterruptedException {
         long until=SystemClock.elapsedRealtime()+4000;
         do{
@@ -218,6 +265,7 @@ final class PlaybackLoadScenario {
             JSONObject baseline=measure("load-1080","load_clean",30);
             Json.put(report,"highBitrate1080p",baseline);
             closePlayer();
+            verifyResumeAtOpen();
             writeReport();
 
             Json.put(report,"hevcMain10Capability",measure("load-4k","load_clean",24));

@@ -382,10 +382,17 @@ public final class PlayerActivity extends Activity {
             }
             String heading=failed?"播放中断":state.state==PlaybackController.State.CONNECTING?"正在连接":"正在缓冲 "+Math.round(state.buffered)+"%";
             if(!heading.contentEquals(bufferHeading.getText()))bufferHeading.setText(heading);
-            String note=!state.message.isEmpty()?state.message:waiting?String.format(Locale.ROOT,
-                "%.1f Mb/s 下载   /   %.1f 秒等待",liveMbps,controller.bufferingMs()/1000.0):"可切换画质或重新连接";
+            long waitingMs=controller.bufferingMs();
+            String note=state.message;
+            if(waiting){
+                if(!note.isEmpty())note+="\n";
+                note+=String.format(Locale.ROOT,"%.1f Mb/s 下载   /   %.1f 秒等待",liveMbps,waitingMs/1000.0);
+                double required=controller.originalAverageMbps();
+                if(isQuark()&&waitingMs>=4000&&required>0&&liveMbps>0&&liveMbps<required*.8)
+                    note+=String.format(Locale.ROOT,"\n原画平均 %.1f Mb/s，可切换到低码率版本",required);
+            }else if(note.isEmpty())note="可切换画质或重新连接";
             if(!note.contentEquals(bufferDetails.getText()))bufferDetails.setText(note);
-            trouble.setVisibility(failed||controller.bufferingMs()>=4000?View.VISIBLE:View.GONE);
+            trouble.setVisibility(failed||waitingMs>=4000?View.VISIBLE:View.GONE);
             findViewById(R.id.player_recovery_quality).setVisibility(qualityButton.getVisibility());
         }
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);

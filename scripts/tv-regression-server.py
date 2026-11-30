@@ -73,7 +73,8 @@ def serve(root, log):
     state = {'mode': 'normal', 'requests': 0, 'downloads': 0, 'ranges': 0, 'mediaRequests': 0,
              'fault': 'none', 'drops': 0, 'expiredLease': -1, 'expiredReplies': 0,
              'pendingDownloads': 0, 'quarkGets': 0, 'unboundedQuarkGets': 0, 'maxQuarkRangeBytes': 0,
-             'slowListStarts': 0, 'slowDavStarts': 0}
+             'slowListStarts': 0, 'slowDavStarts': 0,
+             'resumeRanges': []}
     lock = threading.Lock()
     # One 12 Mb/s budget for every concurrent Range, including read-ahead.
     link_lock = threading.Lock()
@@ -353,6 +354,14 @@ def serve(root, log):
                 start=int(match[1]);end=min(int(match[2]) if match[2] else end,end)
                 if start>end:
                     self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.send_header('Content-Length','0');self.end_headers();return
+            if load_source and name=='load-1080.mp4' and fault=='resume_early_delay':
+                with lock:
+                    if len(state['resumeRanges'])<32:
+                        state['resumeRanges'].append([start,end])
+                # The MP4 header is accessible, but opening sequentially past the first
+                # 4 MiB stalls. The 12-second seek target lies past 20 MiB.
+                if 4*1024*1024<=start<20*1024*1024:
+                    time.sleep(8)
             shared_link = load_source and state['mode'] == 'load_shared_link'
             if load_source and state['mode'] in ('load_delayed','load_outage') and start>=4*1024*1024:
                 time.sleep(3.5 if state['mode']=='load_delayed' else 9)
@@ -419,7 +428,7 @@ def serve(root, log):
                     state['cloudMode']=cloud
                     mode = query.get('mode', [state['mode']])[0]
                     fault=query.get('fault',['none'])[0]
-                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400']:
+                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400','resume_early_delay']:
                         self.reply({'error': 'invalid fixture mode'}, 400)
                         return
                     target=None
@@ -448,6 +457,7 @@ def serve(root, log):
                         state['quarkGets']=0
                         state['unboundedQuarkGets']=0
                         state['maxQuarkRangeBytes']=0
+                        state['resumeRanges']=[]
                         if fault=='expire_concurrent':expired_pair.reset()
                         if fault=='cloud_expire_pair':cloud_expired_pair.reset()
                 self.reply(dict(state))

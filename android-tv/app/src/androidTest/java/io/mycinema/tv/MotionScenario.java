@@ -80,6 +80,28 @@ final class MotionScenario {
         surface.recycle();
     }
 
+    private void segmentReversal()throws Exception{
+        View wall=view(R.id.library_view_wall),folder=view(R.id.library_view_folders);
+        View cursor=view(R.id.library_view_cursor),results=view(R.id.library_results);
+        float start=cursor.getTranslationX(),end=folder.getLeft();
+        ui(folder::performClick);
+        boolean[] reversible={false};
+        for(int n=0;n<40&&!reversible[0];n++){
+            ui(()->{
+                float sampled=cursor.getTranslationX();
+                if(sampled>start+.5f&&sampled<end-.5f){
+                    float opacity=results.getAlpha();
+                    wall.performClick();
+                    reversible[0]=cursor.getTranslationX()==sampled&&results.getAlpha()>=.89f&&opacity>=.89f;
+                }
+            });
+            if(!reversible[0])Thread.sleep(8);
+        }
+        check(reversible[0],"wall switch reverses the same native cursor while the results stay visible");
+        Thread.sleep(350);
+        check(wall.isSelected()&&Math.abs(cursor.getTranslationX()-start)<1,"latest wall choice wins after a fast reversal");
+    }
+
     List<String> run()throws Exception{
         float original=Settings.Global.getFloat(context.getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1);
         boolean originalReduced=UiMotion.reduced(context);
@@ -118,6 +140,7 @@ final class MotionScenario {
             check(pageMiddle,"native scene entry has intermediate opacity");check(navMiddle,"persistent navigation pill moves through intermediate positions");Thread.sleep(400);check(Math.abs(state()[1]-target)<1&&state()[0]>.99f,"navigation and page settle on selected library");
             ui(()->{view(R.id.nav_collections).performClick();view(R.id.nav_watchlist).performClick();});Thread.sleep(450);check(Math.abs(state()[1]-navTarget(R.id.nav_watchlist))<1,"rapid navigation settles on newest destination");
             ui(()->view(R.id.nav_library).performClick());test.waitForIdleSync();Thread.sleep(400);
+            segmentReversal();
             final String filmId=id;final int[] index={-1};ui(()->{GridView grid=(GridView)view(R.id.library_grid);for(int n=0;n<grid.getAdapter().getCount();n++)if(((Library.Item)grid.getAdapter().getItem(n)).id().equals(filmId))index[0]=n;if(index[0]>=0)grid.performItemClick(grid.getChildAt(Math.max(0,index[0]-grid.getFirstVisiblePosition())),index[0],index[0]);});check(index[0]>=0,"fixture opened through native library grid");test.waitForIdleSync();Thread.sleep(500);
             final boolean[] ready={false};for(int n=0;n<50;n++){ui(()->ready[0]=((ImageView)view(R.id.cinema_blurred_backdrop)).getDrawable()!=null);if(ready[0])break;Thread.sleep(40);}check(ready[0],"sharp and blurred backgrounds decode on API22");
             final boolean[] geometry={false};ui(()->{CinemaScrollView scroll=(CinemaScrollView)view(R.id.detail_scroll);int[] title={0,0},body={0,0};view(R.id.detail_title).getLocationOnScreen(title);view(R.id.scene_body).getLocationOnScreen(body);geometry[0]=scroll.getScrollY()==0&&view(R.id.detail_hero).getHeight()>=view(R.id.scene_body).getHeight()*.9f&&title[1]>body[1]+view(R.id.scene_body).getHeight()*.45f;});check(geometry[0],"detail initial focus preserves large unobscured hero");

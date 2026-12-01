@@ -85,6 +85,22 @@ final class FrontendScenario {
         ui(density::performClick);idle();shot("dense");ui(density::performClick);idle();
     }
 
+    private void filmDetail(String id)throws Exception{
+        ui(()->{
+            GridView grid=(GridView)view(R.id.library_grid);
+            for(int i=0;i<grid.getAdapter().getCount();i++){
+                if(((Library.Item)grid.getAdapter().getItem(i)).id().equals(id)){
+                    grid.performItemClick(null,i,i);
+                    return;
+                }
+            }
+        });
+        idle();
+        check(view(R.id.detail_title)!=null,"poster selection opens the native detail stage");
+        shot("detail");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
+    }
+
     List<String> run()throws Exception{
         JSONObject snapshot;try(Library library=new Library(context)){snapshot=library.snapshot();}
         SharedPreferences prefs=context.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);boolean folders=prefs.getBoolean("folderView",false),compact=prefs.getBoolean("compactWall",false);JSONObject report=new JSONObject();List<String> ids=new ArrayList<>();
@@ -100,7 +116,7 @@ final class FrontendScenario {
             test.setInTouchMode(false);
             activity=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));idle();
             final boolean[] geometry={false};ui(()->{int[] rail=new int[2],title=new int[2];view(R.id.home_rail).getLocationOnScreen(rail);view(R.id.hero_title).getLocationOnScreen(title);geometry[0]=rail[1]<title[1];});check(geometry[0],"home poster rail precedes film information");shot("home");
-            nav(R.id.nav_library);final int[] columns={0};ui(()->columns[0]=((GridView)view(R.id.library_grid)).getNumColumns());check(columns[0]>=3&&columns[0]<=6,"comfortable poster density uses larger covers");shot("library");libraryControls();
+            nav(R.id.nav_library);final int[] columns={0};ui(()->columns[0]=((GridView)view(R.id.library_grid)).getNumColumns());check(columns[0]>=3&&columns[0]<=6,"comfortable poster density uses larger covers");shot("library");libraryControls();filmDetail(ids.get(2));
             nav(R.id.nav_collections);final boolean[] covers={false};ui(()->covers[0]=images(view(R.id.scene_body))>=4&&label(view(R.id.scene_body),"夜色与霓虹 · 界面验收") instanceof Button);check(covers[0],"collections expose cover mosaics and a named remote action");shot("collections");
             nav(R.id.nav_watchlist);final int[] before={0},index={-1};ui(()->{ListView list=(ListView)view(R.id.watchlist_list);before[0]=list.getAdapter().getCount();for(int n=0;n<before[0];n++)if(ids.contains(((Library.Item)list.getAdapter().getItem(n)).id())){index[0]=n;break;}if(index[0]>=0)list.setSelection(index[0]);});check(index[0]>=0,"watchlist renders actual wanted entries in a queue");idle();shot("watchlist");
             final String[] selected={""};ui(()->{ListView list=(ListView)view(R.id.watchlist_list);selected[0]=((Library.Item)list.getAdapter().getItem(index[0])).id();View action=RemoteUi.keyed(list,"watch:"+selected[0]+":watching");if(action==null)throw new AssertionError("visible queue action");action.requestFocus();action.performClick();});idle();

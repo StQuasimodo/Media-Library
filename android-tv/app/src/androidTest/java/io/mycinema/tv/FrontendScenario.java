@@ -73,14 +73,39 @@ final class FrontendScenario {
         tap(wall);idle();
         ui(()->touched[0]=wall.isSelected()&&view(R.id.library_results)==results);
         check(touched[0],"touch returns to the poster wall");
-        test.setInTouchMode(false);
-        ui(()->folders.requestFocus());test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);idle();
+        // The window only exits touch mode after it receives a navigation key.
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);idle();
+        ui(()->touched[0]=!folders.isInTouchMode()&&folders.requestFocus());
+        check(touched[0],"remote navigation exits touch mode and reaches the folder segment");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);idle();
         ui(()->touched[0]=folders.hasFocus()&&folders.isSelected());
         check(touched[0],"remote confirmation retains focus on the active segment");
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);idle();
         ui(()->touched[0]=view(R.id.library_grid).hasFocus());
         check(touched[0],"remote Down reaches the grid from the active segment");
-        ui(wall::performClick);idle();
+        final String[] focusedFolder={null};
+        ui(()->{
+            GridView grid=(GridView)view(R.id.library_grid);
+            for(int i=0;i<grid.getAdapter().getCount();i++){
+                FranchiseFolders.Folder item=(FranchiseFolders.Folder)grid.getAdapter().getItem(i);
+                if(!item.standalone){
+                    focusedFolder[0]=item.key;
+                    grid.performItemClick(null,i,i);
+                    return;
+                }
+            }
+        });
+        check(focusedFolder[0]!=null,"fixture contains a multi-title series folder");
+        idle();
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
+        ui(()->{
+            GridView restored=(GridView)view(R.id.library_grid);
+            Object selected=restored.getSelectedItem();
+            touched[0]=restored.hasFocus()&&selected instanceof FranchiseFolders.Folder
+                    &&focusedFolder[0].equals(((FranchiseFolders.Folder)selected).key);
+        });
+        check(touched[0],"ending a series visit restores the original folder and remote focus");
+        ui(()->view(R.id.library_view_wall).performClick());idle();
         TextView density=label(view(R.id.scene_body),"仅海报");
         ui(density::performClick);idle();shot("dense");ui(density::performClick);idle();
     }
@@ -109,6 +134,7 @@ final class FrontendScenario {
             String backdrop=asset("backdrop.jpg","backdrop");
             try(Library library=new Library(context)){
                 for(int n=0;n<keys.length;n++){JSONObject film=new JSONObject();Json.put(film,"title",titles[n]);Json.put(film,"year",years[n]);Json.put(film,"mediaType","movie");Json.put(film,"overview","界面验收使用的独立收藏，不是用户实际收藏。");Library.Item item=library.saveCandidate(film);ids.add(item.id());library.setArtwork(item.id(),"poster",asset(keys[n]+".jpg","poster"));library.setArtwork(item.id(),"backdrop",backdrop);}
+                library.assignFranchise(ids.subList(0,2),"franchise:manual:artwork-fixture","记忆与现实");
                 library.saveCollection("","夜色与霓虹 · 界面验收","在记忆、城市与光影之间，收藏愿意再次重看的作品。");
                 java.util.Set<String> members=new java.util.HashSet<>();for(JSONObject collection:library.collections())if(Json.text(collection,"name").equals("夜色与霓虹 · 界面验收"))members.add(Json.text(collection,"id"));for(String id:ids)library.setMemberships(id,members);
             }

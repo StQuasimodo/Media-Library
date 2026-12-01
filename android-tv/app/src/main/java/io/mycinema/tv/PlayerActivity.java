@@ -43,6 +43,7 @@ public final class PlayerActivity extends Activity {
     private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
     private SeekBar timeline;
     private FrameLayout overlay;
+    private boolean controlsOpen;
     private LinearLayout controls,trouble;
     private View recoveryPanel;
     private DetailPlayback detail;
@@ -60,7 +61,7 @@ public final class PlayerActivity extends Activity {
     private final android.os.Handler remote=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable hideControls=()->{
         if(controller!=null&&!draggingTimeline&&previewAt<0&&controller.snapshot().state==PlaybackController.State.PLAYING
-                &&hasWindowFocus())setOverlay(false,true);
+                &&hasWindowFocus())setOverlay(false);
     };
     private final Runnable commitPreview=()->{
         if(previewAt<0)return;
@@ -167,6 +168,7 @@ public final class PlayerActivity extends Activity {
         video.setFocusable(false);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1));
         overlay=new FrameLayout(this);
+        controlsOpen=true;
         root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
         int side=getResources().getConfiguration().screenWidthDp<760?24:48;
 
@@ -362,7 +364,7 @@ public final class PlayerActivity extends Activity {
             previousState=state.state;
             if(state.state==PlaybackController.State.PLAYING)scheduleHide();
             else if(state.state!=PlaybackController.State.STOPPED){
-                remote.removeCallbacks(hideControls);setOverlay(true,true);
+                remote.removeCallbacks(hideControls);setOverlay(true);
             }
         }
         boolean seekable=state.duration>0&&controller.engine()!=null&&controller.engine().isSeekable();
@@ -441,7 +443,7 @@ public final class PlayerActivity extends Activity {
         previewAt=Math.min(Math.max(0,current.duration-1000),Math.max(0,base+step));
         timeline.setProgress(ticks(previewAt,current.duration));writeTime(previewAt,current.duration);
         seekFeedback.setText(clock(previewAt)+"  /  "+clock(current.duration));
-        if(overlay.getVisibility()!=View.VISIBLE){
+        if(!controlsVisible()){
             seekFeedback.setVisibility(View.VISIBLE);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1000);
         }
         remote.removeCallbacks(hideControls);
@@ -729,26 +731,26 @@ public final class PlayerActivity extends Activity {
     }
     @Override public void onUserInteraction(){super.onUserInteraction();scheduleHide();}
 
-    private void setOverlay(boolean visible,boolean animated){
-        if(visible&&overlay.getVisibility()==View.VISIBLE&&overlay.getAlpha()>=.99f)return;
-        if(!visible&&overlay.getVisibility()!=View.VISIBLE)return;
+    private void setOverlay(boolean visible){
+        if(controlsOpen==visible)return;
+        controlsOpen=visible;
         overlay.animate().cancel();
         if(visible){
             if(overlay.getVisibility()!=View.VISIBLE)overlay.setAlpha(0);
             overlay.setVisibility(View.VISIBLE);
-            if(animated&&UiMotion.enabled(this))overlay.animate().alpha(1).setDuration(160).start();
+            if(UiMotion.enabled(this))overlay.animate().alpha(1).setDuration(160).start();
             else overlay.setAlpha(1);
         }else{
             View current=getCurrentFocus();
             if(current!=null)focusBeforeHide=current.getId();
-            if(animated&&UiMotion.enabled(this))overlay.animate().alpha(0).setDuration(200)
-                .withEndAction(()->overlay.setVisibility(View.GONE)).start();
+            if(UiMotion.enabled(this))overlay.animate().alpha(0).setDuration(200)
+                .withEndAction(()->{if(!controlsOpen)overlay.setVisibility(View.GONE);}).start();
             else{overlay.setAlpha(0);overlay.setVisibility(View.GONE);}
         }
     }
-    private boolean controlsVisible(){return overlay!=null&&overlay.getVisibility()==View.VISIBLE&&overlay.getAlpha()>.1f;}
+    private boolean controlsVisible(){return overlay!=null&&controlsOpen;}
     private void showControls(){
-        setOverlay(true,true);
+        setOverlay(true);
         View last=findViewById(focusBeforeHide);
         if(last==null||!last.isShown()||!last.requestFocus())toggle.requestFocus();
         scheduleHide();
@@ -761,7 +763,11 @@ public final class PlayerActivity extends Activity {
             return true;
         }
         if(code==KeyEvent.KEYCODE_MEDIA_REWIND||code==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-                ||!controlsVisible()&&isSeekKey(code)){handleSeekKey(code,event);return true;}
+                ||(!controlsVisible()||previewAt>=0)&&isSeekKey(code)){handleSeekKey(code,event);return true;}
+        if(!controlsVisible()&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){
+            if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)showControls();
+            return true;
+        }
         return super.dispatchKeyEvent(event);
     }
     @Override public boolean onKeyDown(int code,KeyEvent event){
@@ -776,12 +782,12 @@ public final class PlayerActivity extends Activity {
             return true;
         }
         if(code==KeyEvent.KEYCODE_MENU){if(event.getRepeatCount()==0)tracks();return true;}
-        if(!controlsVisible()&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){showControls();return true;}
         return super.onKeyDown(code,event);
     }
     @Override public void onBackPressed(){
-        if(controlsVisible()&&controller!=null&&controller.snapshot().state==PlaybackController.State.PLAYING){
-            remote.removeCallbacks(hideControls);setOverlay(false,true);return;
+        if(controlsVisible()&&controller!=null&&(controller.snapshot().state==PlaybackController.State.PLAYING
+                ||controller.engine()!=null&&controller.engine().isPlaying())){
+            remote.removeCallbacks(hideControls);setOverlay(false);return;
         }
         AlertDialog prompt=new AlertDialog.Builder(this).setTitle("退出播放？").setMessage("进度会保存在电视本机。")
             .setNegativeButton("继续播放",null).setPositiveButton("退出",(dialog,n)->finish()).create();

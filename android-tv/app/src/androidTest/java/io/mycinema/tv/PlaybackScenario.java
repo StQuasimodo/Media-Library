@@ -27,7 +27,13 @@ final class PlaybackScenario {
     private PlayerActivity playerActivity;private MediaBrowserActivity browser;private MainActivity orientationAnchor;
     PlaybackScenario(Instrumentation test,String buildRun){this.buildRun=buildRun;this.test=test;context=test.getTargetContext();}
     private void check(boolean value,String message){if(!value)throw new AssertionError(message);}
-    private MediaPlayer player(){try{java.lang.reflect.Field field=PlayerActivity.class.getDeclaredField("controller");field.setAccessible(true);PlaybackController controller=(PlaybackController)field.get(playerActivity);return controller==null?null:controller.engine();}catch(Exception error){throw new IllegalStateException(error);}}
+    private PlaybackController controller(){
+        try{
+            java.lang.reflect.Field field=PlayerActivity.class.getDeclaredField("controller");
+            field.setAccessible(true);return (PlaybackController)field.get(playerActivity);
+        }catch(Exception error){throw new IllegalStateException(error);}
+    }
+    private MediaPlayer player(){PlaybackController current=controller();return current==null?null:current.engine();}
     interface Condition{boolean ready() throws Exception;}
     private void await(Condition condition,String label) throws Exception {long deadline=System.currentTimeMillis()+25000;while(System.currentTimeMillis()<deadline){if(condition.ready())return;Thread.sleep(300);}throw new AssertionError("timeout: "+label);}
     private int displayed(){IMedia media=player().getMedia();if(media==null)return 0;try{IMedia.Stats stats=media.getStats();return stats==null?0:stats.displayedPictures;}finally{media.release();}}
@@ -77,7 +83,20 @@ final class PlaybackScenario {
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await(()->!player().isPlaying()&&playerActivity.findViewById(R.id.player_toggle).isShown(),"paused controls appear over the actual picture");
         shot("player-overlay");Json.put(report,"immersivePlayerOverlayVerified",true);
         Thread.sleep(500);check(!player().isPlaying(),"hidden-center pauses exactly once, without key-up resuming");Thread.sleep(5200);check(!player().isPlaying(),"paused playback is not changed by idle timer");test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await(()->player().isPlaying(),"center resumes from focused pause control");
-        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);long beforeRemoteSeek=player().getTime();test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);await(()->player().getTime()<beforeRemoteSeek-6000,"hidden DPAD-left seeks without navigating the buttons");
+        await(()->controller().snapshot().state==PlaybackController.State.PLAYING,"playback controls confirm resumed state");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        boolean[] closed={false};
+        java.lang.reflect.Field open=PlayerActivity.class.getDeclaredField("controlsOpen");
+        open.setAccessible(true);test.runOnMainSync(()->{
+            try{closed[0]=!open.getBoolean(playerActivity);}catch(IllegalAccessException error){throw new IllegalStateException(error);}
+        });
+        check(closed[0],"Back immediately closes the controls for remote navigation");
+        long beforeRemoteSeek=player().getTime();
+        Json.put(report,"hiddenSeekFromMs",beforeRemoteSeek);
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+        await(()->player().getTime()<beforeRemoteSeek-6000,"hidden DPAD-left seeks without navigating the buttons");
+        Json.put(report,"hiddenSeekToMs",player().getTime());
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);Thread.sleep(300);check(!player().isPlaying(),"dedicated media pause is idempotent");test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY);await(()->player().isPlaying(),"dedicated media play key");test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY);Thread.sleep(300);check(player().isPlaying(),"repeated dedicated play does not pause");
         int resumeFrames=displayed();test.runOnMainSync(()->player().setTime(24000));
         await(()->player().isPlaying()&&player().getTime()>=23500&&player().getTime()<28000&&displayed()>resumeFrames,"resume seek settles near target with fresh displayed frames");

@@ -23,7 +23,7 @@ My Cinema is a private screening room and film archive. A focus change should fe
 
 ## Screen rules
 
-- Home opens on a landscape still. The recent poster rail sits below the stage and changes the artwork and title together. Focus previews. Confirmation opens the film.
+- Home keeps the full-window landscape stage, with the recent poster rail above the film title inside the same stage. Rail focus changes the artwork and title together. Confirmation opens the film. Collections and the watchlist follow the stage.
 - The library has a comfortable mode with visible title and metadata, and a dense mode with only artwork in the wall. Keep accessible titles and stable hit targets in both. Preserve the work, season and series folder views, sort, filters and focus when returning from a film.
 - Detail uses verified landscape artwork in the opening frame. Hold the film title, source and actions near the lower left. Reveal editorial records and resources on scroll. Use a supplied title mark when the data model provides one. Keep the text title accessible.
 - Search and menus retain keyboard paths. Anchor context menus to their source and return focus after dismissal. Use dense glass for temporary functional surfaces that contain text.

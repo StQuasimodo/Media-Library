@@ -807,13 +807,22 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     db.close();
     win.webContents.reload();
     await route('/',"document.querySelector('.hero-title')?.textContent==='沙丘 2'");
-    await waitFor("document.querySelector('.feature-logo')?.naturalWidth > 0 && !!document.querySelector('.feature-specs li')");
-    assert.ok((await js("Array.from(document.querySelectorAll('.home-curation h2'),node=>node.textContent)")).includes('继续观看'));
-    await delay(500);
+    await waitFor("document.querySelector('.rail-item[aria-current=true] img')?.naturalWidth > 0");
+    const rail = await js(`window.cinema.library.home().then(({recent}) => recent.map(({film}) => film.title))`);
+    assert.equal(rail.length, 12);
+    assert.equal(rail.filter((title: string) => title.startsWith('绝命毒师')).length, 3);
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.home-curation h2'),heading=>heading.textContent)"), ['专题', '想看']);
     for(const [width,height] of [[1440,900],[1920,1080],[1024,680]]){
       await shot(`composition-home-${width}`,width,height);
-      assert.ok(await js("document.querySelector('.focus-rail-wrap').getBoundingClientRect().top >= document.querySelector('.hero-stage').getBoundingClientRect().bottom - 1"));
-      assert.ok(await js("document.querySelector('.home-curation').getBoundingClientRect().top < innerHeight"),'next shelf starts within the initial viewport');
+      const home = await js(`({
+        stage: document.querySelector('.hero-stage').getBoundingClientRect().bottom,
+        rail: document.querySelector('.focus-rail-wrap').getBoundingClientRect().top,
+        title: document.querySelector('.hero-title').getBoundingClientRect().top,
+        curation: document.querySelector('.home-curation').getBoundingClientRect().top,
+      })`);
+      assert.ok(home.rail < home.title && home.title < home.stage && home.stage >= height - 1,
+        'the recent rail and focused title share the original full-window stage');
+      assert.ok(home.curation >= home.stage - 1, 'collections and watchlist follow the stage');
     }
     win.setContentSize(1440,900);
     await route('/library',"!!document.querySelector('.editorial-library')");
@@ -841,7 +850,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     await waitFor("document.querySelectorAll('.film-season-links .chip').length===3");
     await js("document.getElementById('seasons').scrollIntoView({block:'start',behavior:'instant'})");
     await shot('composition-detail-seasons');
-    checks.push('rich production composition, cached TMDB logos, resource facts, grouped seasons, focus restoration, anchored filters and credits at three window sizes');
+    checks.push('original full-window home and recent-season order, grouped library and detail with cached TMDB logos, resource facts, focus restoration, anchored filters and credits');
   }
   assert.deepEqual(errors, []);
   writeFileSync(join(output, 'report.json'), JSON.stringify({ platform:process.platform, headless:process.argv.includes('--headless'), sandboxDisabled:process.argv.includes('--no-sandbox'), artworkDir, quarkFixture, quarkSyncFixture, actualAccountVerified:false, checks, errors, geometry }, null, 2));

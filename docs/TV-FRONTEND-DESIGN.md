@@ -14,14 +14,17 @@
 
 ## 视觉对照
 
-两版截图使用 API 22 原生界面，分辨率为 1280 × 720。首页与影视库来自同一组隔离收藏和本地影视样本。详情与播放使用独立的验收用例。原生玻璃通过渐变和边缘高光实现，播放器视频仍使用硬件支持的原生 Surface。低内存设备的显示表现以真实电视验收为准。
+两版截图使用 API 22 原生界面，分辨率为 1280 × 720。首页与影视库来自同一组隔离收藏和本地影视样本。四个样本共用一张横图用于比较布局。详情与播放使用独立的验收用例。原生玻璃通过渐变和边缘高光实现，播放器视频仍使用硬件支持的原生 Surface。低内存设备的显示表现以真实电视验收为准。
 
 | 场景 | 0.3.6 | 0.3.7 界面 |
 | --- | --- | --- |
 | 首页 | [升级前](../artifacts/product/2026-12-01-tv/before-home.webp) | [升级后](../artifacts/product/2026-12-01-tv/home.webp) |
 | 影视库 | [升级前](../artifacts/product/2026-12-01-tv/before-library.webp) | [海报墙](../artifacts/product/2026-12-01-tv/library.webp) · [系列文件夹](../artifacts/product/2026-12-01-tv/folders.webp) · [仅海报](../artifacts/product/2026-12-01-tv/dense.webp) |
 | 详情 | [升级前](../artifacts/product/2026-12-01-tv/before-detail.webp) | [同场景升级后](../artifacts/product/2026-12-01-tv/detail-motion.webp) · [下滑后](../artifacts/product/2026-12-01-tv/detail-scroll.webp) · [有图作品](../artifacts/product/2026-12-01-tv/detail.webp) |
+| 播放器 | [升级前](../artifacts/product/2026-12-01-tv/before-player.webp) | [升级后](../artifacts/product/2026-12-01-tv/player.webp) |
 
 视觉证据来自实际运行的 APK。API 22 原生用例采到了背景和分段滑块的反向过渡，触屏可切换视图，方向键可从工具栏进入网格，返回时能恢复同一文件夹。 [原生界面与动效证据](https://github.com/StQuasimodo/Media-Library/actions/runs/46572859647)
 
 两档 Android 5.1 模拟器分别以 1280 × 720／96 MB 堆和 1920 × 1080／64 MB 堆通过搜索、筛选、504 部作品的遥控器浏览，以及进程和设备重启回归。 [模拟器回归](https://github.com/StQuasimodo/Media-Library/actions/runs/46571952478)
+
+播放器原生测试确认触屏点按唤出操作、播放保持进行，并在返回键收起控制栏后验证真实快退，时间由 32.068 秒移到 22.068 秒。 [播放器交互证据](https://github.com/StQuasimodo/Media-Library/actions/runs/46574359226)

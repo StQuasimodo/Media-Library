@@ -292,7 +292,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     poster.focus();
     poster.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true}));
   })()`);
-  await waitFor("document.activeElement.matches('.poster-context [role=menuitem]')");
+  await waitFor("document.activeElement?.matches('.poster-context [role=menuitem]')");
   await shot('22-poster-context');
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
@@ -303,7 +303,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     search.focus();
     search.click();
   })()`);
-  await waitFor("document.activeElement.matches('.palette-input')");
+  await waitFor("document.activeElement?.matches('.palette-input')");
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Tab'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Tab'});
   await waitFor("document.activeElement === document.querySelectorAll('.palette-item')[0]");
@@ -328,11 +328,11 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(picker.background,'rgb(27, 32, 41)');assert.equal(picker.color,'rgb(233, 236, 242)');
   win.webContents.sendInputEvent({type:'mouseDown',x:picker.x,y:picker.y,button:'left',clickCount:1});
   win.webContents.sendInputEvent({type:'mouseUp',x:picker.x,y:picker.y,button:'left',clickCount:1});
-  await waitFor("document.querySelector('[aria-label=按观看状态筛选]').matches(':open')");
+  await waitFor("document.querySelector('[aria-label=按观看状态筛选]')?.matches(':open') === true");
   await shot('20-library-filter-menu');
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
-  await waitFor("!document.querySelector('[aria-label=按观看状态筛选]').matches(':open')");
+  await waitFor("document.querySelector('[aria-label=按观看状态筛选]')?.matches(':open') === false");
   checks.push('real expanded library select uses dark themed picker and readable text; mouse opens and Escape dismisses');
   await js(`(() => {
     const input = document.querySelector('[aria-label="搜索影视库"]');
@@ -342,6 +342,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await waitFor("document.querySelector('.result-count')?.textContent === '1 部' && document.querySelector('.poster-title')?.textContent === '黑客帝国'");
   await js("document.querySelector('.active-filters button').click()");
   await waitFor("document.querySelector('.result-count')?.textContent === '3 部'");
+  await js("if(!document.querySelector('.library-filter-panel'))document.querySelector('[aria-controls=library-filters]').click()");
   await js(`(() => {
     const select = document.querySelector('[aria-label="按年份筛选"]');
     select.value = '2001'; select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -824,13 +825,13 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     await waitFor("!!document.querySelector('.folder-breadcrumb')&&document.querySelectorAll('a.poster-card').length===3");
     await shot('composition-work-seasons');
     await js("document.querySelector('.folder-breadcrumb button').click()");
-    await waitFor("document.activeElement.matches('button.work-card')");
+    await waitFor("document.activeElement?.matches('button.work-card')");
     await js("document.querySelector('[aria-controls=library-filters]').click()");
     await waitFor("document.querySelector('.library-filter-panel select')===document.activeElement");
     await shot('composition-filter');
     win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
     win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
-    await waitFor("document.activeElement.matches('[aria-controls=library-filters]')");
+    await waitFor("document.activeElement?.matches('[aria-controls=library-filters]')");
     await route(`/film/${ids.dune2}`,"document.querySelector('.film-title')?.textContent==='沙丘 2'");
     await waitFor("document.querySelector('.feature-logo')?.naturalWidth > 0 && !!document.querySelector('.credit-strip')");
     await waitFor("!!document.querySelector('.film-related-link')");

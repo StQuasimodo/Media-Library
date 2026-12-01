@@ -106,9 +106,12 @@ export function FilmDetailPage() {
   const series = seriesFolders(relatedEntries.data ?? [])
     .find(folder => !folder.standalone && folder.entries.some(item=>item.film.id===film.id));
   const related = series?.entries.filter(item => item.film.id!==film.id && !seasons.some(season=>season.id===item.id)) ?? [];
+  const identity = film.externalId && film.mediaType === 'tv' ? parseTmdbIdentity(film.externalId,'tv') : null;
+  const season = identity ? identity.season ?? 1 : film.mediaType === 'tv' ? film.series?.order ?? null : null;
+  const seasonResources = film.mediaType === 'tv' ? cloudResources.filter(file=>season===null||file.season===null||file.season===season) : [];
   const episodeRows = new Map<number,{number:number;title:string;overview:string|null;runtime:number|null}>();
   for (const episode of extra?.episodes ?? []) episodeRows.set(episode.number,episode);
-  for (const resource of cloudResources) {
+  for (const resource of seasonResources) {
     if (resource.episode!==null && !episodeRows.has(resource.episode)) episodeRows.set(resource.episode,{number:resource.episode,title:`第 ${resource.episode} 集`,overview:null,runtime:null});
   }
   const episodes = [...episodeRows.values()].sort((a,b)=>a.number-b.number);
@@ -308,14 +311,18 @@ export function FilmDetailPage() {
             })}</div> : null}
             {episodes.length ? <div className="film-episode-list" aria-label="集数">
               {episodes.map(episode => {
-                const linked = cloudResources.some(resource=>resource.episode===episode.number&&resource.active&&resource.present);
+                const linked = seasonResources.find(resource=>resource.episode===episode.number&&resource.active&&resource.present);
                 return <details key={episode.number}>
                   <summary><span className="episode-ordinal">{episode.number}</span><strong>{episode.title}</strong>
                     {episode.runtime ? <span>{formatRuntime(episode.runtime)}</span> : null}
                     {linked ? <span className="episode-linked">已关联</span> : null}
                   </summary>
                   {episode.overview ? <p className="prose">{episode.overview}</p> : null}
-                  {linked ? <button type="button" className="link-button" onClick={()=>jump('resources')}>查看播放资源</button> : <p className="prose dim">这一集暂无关联资源。</p>}
+                  {linked ? <button type="button" className="link-button" onClick={()=>{
+                    const index = cloudResources.findIndex(resource=>resource.id===linked.id);
+                    if (index >= cloudLimit) setCloudLimit(index+1);
+                    requestAnimationFrame(()=>jump('cloud-'+linked.id));
+                  }}>查看这一集的资源</button> : <p className="prose dim">这一集暂无关联资源。</p>}
                 </details>;
               })}
             </div> : null}
@@ -350,7 +357,7 @@ export function FilmDetailPage() {
 
             {cloudResources.length ? <div className="cloud-resources">
               <p className="prose">已关联 {cloudResources.length} 个云端文件。画质、编码、音轨等来自文件名与目录标记，未读取视频流；文件大小来自目录接口。</p>
-              <div className="quark-video-list">{cloudResources.slice(0,cloudLimit).map(resource=><div className="resource-row cloud-resource" key={resource.id}>
+              <div className="quark-video-list">{cloudResources.slice(0,cloudLimit).map(resource=><div className="resource-row cloud-resource" key={resource.id} id={`cloud-${resource.id}`}>
                 <div className="resource-head"><span className="resource-name">{resource.name}</span>
                   <button type="button" className="link-button" onClick={()=>void copyText(resource.path,'云端路径')}>复制路径</button></div>
                 <div className="row gap-2 wrap">

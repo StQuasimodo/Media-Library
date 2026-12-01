@@ -123,7 +123,7 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
   useEffect(() => {
     if (!filtersOpen) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || filterPanel.current?.querySelector('select:open')) return;
       event.stopPropagation();
       setFiltersOpen(false);
       filterAnchor.current?.focus();
@@ -132,10 +132,10 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
       const target = event.target;
       if (target instanceof Node && !filterPanel.current?.contains(target) && !filterAnchor.current?.contains(target)) setFiltersOpen(false);
     };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onOutside);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onOutside);
     };
   }, [filtersOpen,setFiltersOpen]);

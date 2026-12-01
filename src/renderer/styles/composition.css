@@ -319,7 +319,7 @@
 }
 .film-section-nav .link-button { min-height: 28px; }
 .editorial-detail .film-body { padding-top: 1px; gap: clamp(32px,5vw,90px); }
-.editorial-detail :is(.film-section,.film-related) { scroll-margin-top: 98px; }
+.editorial-detail :is(.film-section,.film-related,.cloud-resource) { scroll-margin-top: 98px; }
 .editorial-detail .film-section h2, .editorial-detail .film-related .section-title {
   font-size: clamp(19px,1.8vw,27px);
   letter-spacing: -.023em;

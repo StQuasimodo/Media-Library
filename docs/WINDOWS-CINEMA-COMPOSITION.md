@@ -39,4 +39,6 @@ Windows 首页沿用本轮之前的整屏主视觉。最近收藏海报轨道位
 | 影视库 | [截图](../artifacts/product/2026-12-01-composition/windows-library-1440.webp) | [截图](../artifacts/product/2026-12-01-composition/windows-library-1920.webp) | [截图](../artifacts/product/2026-12-01-composition/windows-library-1024.webp) |
 | 影片详情 | [截图](../artifacts/product/2026-12-01-composition/windows-detail-1440.webp) | [截图](../artifacts/product/2026-12-01-composition/windows-detail-1920.webp) | [截图](../artifacts/product/2026-12-01-composition/windows-detail-1024.webp) |
 
+恢复首页后，Windows 原生窗口再次通过三种尺寸的布局和焦点回归。使用同一批收藏在 Chromium 中与重构前逐像素对比，三个尺寸的首页首屏，以及 1440 × 900 的专题与想看区，截图均一致。 [1440 × 900](../artifacts/product/2026-12-01-composition/windows-home-1440.webp) · [1920 × 1080](../artifacts/product/2026-12-01-composition/windows-home-1920.webp) · [1024 × 680](../artifacts/product/2026-12-01-composition/windows-home-1024.webp) · [本次 Windows 回归](https://github.com/StQuasimodo/Media-Library/actions/runs/46682705694)
+
 [项目设计规则](../.agents/skills/my-cinema-design/references/feature-composition.md)

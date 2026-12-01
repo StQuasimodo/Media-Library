@@ -17,6 +17,7 @@
     <item name="detail_scroll" type="id"/><item name="detail_hero" type="id"/>
     <item name="detail_primary" type="id"/><item name="detail_watch_status" type="id"/><item name="detail_rating" type="id"/>
     <item name="watchlist_list" type="id"/>
+    <item name="player_overlay" type="id"/>
     <item name="player_timeline" type="id"/>
     <item name="player_toggle" type="id"/>
     <item name="detail_audio" type="id"/>

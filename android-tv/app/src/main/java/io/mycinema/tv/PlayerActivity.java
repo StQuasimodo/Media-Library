@@ -168,6 +168,7 @@ public final class PlayerActivity extends Activity {
         video.setFocusable(false);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1));
         overlay=new FrameLayout(this);
+        overlay.setId(R.id.player_overlay);
         controlsOpen=true;
         root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
         int side=getResources().getConfiguration().screenWidthDp<760?24:48;

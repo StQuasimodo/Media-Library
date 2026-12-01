@@ -8,6 +8,8 @@ import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Debug;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.videolan.libvlc.MediaPlayer;
@@ -36,6 +38,28 @@ final class PlaybackScenario {
     private MediaPlayer player(){PlaybackController current=controller();return current==null?null:current.engine();}
     interface Condition{boolean ready() throws Exception;}
     private void await(Condition condition,String label) throws Exception {long deadline=System.currentTimeMillis()+25000;while(System.currentTimeMillis()<deadline){if(condition.ready())return;Thread.sleep(300);}throw new AssertionError("timeout: "+label);}
+    private boolean panelShown(boolean shown){
+        boolean[] valid={false};
+        test.runOnMainSync(()->{
+            View overlay=playerActivity.findViewById(R.id.player_overlay);
+            valid[0]=shown?overlay.isShown()&&overlay.getAlpha()>=.99f:!overlay.isShown();
+        });
+        return valid[0];
+    }
+    private void tapVideo(){
+        int[] xy={0,0};
+        test.runOnMainSync(()->{
+            View overlay=playerActivity.findViewById(R.id.player_overlay);
+            View stage=(View)overlay.getParent();
+            stage.getLocationOnScreen(xy);
+            xy[0]+=stage.getWidth()/2;xy[1]+=stage.getHeight()/2;
+        });
+        long now=android.os.SystemClock.uptimeMillis();
+        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+            MotionEvent event=MotionEvent.obtain(now,android.os.SystemClock.uptimeMillis(),action,xy[0],xy[1],0);
+            try{test.sendPointerSync(event);}finally{event.recycle();}
+        }
+    }
     private int displayed(){IMedia media=player().getMedia();if(media==null)return 0;try{IMedia.Stats stats=media.getStats();return stats==null?0:stats.displayedPictures;}finally{media.release();}}
     private void shot(String name) throws Exception {Bitmap image=test.getUiAutomation().takeScreenshot();check(image!=null,"screenshot");try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
     private void write(JSONObject report) throws Exception {try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),"tv-playback-report.json"))){out.write(report.toString(2).getBytes(StandardCharsets.UTF_8));}}
@@ -78,9 +102,15 @@ final class PlaybackScenario {
         long timelineStart=player().getTime();test.runOnMainSync(()->playerActivity.findViewById(R.id.player_timeline).requestFocus());test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);await(()->player().getTime()>timelineStart+7000,"timeline right key seeks the real decoder");test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await(()->!player().isPlaying(),"timeline confirm pauses");test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await(()->player().isPlaying(),"timeline confirm resumes");test.runOnMainSync(()->playerActivity.findViewById(R.id.player_toggle).requestFocus());Json.put(report,"timelineRemoteVerified",true);
         int beforeSeek=displayed();test.runOnMainSync(()->player().setTime(20000));await(()->player().getTime()>=19500,"seek accepted");await(()->player().isPlaying()&&player().getTime()>=21000&&player().getTime()<30000,"seek completes and playback clock advances past20s");await(()->displayed()>beforeSeek,"new frames displayed after seek");Json.put(report,"postSeekTimeMs",player().getTime());shot("p01-playing");
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);Thread.sleep(500);check(!player().isPlaying(),"remote pause");test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);await(()->player().isPlaying(),"remote resume");
-        await(()->{java.lang.reflect.Field f=PlayerActivity.class.getDeclaredField("controls");f.setAccessible(true);return !((android.view.View)f.get(playerActivity)).isShown();},"playing control panel automatically hides");
+        await(()->panelShown(false),"playing control panel automatically hides");
         shot("player-video-only");
-        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await(()->!player().isPlaying()&&playerActivity.findViewById(R.id.player_toggle).isShown(),"paused controls appear over the actual picture");
+        tapVideo();
+        await(()->panelShown(true)&&player().isPlaying(),"touch reveals the controls while playback continues");
+        Json.put(report,"touchPlayerOverlayVerified",true);
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+        await(()->panelShown(false),"controls hide again after switching to remote");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->!player().isPlaying()&&panelShown(true),"paused controls become visible over the actual picture");
         shot("player-overlay");Json.put(report,"immersivePlayerOverlayVerified",true);
         Thread.sleep(500);check(!player().isPlaying(),"hidden-center pauses exactly once, without key-up resuming");Thread.sleep(5200);check(!player().isPlaying(),"paused playback is not changed by idle timer");test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await(()->player().isPlaying(),"center resumes from focused pause control");
         await(()->controller().snapshot().state==PlaybackController.State.PLAYING,"playback controls confirm resumed state");

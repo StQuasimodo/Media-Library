@@ -6,11 +6,12 @@ import type {
   MetadataSearchResult,
   MetadataSeasonList,
   FilmSeries,
+  FilmPresentation,
 } from '../../../../src/shared/types';
 import { AppError } from '../../errors';
 import { parseTmdbIdentity } from '../../../../src/shared/tmdbIdentity';
 import type { Logger } from '../logger';
-import { selectBackdrop, selectSeriesBackdrop, selectPoster, type TmdbImages } from './artwork';
+import { selectBackdrop, selectSeriesBackdrop, selectPoster, selectLogo, type TmdbImages } from './artwork';
 import type {RelationshipHints} from '../../../../src/shared/relatedTv';
 
 const POSTER_BASE = 'https://image.tmdb.org/t/p/w500';
@@ -121,6 +122,43 @@ export class TmdbProvider {
     }).catch(error=>{if(this.relationshipCache.get(key)===pending)this.relationshipCache.delete(key);throw error;});this.relationshipCache.set(key,pending);return pending;
   }
 
+  get presentationLanguage(): MetadataLanguage | null { return this.options.getConfig()?.language ?? null; }
+
+  async presentation(externalId: string, mediaType: MediaType, full: boolean) {
+    const identity = parseTmdbIdentity(externalId, mediaType);
+    if (!identity) throw new AppError('VALIDATION','影视资料标识无效。');
+    const config = this.requireConfig();
+    const path = `/${mediaType}/${identity.id}`;
+    const season = mediaType === 'tv' ? identity.season ?? 1 : null;
+    type Person = { id?:number; name?:string; character?:string; job?:string; profile_path?:string };
+    type Episode = { episode_number?:number; name?:string; overview?:string; runtime?:number };
+    const [images, names, episodeData] = await Promise.all([
+      this.images(path,config),
+      full ? this.request<{ cast?:Person[]; crew?:Person[] }>(`${path}/credits`,config) : Promise.resolve(null),
+      full && season !== null ? this.request<{ episodes?:Episode[] }>(`${path}/season/${season}`,config)
+        .catch((error:unknown) => {
+          if (error instanceof AppError && error.code === 'NOT_FOUND') return null;
+          throw error;
+        }) : Promise.resolve(null),
+    ]);
+    const logo = selectLogo(images?.logos);
+    const crew = (Array.isArray(names?.crew) ? names.crew : []).filter(person=>person?.job === 'Director').slice(0,3);
+    const cast = (Array.isArray(names?.cast) ? names.cast : []).slice(0,12);
+    const credits = [...crew,...cast].flatMap(person => {
+      if (!person || !person.name || typeof person.name!=='string' || !Number.isSafeInteger(person.id) || person.id!<=0) return [];
+      const profileUrl = typeof person.profile_path==='string' && /^\/[A-Za-z0-9_.-]+\.(jpg|png|webp)$/.test(person.profile_path)
+        ? `https://image.tmdb.org/t/p/w185${person.profile_path}` : null;
+      return [{id:person.id!,name:person.name,role:person.job==='Director'?'导演':typeof person.character==='string'?person.character:'演员',profileUrl}];
+    });
+    const episodes:FilmPresentation['episodes'] = (Array.isArray(episodeData?.episodes) ? episodeData.episodes : []).slice(0,400).flatMap(episode => {
+      const number = episode?.episode_number;
+      return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0
+        ? [{number,title:typeof episode.name==='string'?episode.name:`第 ${number} 集`,overview:typeof episode.overview==='string'?episode.overview:null,runtime:typeof episode.runtime==='number'?episode.runtime:null}]
+        : [];
+    });
+    return {logoUrl:logo ? `https://image.tmdb.org/t/p/w500${logo}` : null,logoResolved:images!==null,credits,episodes};
+  }
+
   private async images(path: string, config: TmdbConfig): Promise<TmdbImages | null> {
     const key = `${config.apiKey}:${path}`;
     const cached = this.galleries.get(key);
@@ -129,7 +167,7 @@ export class TmdbProvider {
     if (this.galleries.size >= 128) this.galleries.delete(this.galleries.keys().next().value!);
     const value = this.request<TmdbImages>(`${path}/images`, { ...config, language: 'en-US' },
       { include_image_language: 'zh,en,null' }).then(payload => {
-        if (!Array.isArray(payload.posters) && !Array.isArray(payload.backdrops)) throw new Error('Invalid image gallery');
+        if (!Array.isArray(payload.posters) && !Array.isArray(payload.backdrops) && !Array.isArray(payload.logos)) throw new Error('Invalid image gallery');
         return payload;
       }).catch(() => {
         this.galleries.delete(key);

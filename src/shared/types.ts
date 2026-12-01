@@ -138,10 +138,26 @@ export interface LibraryStats {
   resourceCount: number;
 }
 
+export interface HomeShelf {
+  title: string;
+  filter: { genre?: string; decade?: number };
+  entries: CollectionEntry[];
+}
+
+export interface FilmPresentation {
+  logoPath: string | null;
+  credits: { id: number; name: string; role: string; profilePath: string | null }[];
+  episodes: { number: number; title: string; overview: string | null; runtime: number | null }[];
+}
+
 export interface HomePayload {
   /** Most recently collected title with a backdrop, used for the hero band. */
   featured: CollectionEntry | null;
   recent: CollectionEntry[];
+  continuing: CollectionEntry[];
+  next: CollectionEntry[];
+  rated: CollectionEntry[];
+  shelves: HomeShelf[];
   /** Latest want-to-watch entries from the whole library, independently of recent. */
   wantEntries: CollectionEntry[];
   collections: FilmCollection[];

@@ -1,3 +1,4 @@
+import { workGroups } from '../src/shared/workGroups';
 import { afterEach,beforeEach,expect,it } from 'vitest';
 import { AppError } from '../electron/main/errors';
 import { TestApp,candidate } from './helpers';
@@ -17,6 +18,21 @@ it('同剧按真实TMDB身份聚合，季号按1、2、10排列，其他系列�
   const ten=await tv(10),other=manual('其他电影'),two=await tv(2),one=await tv(1);
   expect(groupSeriesEntries([ten,other,two,one]).map(e=>e.id)).toEqual([one.id,two.id,ten.id,other.id]);
 });
+it('按作品浏览合并同剧各季，保持电影和衍生作品独立，接下来看选中下一季',async()=>{
+  const one=await app.library.importCandidate(candidate({title:'剧集第1季',mediaType:'tv',externalId:'194:season:1',posterUrl:null,backdropUrl:null}),
+    {watchStatus:'watched',collectedAt:'2026-01-01T00:00:00.000Z'});
+  const two=await app.library.importCandidate(candidate({title:'剧集第2季',mediaType:'tv',externalId:'194:season:2',posterUrl:null,backdropUrl:null}),
+    {watchStatus:'want',collectedAt:'2026-01-02T00:00:00.000Z'});
+  const movie=manual('独立衍生电影');
+  app.library.assignFranchise([one.film.id,two.film.id,movie.film.id],'同一个宇宙');
+  const groups=workGroups(app.library.listEntries({sort:'collected_desc'}));
+  expect(groups).toHaveLength(2);
+  expect(groups.find(group=>group.key==='tmdb:tv:194')?.episodes.map(entry=>entry.id)).toEqual([one.entry.id,two.entry.id]);
+  const home=app.library.getHome();
+  expect(home.recent).toHaveLength(2);
+  expect(home.next.some(entry=>entry.id===two.entry.id)).toBe(true);
+});
+
 it('标题支持阿拉伯、中文和罗马序号；无序号第一部与后续部相邻，防止普通相似片名误合并',()=>{
   const ten=manual('流浪地球10'),other=manual('流浪少年'),two=manual('流浪地球2'),one=manual('流浪地球');
   expect(groupSeriesEntries([ten,other,two,one]).map(e=>e.id)).toEqual([one.id,two.id,ten.id,other.id]);

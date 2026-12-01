@@ -9,6 +9,7 @@ import { LibraryService } from '../electron/main/services/library';
 import { ImageCache } from '../electron/main/services/imageCache';
 import { QuarkLibrary } from '../electron/main/services/quark/library';
 import { installQuarkSyncFixture } from './quark-sync-fixture';
+import { compositionImages, seedComposition } from './composition-fixture';
 
 const root = process.cwd();
 const output = mkdtempSync(join(root, '.harness', 'desktop-smoke-'));
@@ -141,10 +142,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal((await js('window.cinema.app.info()')).metadataCredentialState, quarkSyncFixture ? 'configured' : 'missing');
   assert.equal(await js('window.cinema.library.stats().then(stats => stats.totalFilms)'), 3);
   checks.push('real preload IPC and SQLite');
-  assert.equal(await js("document.querySelectorAll('.home .poster-card').length"), 0, 'home must not duplicate the focus rail');
+  assert.equal(await js("document.querySelectorAll('.focus-rail .rail-item').length"), 3, 'all three recent entries are represented in the focus rail');
   if (artworkDir || fixtureArtwork) {
     await waitFor("document.querySelector('.rail-art img')?.naturalWidth > 0");
-    if (artworkDir) await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
+    if (artworkDir) await waitFor("[...document.querySelectorAll('.hero-layer')].some(item=>item.style.backgroundImage)");
     checks.push('cached posters loaded through mycinema protocol');
   }
   await delay(550);
@@ -160,7 +161,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
   await waitFor(`document.querySelector('.hero-title')?.textContent === ${JSON.stringify(data.films[0].film.title)}`);
   if (artworkDir || fixtureArtwork) {
-    await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
+    await waitFor("[...document.querySelectorAll('.hero-layer')].some(item=>item.style.backgroundImage)");
     checks.push('cached landscape loaded through mycinema protocol on rail focus');
   }
   checks.push('keyboard rail changes hero');
@@ -174,7 +175,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js("document.querySelector('.page').scrollTop"), 0, 'rail selection must not scroll the page vertically');
   await delay(550);
   await shot('02-home-focus');
-  await js("document.querySelector('.cinema-stage-bottom button').click()");
+  await js("document.querySelector('.home-curation').scrollIntoView({block:'start',behavior:'instant'})");
   await waitFor("document.querySelector('.page').scrollTop > 0");
   await delay(550);
   assert.equal(await js("document.querySelector('.app-shell').dataset.scrolled"), 'true');
@@ -219,15 +220,18 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   for (const [width, height] of [[1440, 900], [1024, 680]]) {
     win.setContentSize(width, height);
     await waitFor(`innerWidth === ${width}`);
-    const [wall, folders] = await js(segmentCentering);
-    assert.ok(Math.abs(wall.width - folders.width) < 1);
-    for (const label of [wall, folders]) assert.ok(Math.abs(label.x) < 1 && Math.abs(label.y) < 1, JSON.stringify(label));
+    const segments = await js(segmentCentering);
+    assert.equal(segments.length,3);
+    for (const label of segments) {
+      assert.ok(Math.abs(segments[0].width - label.width) < 1);
+      assert.ok(Math.abs(label.x) < 1 && Math.abs(label.y) < 1, JSON.stringify(label));
+    }
   }
   win.setContentSize(1440, 900);
   await waitFor('innerWidth === 1440');
   const viewMotion=await js(`new Promise(resolve => {
     const control=document.querySelector('.library-view-switch'),cursor=control.querySelector('.library-view-indicator');
-    const [wall,folders]=control.querySelectorAll('button'),start=performance.now();
+    const [,wall,folders]=control.querySelectorAll('button'),start=performance.now();
     const from=cursor.getBoundingClientRect().x,to=folders.getBoundingClientRect().x;
     const frames=[];
     folders.click();setTimeout(()=>wall.click(),80);setTimeout(()=>folders.click(),150);
@@ -367,10 +371,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await shot('library-1024', 1024, 680);
   win.setContentSize(1440, 900);
   await route(`/film/${data.films[0].film.id}`, "!!document.querySelector('.film-title')");
-  assert.equal(await js("document.querySelector('.film-section-head')?.textContent.includes('我的记录')"), true);
+  assert.equal(await js("document.querySelector('.personal-section .film-section-head')?.textContent.includes('我的记录')"), true);
   await shot('04-film');
   const detailOpening=await js(`({hero:document.querySelector('.film-stage').getBoundingClientRect().height,title:document.querySelector('.film-title').getBoundingClientRect().top,height:innerHeight,scroll:document.querySelector('.page').scrollTop})`);
-  assert.ok(detailOpening.hero>=detailOpening.height*.9&&detailOpening.title>detailOpening.height*.45&&detailOpening.scroll===0,'detail preserves most of first viewport for artwork');
+  assert.ok(detailOpening.hero>=detailOpening.height*.65&&detailOpening.hero<detailOpening.height*.85&&detailOpening.title>detailOpening.height*.29&&detailOpening.scroll===0,'detail preserves most of first viewport for artwork');
   const previousMotion = await js("document.documentElement.dataset.motion");
   await js("document.documentElement.dataset.motion='full';document.querySelector('.page').scrollTo({top:320,behavior:'instant'})");
   await waitFor("parseFloat(getComputedStyle(document.querySelector('.film-copy')).getPropertyValue('--detail-title-shift')) > 0");
@@ -668,7 +672,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     assert.equal((await js(`window.cinema.library.detail(${JSON.stringify(tv.id)})`)).film.series.franchise.title,'关联剧集与衍生电影（系列）');
     await js("[...document.querySelectorAll('.series-folder-card')].find(b=>b.textContent.includes('关联剧集与衍生电影')).click()");
     await waitFor("document.querySelectorAll('.poster-title').length===3");await shot('26-universe-contents');
-    await js("[...document.querySelectorAll('[aria-label=影视库视图] button')].find(b=>b.textContent.trim()==='海报墙').click()");
+    await js("[...document.querySelectorAll('[aria-label=影视库视图] button')].find(b=>b.textContent.trim()==='逐季').click()");
     await route('/settings',"!!document.querySelector('#updates')");assert.equal((await js('window.cinema.updates.status()')).preferences.automatic,true);
     assert.equal((await js('window.cinema.updates.status()')).preferences.mirror,'auto');
     const timedOut=await js('window.cinema.updates.check()');assert.equal(timedOut.phase,'error');assert.ok(timedOut.error.includes('检查更新连接超时'),timedOut.error);
@@ -795,6 +799,49 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await route('/', "!!document.querySelector('.hero-empty-title')");
   assert.equal(await js("document.querySelectorAll('.rail-item').length"), 0);
   await shot('10-home-empty');
+  if (fixtureArtwork) {
+    const {db}=openLibraryDatabase(join(profile,'library.db'));
+    const repo=new LibraryRepository(db),images=compositionImages(profile);
+    const ids=await seedComposition(new LibraryService({repo,images}),images);
+    db.close();
+    win.webContents.reload();
+    await route('/',"document.querySelector('.hero-title')?.textContent==='沙丘 2'");
+    await waitFor("document.querySelector('.feature-logo')?.naturalWidth > 0 && !!document.querySelector('.feature-specs li')");
+    assert.ok((await js("Array.from(document.querySelectorAll('.home-curation h2'),node=>node.textContent)")).includes('继续观看'));
+    await delay(500);
+    for(const [width,height] of [[1440,900],[1920,1080],[1024,680]]){
+      await shot(`composition-home-${width}`,width,height);
+      assert.ok(await js("document.querySelector('.focus-rail-wrap').getBoundingClientRect().top >= document.querySelector('.hero-stage').getBoundingClientRect().bottom - 1"));
+      assert.ok(await js("document.querySelector('.home-curation').getBoundingClientRect().top < innerHeight"),'next shelf starts within the initial viewport');
+    }
+    win.setContentSize(1440,900);
+    await route('/library',"!!document.querySelector('.editorial-library')");
+    await js("document.querySelector('.library-view-switch button:first-of-type').click()");
+    await waitFor("document.querySelectorAll('.work-card').length===2");
+    for(const [width,height] of [[1440,900],[1920,1080],[1024,680]])await shot(`composition-library-${width}`,width,height);
+    win.setContentSize(1440,900);
+    await js("document.querySelector('.work-card').focus();document.querySelector('.work-card').click()");
+    await waitFor("!!document.querySelector('.folder-breadcrumb')&&document.querySelectorAll('a.poster-card').length===3");
+    await shot('composition-work-seasons');
+    await js("document.querySelector('.folder-breadcrumb button').click()");
+    await waitFor("document.activeElement.matches('button.work-card')");
+    await js("document.querySelector('[aria-controls=library-filters]').click()");
+    await waitFor("document.querySelector('.library-filter-panel select')===document.activeElement");
+    await shot('composition-filter');
+    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+    win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+    await waitFor("document.activeElement.matches('[aria-controls=library-filters]')");
+    await route(`/film/${ids.dune2}`,"document.querySelector('.film-title')?.textContent==='沙丘 2'");
+    await waitFor("document.querySelector('.feature-logo')?.naturalWidth > 0 && !!document.querySelector('.credit-strip')");
+    await waitFor("!!document.querySelector('.film-related-link')");
+    for(const [width,height] of [[1440,900],[1920,1080],[1024,680]])await shot(`composition-detail-${width}`,width,height);
+    win.setContentSize(1440,900);
+    await route(`/film/${ids.breaking1}`,"!!document.querySelector('.film-episode-list')");
+    await waitFor("document.querySelectorAll('.film-season-links .chip').length===3");
+    await js("document.getElementById('seasons').scrollIntoView({block:'start',behavior:'instant'})");
+    await shot('composition-detail-seasons');
+    checks.push('rich production composition, cached TMDB logos, resource facts, grouped seasons, focus restoration, anchored filters and credits at three window sizes');
+  }
   assert.deepEqual(errors, []);
   writeFileSync(join(output, 'report.json'), JSON.stringify({ platform:process.platform, headless:process.argv.includes('--headless'), sandboxDisabled:process.argv.includes('--no-sandbox'), artworkDir, quarkFixture, quarkSyncFixture, actualAccountVerified:false, checks, errors, geometry }, null, 2));
   console.log('[desktop-smoke] PASS', JSON.stringify({ output, checks }));

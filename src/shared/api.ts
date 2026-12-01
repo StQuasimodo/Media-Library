@@ -138,6 +138,7 @@ export interface CinemaApi {
     copy(text: string): Promise<void>;
   };
   metadata: {
+    presentation?(filmId: string, full: boolean): Promise<import('./types').FilmPresentation | null>;
     artwork(filmId:string): Promise<import('./artwork').ArtworkChoice[]>;
     selectArtwork(filmId:string,kind:'poster'|'backdrop',path:string|null): Promise<Film>;
     resolveSeries(): Promise<{updated:number;failed:number}>;

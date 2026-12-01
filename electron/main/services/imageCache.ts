@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -112,7 +112,7 @@ export class ImageCache {
     const relative = manual ? `${kind}/manual/${filename}.${ext}` : `${kind}/${hash.slice(0, 2)}/${hash}.${ext}`;
     const absolute = join(this.root, relative);
     mkdirSync(dirname(absolute), { recursive: true });
-    const temporary = `${absolute}.${process.pid}.${Date.now()}.tmp`;
+    const temporary = `${absolute}.${process.pid}.${randomUUID()}.tmp`;
     try {
       writeFileSync(temporary, buffer);
       renameSync(temporary, absolute);

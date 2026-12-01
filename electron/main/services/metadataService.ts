@@ -1,5 +1,8 @@
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ImageCache } from './imageCache';
 import { parseTmdbIdentity } from '../../../src/shared/tmdbIdentity';
-import type { Film, MediaType, MetadataCandidate, MetadataSearchOptions, MetadataSearchResult } from '../../../src/shared/types';
+import type { Film, FilmPresentation, MediaType, MetadataCandidate, MetadataSearchOptions, MetadataSearchResult } from '../../../src/shared/types';
 import { AppError } from '../errors';
 import type { LibraryRepository } from '../data/repository';
 import type { LibraryService } from './library';
@@ -16,6 +19,7 @@ export class MetadataService {
     private readonly provider: TmdbProvider,
     private readonly repo: LibraryRepository,
     private readonly library: LibraryService,
+    private readonly images?: ImageCache,
   ) {}
 
   private disposed=false;
@@ -119,6 +123,53 @@ export class MetadataService {
     const list=await this.provider.seasons(seriesId);
     return {...list,seasons:list.seasons.map(season=>({...season,
       collectedFilmId:this.repo.getFilmByExternal('tmdb',`${seriesId}:season:${season.number}`,'tv')?.id ?? null}))};
+  }
+
+  private presentations = new Map<string,Promise<FilmPresentation | null>>();
+
+  async presentation(filmId: string, full: boolean): Promise<FilmPresentation | null> {
+    const film = this.repo.getFilm(filmId), cache = this.images;
+    if (!film?.externalId || film.metadataSource !== 'tmdb' || !cache) return null;
+    const identity = parseTmdbIdentity(film.externalId,film.mediaType);
+    if (!identity) return null;
+    const language = this.provider.presentationLanguage;
+    const key = full ? `${film.mediaType}-${identity.id}-${identity.season ?? 'work'}-${language ?? this.repo.getSettings().metadataLanguage}` : `${film.mediaType}-${identity.id}-logo`;
+    const pending = this.presentations.get(key);
+    if (pending) return pending;
+    const folder = join(cache.cacheRoot,'presentation'), file = join(folder,key+'.json');
+    const read = async ():Promise<FilmPresentation | null> => {
+      let stored: { fetchedAt:number; data:FilmPresentation } | undefined;
+      try { stored = JSON.parse(await readFile(file,'utf8')); } catch { /* Cache miss. */ }
+      const saved = stored?.data;
+      if (!language || stored && Date.now()-stored.fetchedAt < 7*86400_000 && (!saved?.logoPath || cache.resolveRelative(saved.logoPath))) return saved ?? null;
+      try {
+        const remote = await this.provider.presentation(film.externalId!,film.mediaType,full);
+        const logoPath = remote.logoUrl ? await cache.store(remote.logoUrl,'poster').catch(()=>saved?.logoPath ?? null)
+          : remote.logoResolved ? null : saved?.logoPath ?? null;
+        const credits: FilmPresentation['credits'] = remote.credits.map(({profileUrl: _,...person})=>({...person,profilePath:null}));
+        let portrait = 0;
+        const avatars = async () => {
+          while (portrait < Math.min(6,credits.length)) {
+            const index = portrait++, url = remote.credits[index].profileUrl;
+            if (url) credits[index].profilePath = await cache.store(url,'poster').catch(()=>null);
+          }
+        };
+        await Promise.all([avatars(),avatars(),avatars()]);
+        const data:FilmPresentation = { logoPath, credits, episodes:remote.episodes };
+        if (remote.logoResolved && (!remote.logoUrl || logoPath)) {
+          const temporary = file + '.tmp';
+          try {
+            await mkdir(folder,{recursive:true});
+            await writeFile(temporary,JSON.stringify({fetchedAt:Date.now(),data}));
+            await rename(temporary,file);
+          } catch { await rm(temporary,{force:true}).catch(()=>{}); }
+        }
+        return data;
+      } catch { return saved ?? null; }
+    };
+    const request = read().finally(()=>this.presentations.delete(key));
+    this.presentations.set(key,request);
+    return request;
   }
 
   async artwork(filmId:string) {

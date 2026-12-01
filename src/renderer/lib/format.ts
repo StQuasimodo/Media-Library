@@ -113,7 +113,7 @@ export function statusLabel(status: WatchStatus): string {
 }
 
 /** Old whole-show rotations are never presented as verified season artwork. */
-export function backdropUrl(film:import('@shared/types').Film):string|null {
+export function backdropUrl(film:Pick<import('@shared/types').Film,'backdropPath'|'mediaType'|'externalId'>):string|null {
   const id=film.mediaType==='tv'&&film.externalId?/^(\d+):season:(\d+)$/.exec(film.externalId):null;
   const path=film.backdropPath;
   if(path&&!path.startsWith('backdrop/'))return null;

@@ -1,3 +1,4 @@
+import { workGroups } from '../../../src/shared/workGroups';
 import {seriesFolders} from '../../../src/shared/franchises';
 import { identifySeries } from '../../../src/shared/series';
 import { parseTmdbIdentity } from '../../../src/shared/tmdbIdentity';
@@ -71,18 +72,51 @@ export class LibraryService {
 
   getHome(): HomePayload {
     const entries = this.repo.listEntries({ sort: 'collected_desc' });
-    const featured =
-      entries.find((entry) => entry.film.backdropPath) ??
-      entries.find((entry) => entry.film.posterPath) ??
-      entries[0] ??
-      null;
-
-    const recent = entries.slice(0, 12);
+    const works = workGroups(entries);
+    const recent = works.slice(0, 12).map(work => work.representative);
+    const featured = recent.find(entry => entry.film.backdropPath) ?? recent[0] ?? null;
+    const continuing = entries.filter(entry => entry.watchStatus === 'watching')
+      .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0,12);
+    const next = works.flatMap(work => {
+      const previous = work.episodes.findLastIndex(entry => entry.watchStatus === 'watched');
+      const following = previous < 0 ? undefined : work.episodes[previous + 1];
+      const candidate = following?.watchStatus === 'want' ? following
+        : work.episodes.find(entry => entry.watchStatus === 'want');
+      return candidate ? [candidate] : [];
+    }).slice(0,12);
+    const rated = works.flatMap(work => {
+      const best = work.episodes.reduce<CollectionEntry | null>((top, entry) =>
+        entry.personalRating != null && entry.personalRating >= 8 && (top?.personalRating ?? -1) < entry.personalRating ? entry : top, null);
+      return best ? [best] : [];
+    }).sort((a,b) => b.personalRating! - a.personalRating!).slice(0,12);
+    const genres = new Map<string, CollectionEntry[]>();
+    const decades = new Map<number, CollectionEntry[]>();
+    for (const { representative } of works) {
+      for (const genre of new Set(representative.film.genres)) {
+        const group = genres.get(genre) ?? [];
+        group.push(representative);genres.set(genre,group);
+      }
+      if (representative.film.year != null) {
+        const decade = Math.floor(representative.film.year / 10) * 10;
+        const group = decades.get(decade) ?? [];
+        group.push(representative);decades.set(decade,group);
+      }
+    }
+    const shelves = [
+      ...[...genres].filter(([, group]) => group.length >= 2).sort((a,b) => b[1].length - a[1].length).slice(0,2)
+        .map(([genre,group]) => ({title:genre,filter:{genre},entries:group.slice(0,12)})),
+      ...[...decades].filter(([, group]) => group.length >= 2).sort((a,b) => b[0]-a[0]).slice(0,2)
+        .map(([decade,group]) => ({title:`${decade} 年代`,filter:{decade},entries:group.slice(0,12)})),
+    ];
     const collections = this.repo.listCollections();
     const stats = this.getStats();
     return {
       featured,
       recent,
+      continuing,
+      next,
+      rated,
+      shelves,
       wantEntries: entries.filter((entry) => entry.watchStatus === 'want').slice(0, 6),
       collections,
       wantCount: stats.wantFilms,

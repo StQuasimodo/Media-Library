@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectBackdrop, selectSeriesBackdrop, selectPoster, type TmdbImage } from '../electron/main/services/metadata/artwork';
+import { selectBackdrop, selectSeriesBackdrop, selectPoster, selectLogo, type TmdbImage } from '../electron/main/services/metadata/artwork';
 
 const poster = (path: string, language: string | null): TmdbImage =>
   ({ file_path: path, iso_639_1: language, width: 1000, height: 1500, vote_average: 7, vote_count: 30 });
@@ -54,4 +54,11 @@ describe('影视图片筛选', () => {
     expect(selectSeriesBackdrop([poster('/poster.jpg','en')],1)).toBeNull();
     expect(selectSeriesBackdrop([good,{...good,file_path:'/near-textless.jpg',iso_639_1:null}],2)).toBe('/near-textless.jpg');
   });
+});
+
+it('片名标识优先接受明确简体中文，回退英文 PNG，拒绝繁体和不明确语种',()=>{
+  const logo=(file_path:string,iso_639_1:string):TmdbImage=>({file_path,iso_639_1,width:500,height:130});
+  expect(selectLogo([logo('/generic.png','zh'),logo('/traditional.png','zh-Hant'),logo('/english.png','en')])).toBe('/english.png');
+  expect(selectLogo([logo('/english.png','en'),logo('/simplified.png','zh-CN')])).toBe('/simplified.png');
+  expect(selectLogo([logo('/svg.svg','en'),logo('/unknown.png','ja')])).toBeNull();
 });

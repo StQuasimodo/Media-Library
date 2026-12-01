@@ -26,7 +26,8 @@ export function AppShell({
   const title = resolveTitle(location.pathname);
   const homeMode = location.pathname === '/';
   const filmMode = location.pathname.startsWith('/film/');
-  const immersive = homeMode || filmMode || location.pathname.startsWith('/collections/');
+  const libraryMode = location.pathname === '/library';
+  const immersive = homeMode || filmMode || libraryMode || location.pathname.startsWith('/collections/');
   const material = immersive && !pageScrolled ? 'clear' : 'lightweight';
 
   // POP returns wait for asynchronously loaded cards, then restore location and focus.
@@ -103,7 +104,7 @@ export function AppShell({
   useEffect(() => { document.title = `${title} · My Cinema`; }, [title]);
 
   return (
-    <div className="app-shell" data-immersive={immersive} data-home={homeMode} data-scrolled={pageScrolled}>
+    <div className="app-shell" data-immersive={immersive} data-home={homeMode} data-library={libraryMode} data-scrolled={pageScrolled}>
       <div className="main">
         <header className="topbar">
           <NavLink to="/" className="cinema-brand" aria-label="My Cinema 首页">

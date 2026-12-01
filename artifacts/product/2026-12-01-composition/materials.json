@@ -1,0 +1,42 @@
+{
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/154.0.0.0 Safari/537.36",
+  "filter": "url(\"#cinema-glass-rim\")",
+  "mask": "exclude, add",
+  "box": {
+    "x": 583.984375,
+    "y": 17.5,
+    "width": 272.015625,
+    "height": 48,
+    "top": 17.5,
+    "right": 856,
+    "bottom": 65.5,
+    "left": 583.984375
+  },
+  "prefers-reduced-transparency": {
+    "emulated": true,
+    "filter": "none",
+    "rim": "none"
+  },
+  "prefers-contrast": {
+    "emulated": true,
+    "filter": "none",
+    "rim": "none"
+  },
+  "forced-colors": {
+    "emulated": true,
+    "filter": "none",
+    "rim": "none"
+  },
+  "stageBox": {
+    "x": 583.984375,
+    "y": 17.5,
+    "width": 272.015625,
+    "height": 48,
+    "top": 17.5,
+    "right": 856,
+    "bottom": 65.5,
+    "left": 583.984375
+  },
+  "rimPixelsChanged": 904,
+  "productNavPixelsChanged": 8271
+}

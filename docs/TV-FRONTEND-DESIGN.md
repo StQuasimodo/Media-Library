@@ -27,4 +27,6 @@
 
 两档 Android 5.1 模拟器分别以 1280 × 720／96 MB 堆和 1920 × 1080／64 MB 堆通过搜索、筛选、504 部作品的遥控器浏览，以及进程和设备重启回归。 [模拟器回归](https://github.com/StQuasimodo/Media-Library/actions/runs/46571952478)
 
-播放器原生测试确认触屏点按唤出操作、播放保持进行，并在返回键收起控制栏后验证真实快退，时间由 32.068 秒移到 22.068 秒。 [播放器交互证据](https://github.com/StQuasimodo/Media-Library/actions/runs/46574359226)
+播放器原生测试确认触屏点按唤出操作、播放保持进行，并在返回键收起控制栏后验证真实快退，时间由 31.572 秒移到 21.572 秒。 [播放器交互证据](https://github.com/StQuasimodo/Media-Library/actions/runs/46575687164)
+
+发布用的签名 APK 在 API 22 上完成 17 项界面检查、37 项动效检查及播放、字幕、夸克 WebDAV、收藏和升级回归。升级验证使用同一签名并检查加密凭据、人工匹配和保留的续播进度。 [发布构建及验证](https://github.com/StQuasimodo/Media-Library/actions/runs/46575687164)

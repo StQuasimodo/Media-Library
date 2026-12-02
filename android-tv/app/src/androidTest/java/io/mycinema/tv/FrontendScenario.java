@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -40,6 +42,90 @@ final class FrontendScenario {
     }
     private void nav(int id)throws Exception{ui(()->view(id).performClick());idle();}
     private void shot(String name)throws Exception{Bitmap image=test.getUiAutomation().takeScreenshot();if(image==null)throw new AssertionError("screenshot");try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),"frontend-"+name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
+    private void tap(View view){
+        final int[] bounds=new int[4];
+        ui(()->{
+            view.getLocationOnScreen(bounds);
+            bounds[2]=view.getWidth();bounds[3]=view.getHeight();
+        });
+        float x=bounds[0]+bounds[2]/2f,y=bounds[1]+bounds[3]/2f;
+        long now=android.os.SystemClock.uptimeMillis();
+        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+            MotionEvent event=MotionEvent.obtain(now,android.os.SystemClock.uptimeMillis(),action,x,y,0);
+            try{test.sendPointerSync(event);}finally{event.recycle();}
+        }
+    }
+
+    private void libraryControls()throws Exception{
+        Button wall=(Button)view(R.id.library_view_wall),folders=(Button)view(R.id.library_view_folders);
+        View cursor=view(R.id.library_view_cursor),results=view(R.id.library_results);
+        final boolean[] equal={false},touched={false};
+        ui(()->equal[0]=wall.getWidth()>0&&wall.getWidth()==folders.getWidth()&&wall.getHeight()==folders.getHeight()
+                &&wall.getGravity()==android.view.Gravity.CENTER&&folders.getGravity()==android.view.Gravity.CENTER
+                &&!wall.getIncludeFontPadding()&&!folders.getIncludeFontPadding()&&wall.isSelected());
+        check(equal[0],"wall and folder controls share centered, equally sized native hit targets");
+
+        tap(folders);idle();
+        ui(()->touched[0]=folders.isSelected()&&!wall.isSelected()&&view(R.id.library_view_cursor)==cursor
+                &&view(R.id.library_results)==results&&((GridView)view(R.id.library_grid)).getAdapter().getItem(0) instanceof FranchiseFolders.Folder);
+        check(touched[0],"touch switches to folder view without rebuilding the selection controls");
+        shot("folders");
+        tap(wall);idle();
+        ui(()->touched[0]=wall.isSelected()&&view(R.id.library_results)==results);
+        check(touched[0],"touch returns to the poster wall");
+        // The window only exits touch mode after it receives a navigation key.
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);idle();
+        ui(()->touched[0]=!folders.isInTouchMode()&&folders.requestFocus());
+        check(touched[0],"remote navigation exits touch mode and reaches the folder segment");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);idle();
+        ui(()->touched[0]=folders.hasFocus()&&folders.isSelected());
+        check(touched[0],"remote confirmation retains focus on the active segment");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);idle();
+        ui(()->touched[0]=view(R.id.library_grid).hasFocus());
+        check(touched[0],"remote Down reaches the grid from the active segment");
+        final String[] focusedFolder={null};
+        ui(()->{
+            GridView grid=(GridView)view(R.id.library_grid);
+            for(int i=0;i<grid.getAdapter().getCount();i++){
+                FranchiseFolders.Folder item=(FranchiseFolders.Folder)grid.getAdapter().getItem(i);
+                if(!item.standalone){
+                    focusedFolder[0]=item.key;
+                    grid.performItemClick(null,i,i);
+                    return;
+                }
+            }
+        });
+        check(focusedFolder[0]!=null,"fixture contains a multi-title series folder");
+        idle();
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
+        ui(()->{
+            GridView restored=(GridView)view(R.id.library_grid);
+            Object selected=restored.getSelectedItem();
+            touched[0]=restored.hasFocus()&&selected instanceof FranchiseFolders.Folder
+                    &&focusedFolder[0].equals(((FranchiseFolders.Folder)selected).key);
+        });
+        check(touched[0],"ending a series visit restores the original folder and remote focus");
+        ui(()->view(R.id.library_view_wall).performClick());idle();
+        TextView density=label(view(R.id.scene_body),"仅海报");
+        ui(density::performClick);idle();shot("dense");ui(density::performClick);idle();
+    }
+
+    private void filmDetail(String id)throws Exception{
+        ui(()->{
+            GridView grid=(GridView)view(R.id.library_grid);
+            for(int i=0;i<grid.getAdapter().getCount();i++){
+                if(((Library.Item)grid.getAdapter().getItem(i)).id().equals(id)){
+                    grid.performItemClick(null,i,i);
+                    return;
+                }
+            }
+        });
+        idle();
+        check(view(R.id.detail_title)!=null,"poster selection opens the native detail stage");
+        shot("detail");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
+    }
+
     List<String> run()throws Exception{
         JSONObject snapshot;try(Library library=new Library(context)){snapshot=library.snapshot();}
         SharedPreferences prefs=context.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);boolean folders=prefs.getBoolean("folderView",false),compact=prefs.getBoolean("compactWall",false);JSONObject report=new JSONObject();List<String> ids=new ArrayList<>();
@@ -48,13 +134,15 @@ final class FrontendScenario {
             String backdrop=asset("backdrop.jpg","backdrop");
             try(Library library=new Library(context)){
                 for(int n=0;n<keys.length;n++){JSONObject film=new JSONObject();Json.put(film,"title",titles[n]);Json.put(film,"year",years[n]);Json.put(film,"mediaType","movie");Json.put(film,"overview","界面验收使用的独立收藏，不是用户实际收藏。");Library.Item item=library.saveCandidate(film);ids.add(item.id());library.setArtwork(item.id(),"poster",asset(keys[n]+".jpg","poster"));library.setArtwork(item.id(),"backdrop",backdrop);}
+                library.assignFranchise(ids.subList(0,2),"franchise:manual:artwork-fixture","记忆与现实");
                 library.saveCollection("","夜色与霓虹 · 界面验收","在记忆、城市与光影之间，收藏愿意再次重看的作品。");
                 java.util.Set<String> members=new java.util.HashSet<>();for(JSONObject collection:library.collections())if(Json.text(collection,"name").equals("夜色与霓虹 · 界面验收"))members.add(Json.text(collection,"id"));for(String id:ids)library.setMemberships(id,members);
             }
             prefs.edit().putBoolean("folderView",false).putBoolean("compactWall",false).commit();
+            test.setInTouchMode(false);
             activity=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));idle();
             final boolean[] geometry={false};ui(()->{int[] rail=new int[2],title=new int[2];view(R.id.home_rail).getLocationOnScreen(rail);view(R.id.hero_title).getLocationOnScreen(title);geometry[0]=rail[1]<title[1];});check(geometry[0],"home poster rail precedes film information");shot("home");
-            nav(R.id.nav_library);final int[] columns={0};ui(()->columns[0]=((GridView)view(R.id.library_grid)).getNumColumns());check(columns[0]>=3&&columns[0]<=6,"comfortable poster density uses larger covers");shot("library");
+            nav(R.id.nav_library);final int[] columns={0};ui(()->columns[0]=((GridView)view(R.id.library_grid)).getNumColumns());check(columns[0]>=3&&columns[0]<=6,"comfortable poster density uses larger covers");shot("library");libraryControls();filmDetail(ids.get(2));
             nav(R.id.nav_collections);final boolean[] covers={false};ui(()->covers[0]=images(view(R.id.scene_body))>=4&&label(view(R.id.scene_body),"夜色与霓虹 · 界面验收") instanceof Button);check(covers[0],"collections expose cover mosaics and a named remote action");shot("collections");
             nav(R.id.nav_watchlist);final int[] before={0},index={-1};ui(()->{ListView list=(ListView)view(R.id.watchlist_list);before[0]=list.getAdapter().getCount();for(int n=0;n<before[0];n++)if(ids.contains(((Library.Item)list.getAdapter().getItem(n)).id())){index[0]=n;break;}if(index[0]>=0)list.setSelection(index[0]);});check(index[0]>=0,"watchlist renders actual wanted entries in a queue");idle();shot("watchlist");
             final String[] selected={""};ui(()->{ListView list=(ListView)view(R.id.watchlist_list);selected[0]=((Library.Item)list.getAdapter().getItem(index[0])).id();View action=RemoteUi.keyed(list,"watch:"+selected[0]+":watching");if(action==null)throw new AssertionError("visible queue action");action.requestFocus();action.performClick();});idle();

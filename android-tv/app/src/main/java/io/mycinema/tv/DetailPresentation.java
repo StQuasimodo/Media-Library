@@ -28,7 +28,13 @@ final class DetailPresentation {
             JSONObject data=new TmdbClient(secrets,language,scope).presentation(external,type);
             String logo=Json.text(data,"logoUrl");
             data.remove("logoUrl");
-            if(!logo.isEmpty())Json.put(data,"logoPath",artwork.storePresentation(logo,true,scope));
+            if(!logo.isEmpty()){
+                try{Json.put(data,"logoPath",artwork.storePresentation(logo,true,scope));}
+                catch(Exception unavailable){
+                    if(cached!=null&&!Json.text(cached,"logoPath").isEmpty())Json.put(data,"logoPath",Json.text(cached,"logoPath"));
+                    scope.check();
+                }
+            }
             JSONArray people=Json.array(data,"credits");
             for(int i=0;i<people.length();i++){
                 JSONObject person=people.getJSONObject(i);

@@ -30,6 +30,16 @@ final class UiMotion {
     }
     static void focus(View view,boolean focused){if(view==null)return;view.animate().cancel();float scale=focused?1.025f:1;if(enabled(view.getContext()))view.animate().scaleX(scale).scaleY(scale).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();else{view.setScaleX(1);view.setScaleY(1);}}
 
+    static void railArt(View card,boolean selected,boolean animate){
+        card.animate().cancel();
+        card.setPivotX(0);card.setPivotY(0);
+        float scale=selected?1f:.76f,opacity=selected?1f:.72f;
+        float lift=selected?-RemoteUi.dp(card.getContext(),3):0;
+        if(animate&&enabled(card.getContext()))card.animate().alpha(opacity).scaleX(scale).scaleY(scale)
+                .translationY(lift).setDuration(170).setInterpolator(new DecelerateInterpolator()).start();
+        else{card.setAlpha(opacity);card.setScaleX(scale);card.setScaleY(scale);card.setTranslationY(lift);}
+    }
+
     /** Retarget from the current position; API21 smoothScrollTo snaps when
      * repeated within its 250ms animated-scroll gap (common with a held DPAD). */
     static final class FocusScroll implements View.OnAttachStateChangeListener {

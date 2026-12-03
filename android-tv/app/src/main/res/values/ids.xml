@@ -3,6 +3,7 @@
     <item name="nav_collections" type="id"/><item name="nav_watchlist" type="id"/>
     <item name="nav_settings" type="id"/><item name="home_rail" type="id"/>
     <item name="nav_search" type="id"/><item name="nav_add" type="id"/>
+    <item name="palette_query" type="id"/><item name="palette_results" type="id"/>
     <item name="home_scroll" type="id"/><item name="home_curation" type="id"/>
     <item name="hero_title" type="id"/><item name="detail_title" type="id"/><item name="detail_logo" type="id"/>
     <item name="library_results" type="id"/>

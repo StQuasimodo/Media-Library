@@ -98,6 +98,8 @@ public final class MainActivity extends Activity {
         brand.setSingleLine(true);brand.setTypeface(Typeface.create("serif",Typeface.ITALIC));
         brandGroup.addView(brand);
         if(width>=1000){TextView label=text("私人电影收藏",14,SECONDARY);label.setPadding(dp(9),0,0,0);brandGroup.addView(label);}
+        brandGroup.setFocusable(true);brandGroup.setContentDescription("My Cinema 首页");
+        brandGroup.setBackground(CinemaUi.control(this,true));brandGroup.setOnClickListener(v->top("home"));
         topbar.addView(brandGroup,new LinearLayout.LayoutParams(dp(brandWidth),-2));
         topbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         navigation=new SegmentBar(this,R.id.nav_cursor);
@@ -113,11 +115,11 @@ public final class MainActivity extends Activity {
         if(width>=800)topbar.addView(new View(this),new LinearLayout.LayoutParams(dp(Math.max(0,brandWidth-utilityWidth*3-6)),1));
         LinearLayout utilities=row();utilities.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         utilities.setPadding(dp(3),dp(3),dp(3),dp(3));utilities.setBackground(CinemaUi.glass(this,false,22));
-        ImageButton find=navAction(utilities,R.id.nav_search,R.drawable.ic_nav_search,"搜索",utilityWidth);
-        find.setOnClickListener(anchor->RemoteUi.menu(anchor,new String[]{"搜索收藏","搜索TMDB","最近搜索"},n->{
-            if(n==0){if(!screen.equals("library"))top("library");searchCollection();}
-            else if(n==1)push("search","");else recentSearch();
-        }));
+        ImageButton find=navAction(utilities,R.id.nav_search,R.drawable.ic_nav_search,"全局搜索",utilityWidth);
+        find.setOnClickListener(anchor->SearchPalette.open(this,anchor,library.list("","","","","recent",0,false),artwork,
+                new String[]{"添加影视作品","前往首页","前往影视库","前往专题","前往想看","前往设置"},
+                new Runnable[]{()->push("search",""),()->top("home"),()->top("library"),()->top("collections"),
+                        ()->top("watchlist"),()->top("settings")},item->push("film",item.id())));
         navAction(utilities,R.id.nav_add,R.drawable.ic_nav_add,"添加作品",utilityWidth).setOnClickListener(v->push("search",""));
         navAction(utilities,R.id.nav_settings,R.drawable.ic_nav_settings,"设置",utilityWidth).setOnClickListener(v->top("settings"));
         topbar.addView(utilities,new LinearLayout.LayoutParams(-2,dp(54)));
@@ -432,13 +434,13 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(dp(posterWidth),dp(posterWidth*3/2));
             bounds.setMarginEnd(dp(shortHome?10:16));posters.addView(card,bounds);
             card.setSelected(item.id().equals(selected.id()));
-            card.setAlpha(card.isSelected()?1f:.68f);
+            UiMotion.railArt(card,card.isSelected(),false);
             card.setOnFocusChangeListener((view,hasFocus)->{
-                UiMotion.focus(card.getChildAt(0),hasFocus);
                 if(!hasFocus)return;
                 for(int i=0;i<posters.getChildCount();i++){
                     View neighbor=posters.getChildAt(i);
-                    neighbor.setSelected(neighbor==view);neighbor.setAlpha(neighbor==view?1f:.68f);
+                    if(neighbor.isSelected()==(neighbor==view))continue;
+                    neighbor.setSelected(neighbor==view);UiMotion.railArt(neighbor,neighbor==view,true);
                 }
                 focus.run(item);focusScroll.to(view.getLeft()-dp(170));
             });
@@ -904,7 +906,7 @@ public final class MainActivity extends Activity {
         heading.setShadowLayer(dp(8),0,dp(3),0xc0000000);
         identity.addView(heading,new FrameLayout.LayoutParams(-1,-2));
         ImageView logo=new ImageView(this);logo.setScaleType(ImageView.ScaleType.FIT_START);
-        logo.setId(R.id.detail_logo);logo.setVisibility(View.GONE);logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        logo.setId(R.id.detail_logo);logo.setVisibility(View.GONE);logo.setContentDescription(item.title());
         identity.addView(logo,new FrameLayout.LayoutParams(dp(Math.min(copyWidth,390)),dp(shortStage?42:72)));
         String original=Json.text(item.film,"originalTitle");
         if(!shortStage&&!original.isEmpty()&&!original.equals(item.title()))copy.addView(text(original,16,0xffc0c8d5));
@@ -1064,6 +1066,7 @@ public final class MainActivity extends Activity {
                     if(!logoPath.isEmpty())artwork.load(logo,logoPath,390,84,ready->{
                         logo.setVisibility(ready?View.VISIBLE:View.GONE);
                         heading.setAlpha(ready?0f:1f);
+                        heading.setImportantForAccessibility(ready?View.IMPORTANT_FOR_ACCESSIBILITY_NO:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                     });
                     JSONArray episodes=Json.array(data,"episodes");
                     if(episodes.length()>0){

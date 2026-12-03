@@ -9,6 +9,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.GridView;
 import android.widget.ListView;
@@ -160,6 +161,21 @@ final class FrontendScenario {
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
     }
 
+    private void globalSearch()throws Exception{
+        View button=view(R.id.nav_search);
+        ui(()->button.requestFocus());test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);idle();
+        AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+        AccessibilityNodeInfo field=root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        check(field!=null&&"android.widget.EditText".contentEquals(field.getClassName()),"global search opens in the native palette with no automatic keyboard");
+        android.os.Bundle text=new android.os.Bundle();
+        text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"沙丘");
+        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text),"search input accepts a local collection query");idle();
+        root=test.getUiAutomation().getRootInActiveWindow();
+        check(!root.findAccessibilityNodeInfosByText("沙丘 2").isEmpty(),"palette lists the matching poster title");
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
+        check(button.hasFocus(),"closing the search palette returns focus to its icon");
+    }
+
     List<String> run()throws Exception{
         JSONObject snapshot;try(Library library=new Library(context)){snapshot=library.snapshot();}
         SharedPreferences prefs=context.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
@@ -203,6 +219,7 @@ final class FrontendScenario {
             ui(()->label(view(R.id.scene_body),"专题与想看  ↓").performClick());idle();
             ui(()->geometry[0]=((CinemaScrollView)view(R.id.home_scroll)).getScrollY()>0&&RemoteUi.keyed(view(R.id.home_curation),"home:collections").hasFocus());
             check(geometry[0],"home curation action scrolls and focuses the collections shelf");shot("home-curation");
+            globalSearch();
             nav(R.id.nav_library);final int[] columns={0};ui(()->columns[0]=((GridView)view(R.id.library_grid)).getNumColumns());check(columns[0]>=3&&columns[0]<=6,"comfortable poster density uses larger covers");shot("library");libraryControls();filmDetail(duneId);
             nav(R.id.nav_collections);final boolean[] covers={false};ui(()->covers[0]=images(view(R.id.scene_body))>=4&&label(view(R.id.scene_body),"夜色与霓虹 · 界面验收") instanceof Button);check(covers[0],"collections expose cover mosaics and a named remote action");shot("collections");
             nav(R.id.nav_watchlist);final int[] before={0},index={-1};ui(()->{ListView list=(ListView)view(R.id.watchlist_list);before[0]=list.getAdapter().getCount();for(int n=0;n<before[0];n++)if(ids.contains(((Library.Item)list.getAdapter().getItem(n)).id())){index[0]=n;break;}if(index[0]>=0)list.setSelection(index[0]);});check(index[0]>=0,"watchlist renders actual wanted entries in a queue");idle();shot("watchlist");

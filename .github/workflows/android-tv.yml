@@ -61,7 +61,6 @@ jobs:
         timeout-minutes: 6
         run: |
           bash scripts/setup-test-ffmpeg.sh
-          export PATH="$PWD/.harness/ci-tools/ffmpeg/bin:$PATH"
           node scripts/prepare-tv-regression.mjs
           python3 scripts/tv-regression-server.py prepare
           timeout 120s bash scripts/prepare-tv-playback.sh

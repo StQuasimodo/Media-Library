@@ -1,5 +1,9 @@
+import { TmdbProvider } from '../electron/main/services/metadata/tmdb';
+import { readFileSync } from 'node:fs';
+import { MetadataService } from '../electron/main/services/metadataService';
+import { TestApp, candidate } from './helpers';
 import { describe, expect, it } from 'vitest';
-import { selectBackdrop, selectSeriesBackdrop, selectPoster, type TmdbImage } from '../electron/main/services/metadata/artwork';
+import { selectBackdrop, selectSeriesBackdrop, selectPoster, selectLogo, type TmdbImage } from '../electron/main/services/metadata/artwork';
 
 const poster = (path: string, language: string | null): TmdbImage =>
   ({ file_path: path, iso_639_1: language, width: 1000, height: 1500, vote_average: 7, vote_count: 30 });
@@ -54,4 +58,38 @@ describe('影视图片筛选', () => {
     expect(selectSeriesBackdrop([poster('/poster.jpg','en')],1)).toBeNull();
     expect(selectSeriesBackdrop([good,{...good,file_path:'/near-textless.jpg',iso_639_1:null}],2)).toBe('/near-textless.jpg');
   });
+});
+
+it('片名标识优先接受明确简体中文，回退英文 PNG，拒绝繁体和不明确语种',()=>{
+  const logo=(file_path:string,iso_639_1:string):TmdbImage=>({file_path,iso_639_1,width:500,height:130});
+  expect(selectLogo([logo('/generic.png','zh'),logo('/traditional.png','zh-Hant'),logo('/english.png','en')])).toBe('/english.png');
+  expect(selectLogo([logo('/english.png','en'),logo('/simplified.png','zh-CN')])).toBe('/simplified.png');
+  expect(selectLogo([logo('/svg.svg','en'),logo('/unknown.png','ja')])).toBeNull();
+});
+
+it('有凭据时读取作品Logo和当前季资料，重启后从本地读取并保持个人记录',async()=>{
+  const png=readFileSync('tests/fixtures/frontend-artwork/composition/breaking-logo-en.png');
+  const app=new TestApp({fetchImpl:(async()=>new Response(png,{headers:{'content-type':'image/png'}})) as typeof fetch});
+  try {
+    const film=await app.library.importCandidate(candidate({
+      mediaType:'tv',externalId:'1396:season:2',title:'绝命毒师 · 第2季',posterUrl:null,backdropUrl:null,
+    }),{favoriteReason:'保留的个人收藏理由'});
+    const calls:string[]=[];
+    const provider=new TmdbProvider({getConfig:()=>({apiKey:'fixture',language:'zh-CN'}),fetchImpl:(async(input)=>{
+      const path=new URL(String(input)).pathname;
+      calls.push(path);
+      if(path.endsWith('/images'))return Response.json({logos:[{file_path:'/fixture.png',iso_639_1:'en',width:500,height:160}]});
+      if(path.endsWith('/credits'))return Response.json({cast:[{id:2,name:'布莱恩·克兰斯顿',character:'沃尔特·怀特'}]});
+      if(path.endsWith('/season/2'))return Response.json({episodes:[{episode_number:1,name:'第一集',runtime:47}]});
+      return new Response('',{status:404});
+    }) as typeof fetch});
+    const cached=await new MetadataService(provider,app.repo,app.library,app.images).presentation(film.film.id,true);
+    expect(cached).toMatchObject({episodes:[{number:1,title:'第一集',runtime:47}],credits:[{id:2,name:'布莱恩·克兰斯顿'}]});
+    expect(app.images.read(cached?.logoPath)?.data.equals(png)).toBe(true);
+    expect(calls.filter(path=>path.endsWith('/season/2'))).toHaveLength(1);
+    app.restart();
+    const offline=new TmdbProvider({getConfig:()=>null});
+    expect(await new MetadataService(offline,app.repo,app.library,app.images).presentation(film.film.id,true)).toEqual(cached);
+    expect(app.repo.getEntry(film.entry.id)?.favoriteReason).toBe('保留的个人收藏理由');
+  } finally { app.dispose(); }
 });

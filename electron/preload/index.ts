@@ -137,6 +137,7 @@ const api: CinemaApi = {
     copy: (text) => invoke<void>('resources:copy', text),
   },
   metadata: {
+    presentation: (id,full) => invoke('metadata:presentation',id,full),
     artwork: id => invoke('metadata:artwork',id),
     selectArtwork: (id,kind,path) => invoke('metadata:selectArtwork',id,kind,path),
     resolveSeries: () => invoke('metadata:resolveSeries'),

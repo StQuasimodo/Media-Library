@@ -1,7 +1,7 @@
 import { GlassLayers } from '../components/Glass';
 import {backdropUrl} from '../lib/format';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { MediaResource, WatchStatus } from '@shared/types';
 import { resourceInfoLabels } from '@shared/quarkResource';
 import { api, describeError } from '../lib/api';
@@ -11,7 +11,13 @@ import { useAsyncData } from '../lib/useAsync';
 import { ErrorState, LoadingRow, Segmented } from '../components/primitives';
 import { HeroBackdrop } from '../components/HeroBackdrop';
 import { ArtworkGallery } from '../components/ArtworkGallery';
-import { PosterImage } from '../components/PosterImage';
+import { FilmTitle } from '../components/FilmTitle';
+import { ResourceSpecs } from '../components/ResourceSpecs';
+import { Track } from '../components/Track';
+import { FilmLink } from '../components/BrowseLink';
+import { workGroups } from '@shared/workGroups';
+import { seriesFolders } from '@shared/franchises';
+import { parseTmdbIdentity } from '@shared/tmdbIdentity';
 import { Icon } from '../components/icons';
 import {
   AVAILABILITY_LABEL,
@@ -23,7 +29,6 @@ import {
   formatRating,
   formatRuntime,
   imageUrl,
-  statusLabel,
 } from '../lib/format';
 import { useCinematicScroll } from '../lib/useCinematicScroll';
 import { useBrowseBack } from '../components/BrowseLink';
@@ -39,6 +44,7 @@ import {
 
 export function FilmDetailPage() {
   const back=useBrowseBack('/library','返回影视库');
+  const location = useLocation();
   const { filmId } = useParams<{ filmId: string }>();
   const [searchParams] = useSearchParams();
   const { version, invalidate } = useAppState();
@@ -46,6 +52,9 @@ export function FilmDetailPage() {
   const navigate = useNavigate();
 
   const detail = useAsyncData(() => api.library.detail(filmId as string), [filmId, version]);
+  const presentation = useAsyncData(async () => filmId
+    ? {id:filmId,data:await api.metadata.presentation?.(filmId,true)} : null,[filmId,version]);
+  const relatedEntries = useAsyncData(()=>api.library.list({sort:'collected_desc'}),[version]);
   const allCollections = useAsyncData(() => api.collections.list(), [version]);
 
   const [editFilmOpen, setEditFilmOpen] = useState(false);
@@ -75,13 +84,39 @@ export function FilmDetailPage() {
   }, [searchParams, detail.data]);
 
   if (!filmId) return null;
-  if (detail.loading && !detail.data) return <div className="cinema-status"><LoadingRow label="正在读取影视资料…" /></div>;
+  if (!detail.error && detail.data?.film.id !== filmId) {
+    const preview:unknown = location.state?.previewBackdrop;
+    return <div className="film-detail editorial-detail">
+      <section className="film-stage" aria-busy="true">
+        <HeroBackdrop src={typeof preview==='string' ? preview : null} />
+        <div className="film-stage-scrim" />
+        <div className="film-stage-inner"><LoadingRow label="正在读取影视资料…" /></div>
+      </section>
+    </div>;
+  }
   if (detail.error) return <div className="cinema-status"><ErrorState message={detail.error} onRetry={detail.reload} /></div>;
   if (!detail.data) return null;
 
   const { film, entry, resources, cloudResources } = detail.data;
   const backdrop = backdropUrl(film);
-  const poster = imageUrl(film.posterPath);
+  const extra = presentation.data?.id === film.id ? presentation.data.data : null;
+  const seasonWork = film.mediaType==='tv' ? workGroups(relatedEntries.data ?? [])
+    .find(work => work.episodes.some(item=>item.film.id===film.id)) : undefined;
+  const seasons = seasonWork && seasonWork.episodes.length>1 ? seasonWork.episodes : [];
+  const series = seriesFolders(relatedEntries.data ?? [])
+    .find(folder => !folder.standalone && folder.entries.some(item=>item.film.id===film.id));
+  const related = series?.entries.filter(item => item.film.id!==film.id && !seasons.some(season=>season.id===item.id)) ?? [];
+  const identity = film.externalId && film.mediaType === 'tv' ? parseTmdbIdentity(film.externalId,'tv') : null;
+  const season = identity ? identity.season ?? 1 : film.mediaType === 'tv' ? film.series?.order ?? null : null;
+  const seasonResources = film.mediaType === 'tv' ? cloudResources.filter(file=>season===null||file.season===null||file.season===season) : [];
+  const episodeRows = new Map<number,{number:number;title:string;overview:string|null;runtime:number|null}>();
+  for (const episode of extra?.episodes ?? []) episodeRows.set(episode.number,episode);
+  for (const resource of seasonResources) {
+    if (resource.episode!==null && !episodeRows.has(resource.episode)) episodeRows.set(resource.episode,{number:resource.episode,title:`第 ${resource.episode} 集`,overview:null,runtime:null});
+  }
+  const episodes = [...episodeRows.values()].sort((a,b)=>a.number-b.number);
+  const hasCredits = Boolean(extra?.credits.length);
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({block:'start',behavior:prefersReducedMotion()?'instant':'smooth'});
 
   const setStatus = async (status: WatchStatus) => {
     try {
@@ -158,8 +193,8 @@ export function FilmDetailPage() {
   };
 
   return (
-    <div className="film-detail">
-      <section ref={stageRef} className={`film-stage${backdrop || poster ? '' : ' no-art'}`}>
+    <div className="film-detail editorial-detail">
+      <section ref={stageRef} className={`film-stage${backdrop ? '' : ' no-art'}`}>
         <HeroBackdrop src={backdrop} />
         <div className="film-stage-scrim" />
         <Link to={back.to} onClick={back.onClick} className="stage-back glass" data-glass="clear">
@@ -167,23 +202,9 @@ export function FilmDetailPage() {
         </Link>
 
         <div className="film-stage-inner">
-          <div className="film-poster">
-            <PosterImage film={film} alt={`${film.title} 海报`} loading="eager" />
-          </div>
-
           <div className="film-copy">
-            <div className="film-eyebrow">
-              <Icon name="film" size={12} />
-              {film.mediaType === 'tv' ? '剧集' : '电影'}
-              <span className="hero-eyebrow-sep" />
-              {statusLabel(entry.watchStatus)}
-            </div>
-
-            <h1 className="film-title">{film.title}</h1>
-            {film.originalTitle && film.originalTitle !== film.title ? (
-              <div className="film-original">{film.originalTitle}</div>
-            ) : null}
-
+            <FilmTitle film={film} logoPath={extra?.logoPath} className="film-title" />
+            {film.originalTitle && film.originalTitle !== film.title ? <div className="film-original">{film.originalTitle}</div> : null}
             <div className="film-meta">
               {film.year ? <span>{film.year}</span> : null}
               {film.runtime ? <span className="meta-sep">{formatRuntime(film.runtime)}</span> : null}
@@ -199,9 +220,11 @@ export function FilmDetailPage() {
               ) : null}
             </div>
 
+            <ResourceSpecs detail={detail.data} />
+            {film.overview ? <p className="feature-synopsis">{film.overview}</p> : null}
             <div className="film-actions glass" data-glass="clear"><GlassLayers />
               <button type="button" className="btn cinema-primary" onClick={() => resourcesRef.current?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' })}>
-                查看资源 <Icon name="chevronRight" size={14} />
+                查看播放资源 <Icon name="chevronRight" size={14} />
               </button>
               <button
                 type="button"
@@ -268,52 +291,52 @@ export function FilmDetailPage() {
         </div>
       </section>
 
+      <nav className="film-section-nav" aria-label="这部作品">
+        {seasons.length || episodes.length ? <button type="button" className="link-button" onClick={()=>jump('seasons')}>分季与分集</button> : null}
+        {related.length ? <button type="button" className="link-button" onClick={()=>jump('related')}>系列作品</button> : null}
+        <button type="button" className="link-button" onClick={()=>jump('resources')}>播放资源</button>
+        {hasCredits ? <button type="button" className="link-button" onClick={()=>jump('credits')}>演职员</button> : null}
+        <button type="button" className="link-button" onClick={()=>jump('record')}>观影记录</button>
+      </nav>
       <div className="film-body">
         <div>
-          <section className="film-section personal-section">
-            <div className="film-section-head">
-              <Icon name="star" size={12} />
-              我的记录
-              <span className="spacer" />
-              <button type="button" className="link-button" onClick={() => setEditEntryOpen(true)}>
-                编辑
-              </button>
-            </div>
-            <div className="film-record">
-              <div>
-                <div className="record-block-title">收藏理由</div>
-                {entry.favoriteReason ? (
-                  <p className="prose record-reason">{entry.favoriteReason}</p>
-                ) : (
-                  <p className="prose is-empty">还没有写下收藏理由。</p>
-                )}
-              </div>
-              <div>
-                <div className="record-block-title">个人短评</div>
-                {entry.personalReview ? (
-                  <p className="quote-block" style={{ borderColor: 'rgba(255,255,255,.14)' }}>
-                    {entry.personalReview}
-                  </p>
-                ) : (
-                  <p className="prose is-empty">还没有写下短评。</p>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="film-section">
-            <div className="film-section-head">
-              <Icon name="film" size={12} />
-              简介
-            </div>
-            {film.overview ? (
-              <p className="prose">{film.overview}</p>
-            ) : (
-              <p className="prose is-empty">TMDB 没有提供简介，你可以在「编辑影视资料」中补充。</p>
-            )}
-            {film.tagline ? <p className="quote-block">{film.tagline}</p> : null}
-          </section>
-
+          {seasons.length || episodes.length ? <section className="film-section film-chapters" id="seasons">
+            <h2>{seasonWork?.title ?? film.series?.title ?? film.title}</h2>
+            {seasons.length ? <div className="film-season-links" aria-label="已收藏季度">{seasons.map(item=>{
+              const season = item.film.externalId ? parseTmdbIdentity(item.film.externalId,'tv')?.season : item.film.series?.order;
+              const label = season === 0 ? '特别篇' : season != null && season > 0 ? `第 ${season} 季` : item.film.title;
+              return item.film.id === film.id
+                ? <span className="chip is-active" aria-current="page" key={item.id}>{label}</span>
+                : <FilmLink className="chip" key={item.id} film={item.film}>{label}</FilmLink>;
+            })}</div> : null}
+            {episodes.length ? <div className="film-episode-list" aria-label="集数">
+              {episodes.map(episode => {
+                const linked = seasonResources.find(resource=>resource.episode===episode.number&&resource.active&&resource.present);
+                return <details key={episode.number}>
+                  <summary><span className="episode-ordinal">{episode.number}</span><strong>{episode.title}</strong>
+                    {episode.runtime ? <span>{formatRuntime(episode.runtime)}</span> : null}
+                    {linked ? <span className="episode-linked">已关联</span> : null}
+                  </summary>
+                  {episode.overview ? <p className="prose">{episode.overview}</p> : null}
+                  {linked ? <button type="button" className="link-button" onClick={()=>{
+                    const index = cloudResources.findIndex(resource=>resource.id===linked.id);
+                    if (index >= cloudLimit) setCloudLimit(index+1);
+                    requestAnimationFrame(()=>jump('cloud-'+linked.id));
+                  }}>查看这一集的资源</button> : <p className="prose dim">这一集暂无关联资源。</p>}
+                </details>;
+              })}
+            </div> : null}
+          </section> : null}
+          {related.length ? <div id="related" className="film-related">
+            <Track title={series?.title ?? '系列作品'}>
+              {related.map(item=><div className="track-item" key={item.id}>
+                <FilmLink film={item.film} className="film-related-link">
+                  {backdropUrl(item.film) ? <img src={backdropUrl(item.film)!} alt="" loading="lazy" /> : <span className="film-related-fallback">{item.film.title}</span>}
+                  <strong>{item.film.title}</strong><span>{item.film.year ?? ''}</span>
+                </FilmLink>
+              </div>)}
+            </Track>
+          </div> : null}
           <section className="film-section" ref={resourcesRef} id="resources">
             <div className="film-section-head">
               <Icon name="database" size={12} />
@@ -334,7 +357,7 @@ export function FilmDetailPage() {
 
             {cloudResources.length ? <div className="cloud-resources">
               <p className="prose">已关联 {cloudResources.length} 个云端文件。画质、编码、音轨等来自文件名与目录标记，未读取视频流；文件大小来自目录接口。</p>
-              <div className="quark-video-list">{cloudResources.slice(0,cloudLimit).map(resource=><div className="resource-row cloud-resource" key={resource.id}>
+              <div className="quark-video-list">{cloudResources.slice(0,cloudLimit).map(resource=><div className="resource-row cloud-resource" key={resource.id} id={`cloud-${resource.id}`}>
                 <div className="resource-head"><span className="resource-name">{resource.name}</span>
                   <button type="button" className="link-button" onClick={()=>void copyText(resource.path,'云端路径')}>复制路径</button></div>
                 <div className="row gap-2 wrap">
@@ -432,6 +455,48 @@ export function FilmDetailPage() {
               ))
             )}
           </section>
+          {film.overview ? <details className="film-section film-full-synopsis"><summary>完整简介</summary><p className="prose">{film.overview}</p>
+            {film.tagline ? <p>{film.tagline}</p> : null}
+          </details> : null}
+          {hasCredits ? <section className="film-section credits-section" id="credits">
+            <h2>演职员</h2>
+            <ul className="credit-strip">{extra!.credits.map(person=><li key={`${person.id}:${person.role}`}>
+              {imageUrl(person.profilePath) ? <img src={imageUrl(person.profilePath)!} alt="" loading="lazy" /> :
+                <span className="credit-placeholder"><Icon name="info" size={18} /></span>}
+              <strong>{person.name}</strong><small>{person.role}</small>
+            </li>)}</ul>
+          </section> : null}
+          <section className="film-section personal-section" id="record">
+            <div className="film-section-head">
+              <Icon name="star" size={12} />
+              我的记录
+              <span className="spacer" />
+              <button type="button" className="link-button" onClick={() => setEditEntryOpen(true)}>
+                编辑
+              </button>
+            </div>
+            <div className="film-record">
+              <div>
+                <div className="record-block-title">收藏理由</div>
+                {entry.favoriteReason ? (
+                  <p className="prose record-reason">{entry.favoriteReason}</p>
+                ) : (
+                  <p className="prose is-empty">还没有写下收藏理由。</p>
+                )}
+              </div>
+              <div>
+                <div className="record-block-title">个人短评</div>
+                {entry.personalReview ? (
+                  <p className="quote-block" style={{ borderColor: 'rgba(255,255,255,.14)' }}>
+                    {entry.personalReview}
+                  </p>
+                ) : (
+                  <p className="prose is-empty">还没有写下短评。</p>
+                )}
+              </div>
+            </div>
+          </section>
+
         </div>
 
         <aside className="film-aside">

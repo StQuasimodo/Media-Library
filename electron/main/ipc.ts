@@ -329,6 +329,7 @@ export function registerIpc(runtime: AppRuntime): void {
     runtime.metadata.search((options ?? {}) as MetadataSearchOptions),
   );
 
+  handle('metadata:presentation', (id: unknown, full: unknown) => runtime.metadata.presentation(assertString(id,'作品 ID'),full===true));
   handle('metadata:artwork', (id:unknown)=>runtime.metadata.artwork(assertString(id,'作品ID')));
   handle('metadata:selectArtwork', (id:unknown,kind:unknown,path:unknown)=>runtime.metadata.selectArtwork(assertString(id,'作品ID'),kind as 'poster'|'backdrop',path===null?null:assertString(path,'图片标识')));
   handle('metadata:resolveSeries', () => runtime.metadata.resolveSeries());

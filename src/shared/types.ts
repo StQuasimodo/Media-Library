@@ -138,6 +138,12 @@ export interface LibraryStats {
   resourceCount: number;
 }
 
+export interface FilmPresentation {
+  logoPath: string | null;
+  credits: { id: number; name: string; role: string; profilePath: string | null }[];
+  episodes: { number: number; title: string; overview: string | null; runtime: number | null }[];
+}
+
 export interface HomePayload {
   /** Most recently collected title with a backdrop, used for the hero band. */
   featured: CollectionEntry | null;

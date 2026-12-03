@@ -12,6 +12,7 @@ export interface TmdbImage {
 export interface TmdbImages {
   posters?: TmdbImage[];
   backdrops?: TmdbImage[];
+  logos?: TmdbImage[];
 }
 
 function dimensions(image: TmdbImage): [number, number] | null {
@@ -51,6 +52,19 @@ export function selectPoster(images: TmdbImage[] = []): string | null {
   });
   const simplified = allowed.filter(image => image.iso_639_1 !== 'en');
   return ordered(simplified.length ? simplified : allowed, 2 / 3)[0]?.file_path ?? null;
+}
+
+export function selectLogo(images: TmdbImage[] = []): string | null {
+  if (!Array.isArray(images)) return null;
+  const ranked = images.filter(image => {
+    const size = dimensions(image);
+    return size && size[0] >= 220 && size[0] / size[1] >= 1.15 &&
+      /\.png$/i.test(image.file_path!) && (image.iso_639_1 === 'en' ||
+        image.iso_639_1 === 'zh-CN' || image.iso_639_1 === 'zh-Hans' ||
+        image.iso_639_1 === 'zh' && image.iso_3166_1 === 'CN');
+  });
+  const simplified = ranked.filter(image => image.iso_639_1 !== 'en');
+  return ordered(simplified.length ? simplified : ranked, 2.7)[0]?.file_path ?? null;
 }
 
 function backdropCandidates(images: TmdbImage[]): TmdbImage[] {

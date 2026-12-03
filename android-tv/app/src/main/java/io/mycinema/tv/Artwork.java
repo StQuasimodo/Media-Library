@@ -32,22 +32,28 @@ final class Artwork implements AutoCloseable {
     private Artwork(Context context,TransientTransport transport,NetworkScope scope){scanScope=scope;root=new File(context.getFilesDir(),"images");transientTransport=transport;}
     private static byte[] readTransient(URL url) throws Exception {HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();try{connection.setUseCaches(false);connection.setRequestProperty("Cache-Control","no-store");connection.setConnectTimeout(12000);connection.setReadTimeout(12000);connection.setInstanceFollowRedirects(false);if(connection.getResponseCode()!=200)throw new java.io.IOException();return TmdbClient.read(connection.getInputStream(),8*1024*1024);}finally{connection.disconnect();}}
 
-    private File resolve(String path){return path.matches("(?:poster|backdrop)/(?:[a-f0-9]{64}|manual/[A-Za-z0-9_-]{1,180}\\.(?:jpg|png|webp)|(?:season/[0-9]+-[0-9]+|series/[0-9]+)/[a-f0-9]{64})\\.img")?new File(root,path):null;}
+    private File resolve(String path){return path.matches("(?:(?:poster|backdrop)/(?:[a-f0-9]{64}|manual/[A-Za-z0-9_-]{1,180}\\.(?:jpg|png|webp)|(?:season/[0-9]+-[0-9]+|series/[0-9]+)/[a-f0-9]{64})|logo/[a-f0-9]{64})\\.img")?new File(root,path):null;}
     private String store(String address,String kind) throws Exception {return store(address,kind,false);}
+    String storePresentation(String address,boolean logo,NetworkScope scope) throws Exception {
+        return store(address,logo?"logo":"poster",false,scope);
+    }
     String storeManual(String address,String kind) throws Exception {return store(address,kind,true);}
     private String manualUrl(String path,String kind){String prefix=kind+"/manual/";return path.startsWith(prefix)&&resolve(path)!=null?"https://image.tmdb.org/t/p/"+(kind.equals("poster")?"w780":"w1280")+"/"+path.substring(prefix.length(),path.length()-4):null;}
     private String store(String address,String kind,boolean manual) throws Exception {
+        return store(address,kind,manual,scanScope);
+    }
+    private String store(String address,String kind,boolean manual,NetworkScope scope) throws Exception {
         URL url=new URL(address);if(!url.getProtocol().equals("https")||!url.getHost().equals("image.tmdb.org")||url.getPort()!=-1)throw new IllegalArgumentException("图片地址无效。");
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(address.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder hash=new StringBuilder();for(byte value:digest)hash.append(String.format(java.util.Locale.US,"%02x",value&255));
         String filename=url.getPath().substring(url.getPath().lastIndexOf('/')+1);if(manual&&!filename.matches("[A-Za-z0-9_-]{1,180}\\.(jpg|png|webp)"))throw new IllegalArgumentException("图片标识无效。");
         String relative=kind+"/"+(manual?"manual/"+filename:hash.toString())+".img";File file=resolve(relative);if(file.isFile())return relative;
         byte[] bytes;
-        if(scanScope!=null){
+        if(scope!=null){
             okhttp3.Request request=new okhttp3.Request.Builder().url(address).build();
-            try(NetworkScope.Exchange exchange=scanScope.open(MediaSources.HTTP,request)){
+            try(NetworkScope.Exchange exchange=scope.open(MediaSources.HTTP,request)){
                 if(exchange.response.code()!=200||exchange.response.body()==null)throw new java.io.IOException();
                 bytes=TmdbClient.read(exchange.response.body().byteStream(),12*1024*1024);
-                scanScope.check();
+                scope.check();
             }
         }else{
             HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();
@@ -115,7 +121,7 @@ final class Artwork implements AutoCloseable {
             if(file!=null&&file.isFile()){
                 BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),options);
                 options.inSampleSize=1;while(options.outWidth/options.inSampleSize>width*2||options.outHeight/options.inSampleSize>height*2)options.inSampleSize*=2;
-                options.inJustDecodeBounds=false;options.inPreferredConfig=Bitmap.Config.RGB_565;bitmap=BitmapFactory.decodeFile(file.getPath(),options);
+                options.inJustDecodeBounds=false;options.inPreferredConfig=path.startsWith("logo/")?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;bitmap=BitmapFactory.decodeFile(file.getPath(),options);
                 if(bitmap!=null&&blur){Bitmap softened=softened(bitmap);bitmap.recycle();bitmap=softened;}
             }
             if(closed){if(bitmap!=null)bitmap.recycle();return;}final Bitmap result=bitmap;if(result!=null)bitmaps.put(key,result);

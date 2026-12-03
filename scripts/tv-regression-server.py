@@ -551,7 +551,12 @@ def serve(root, log):
                 self.reply({'posters': [
                     {'file_path': '/traditional-poster.png', 'iso_639_1': 'zh', 'width': 1000, 'height': 1500},
                     {'file_path': poster, 'iso_639_1': 'en', 'width': 1000, 'height': 1500}],
-                    **({} if n is not None else {'backdrops': [{'file_path': f'/s{i}-promo.png', 'iso_639_1': 'en', 'width': 1920, 'height': 1080} for i in [1, 2, 3]]})})
+                    **({} if n is not None else {
+                        'backdrops': [{'file_path': f'/s{i}-promo.png', 'iso_639_1': 'en', 'width': 1920, 'height': 1080} for i in [1, 2, 3]],
+                        'logos': [{'file_path': '/title-logo.png', 'iso_639_1': 'en', 'width': 960, 'height': 360}]})})
+            elif path.endswith('/credits'):
+                self.reply({'crew': [{'id': 11, 'name': '验收导演', 'job': 'Director'}],
+                            'cast': [{'id': 12, 'name': '验收演员', 'character': '角色'}]})
             elif path == '/configuration':
                 self.reply({'images': {'secure_base_url': 'https://image.tmdb.org/t/p/'}})
             elif path in ('/tv/60574', '/movie/900001'):
@@ -569,7 +574,7 @@ def serve(root, log):
                 if mode == 'season3' and n == 3:
                     self.reply({}, 503)
                 else:
-                    self.reply({'season_number': n, 'air_date': f'{2007+n}-01-20', 'overview': f'独立第{n}季资料', 'poster_path': f'/s{n}-poster.png', 'episodes': [{'runtime': 48, 'still_path': f'/s{n}-still.png'}]})
+                    self.reply({'season_number': n, 'air_date': f'{2007+n}-01-20', 'overview': f'独立第{n}季资料', 'poster_path': f'/s{n}-poster.png', 'episodes': [{'episode_number': 1, 'name': f'第{n}季试播集', 'overview': '受控分集简介', 'runtime': 48, 'still_path': f'/s{n}-still.png'}]})
             elif path == '/movie/603':
                 self.reply(movie)
             else:

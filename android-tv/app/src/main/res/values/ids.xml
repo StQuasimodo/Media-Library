@@ -2,11 +2,14 @@
     <item name="nav_home" type="id"/><item name="nav_library" type="id"/>
     <item name="nav_collections" type="id"/><item name="nav_watchlist" type="id"/>
     <item name="nav_settings" type="id"/><item name="home_rail" type="id"/>
-    <item name="hero_title" type="id"/><item name="detail_title" type="id"/>
+    <item name="nav_search" type="id"/><item name="nav_add" type="id"/>
+    <item name="home_scroll" type="id"/><item name="home_curation" type="id"/>
+    <item name="hero_title" type="id"/><item name="detail_title" type="id"/><item name="detail_logo" type="id"/>
     <item name="library_results" type="id"/>
     <item name="library_view_cursor" type="id"/>
     <item name="library_view_wall" type="id"/>
     <item name="library_view_folders" type="id"/>
+    <item name="library_view_works" type="id"/><item name="library_focus_dock" type="id"/>
     <item name="library_grid" type="id"/><item name="search_query" type="id"/>
     <item name="search_submit" type="id"/>
     <item name="cinema_backdrop" type="id"/>

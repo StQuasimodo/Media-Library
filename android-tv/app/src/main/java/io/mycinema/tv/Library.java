@@ -54,6 +54,9 @@ final class Library extends SQLiteOpenHelper {
         return list(query,status,collection,series,sort,0);
     }
     synchronized List<Item> list(String query,String status,String collection,String series,String sort,int year){
+        return list(query,status,collection,series,sort,year,true);
+    }
+    synchronized List<Item> list(String query,String status,String collection,String series,String sort,int year,boolean groupSeries){
         List<Item> items=new ArrayList<>();String term=query.toLowerCase(LocaleCompat.ROOT);
         Set<String> membership=new HashSet<>();
         if(!collection.isEmpty())try(Cursor c=getReadableDatabase().rawQuery("SELECT film_id FROM members WHERE collection_id=?",new String[]{collection})){while(c.moveToNext())membership.add(c.getString(0));}
@@ -77,9 +80,22 @@ final class Library extends SQLiteOpenHelper {
         if("year_asc".equals(sort))compare=(a,b)->Integer.compare(a.film.optInt("year"),b.film.optInt("year"));
         if("rating".equals(sort))compare=(a,b)->Double.compare(b.entry.optDouble("personalRating",-1),a.entry.optDouble("personalRating",-1));
         Collections.sort(items,compare);
+        return groupSeries?groupSeries(items):items;
+    }
+    static List<Item> groupSeries(List<Item> items){
         LinkedHashMap<String,List<Item>> groups=new LinkedHashMap<>();
-        for(Item item:items){String key=item.seriesKey().isEmpty()?"film:"+item.id():item.seriesKey();if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(item);}
-        items.clear();for(List<Item> group:groups.values()){Collections.sort(group,(a,b)->Integer.compare(a.order(),b.order()));items.addAll(group);}return items;
+        for(Item item:items){
+            String key=item.seriesKey().isEmpty()?"film:"+item.id():item.seriesKey();
+            List<Item> group=groups.get(key);
+            if(group==null)groups.put(key,group=new ArrayList<>());
+            group.add(item);
+        }
+        List<Item> ordered=new ArrayList<>(items.size());
+        for(List<Item> group:groups.values()){
+            Collections.sort(group,(a,b)->Integer.compare(a.order(),b.order()));
+            ordered.addAll(group);
+        }
+        return ordered;
     }
     synchronized Item saveCandidate(JSONObject candidate){
         String external=Json.text(candidate,"externalId"),type=Json.text(candidate,"mediaType");

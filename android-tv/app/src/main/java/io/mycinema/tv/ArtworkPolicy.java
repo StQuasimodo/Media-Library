@@ -35,6 +35,19 @@ final class ArtworkPolicy {
         }
         List<JSONObject> ranked=ordered(simplified.isEmpty()?allowed:simplified,2.0/3);return ranked.isEmpty()?null:Json.text(ranked.get(0),"file_path");
     }
+    static String logo(JSONArray images) {
+        List<JSONObject> english=new ArrayList<>(),simplified=new ArrayList<>();
+        for(int i=0;i<images.length();i++){
+            JSONObject item=images.optJSONObject(i);
+            if(item==null||!valid(item)||!Json.text(item,"file_path").toLowerCase(java.util.Locale.ROOT).endsWith(".png")
+                    ||item.optDouble("width")<220||item.optDouble("width")/item.optDouble("height")<1.15)continue;
+            String language=Json.text(item,"iso_639_1");
+            if(language.equals("en"))english.add(item);
+            if(language.equals("zh-Hans")||language.equals("zh-CN")||language.equals("zh")&&Json.text(item,"iso_3166_1").equals("CN"))simplified.add(item);
+        }
+        List<JSONObject> ranked=ordered(simplified.isEmpty()?english:simplified,2.7);
+        return ranked.isEmpty()?null:Json.text(ranked.get(0),"file_path");
+    }
     private static List<JSONObject> backdropCandidates(JSONArray images) {
         List<JSONObject> allowed=new ArrayList<>();
         for(int i=0;i<images.length();i++){

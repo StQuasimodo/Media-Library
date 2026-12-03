@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: Full playback regression or focused resource-name and catalog validation
+        description: Full playback regression or focused visual, resource-name and catalog validation
         type: choice
-        options: [full, resource_names, backup]
+        options: [full, resource_names, backup, visual]
         default: full
 permissions:
   contents: read

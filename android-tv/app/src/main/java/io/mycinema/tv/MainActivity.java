@@ -355,6 +355,11 @@ public final class MainActivity extends Activity {
         boolean shortHome=height<=470;
         int stage=body.getHeight()>0?body.getHeight():dp(height-84);
         whole.addView(layout,new LinearLayout.LayoutParams(-1,Math.max(stage,dp(310))));
+        scroll.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            int viewport=Math.max(dp(310),bottom-top);
+            ViewGroup.LayoutParams bounds=layout.getLayoutParams();
+            if(bounds.height!=viewport){bounds.height=viewport;layout.setLayoutParams(bounds);}
+        });
         LinearLayout hero=column();hero.setGravity(Gravity.BOTTOM);
         hero.setPadding(0,0,0,dp(shortHome?6:14));
         int copyWidth=Math.min(585,getResources().getConfiguration().screenWidthDp-40);
@@ -1052,7 +1057,7 @@ public final class MainActivity extends Activity {
         final int owner=generation;
         boolean seekResources=id.equals(pendingDetailSection);
         pendingDetailSection="";
-        primary.post(()->{if(generation==owner){if(seekResources)resources.requestFocus();else primary.requestFocus();}});
+        primary.post(()->{if(generation==owner){if(seekResources)focusDetailSection(resources);else primary.requestFocus();}});
         if("tmdb".equals(Json.text(item.film,"metadataSource"))){
             NetworkScope scope=new NetworkScope().background();
             detailMetadata=scope;
@@ -1093,13 +1098,20 @@ public final class MainActivity extends Activity {
     private Button sectionLink(LinearLayout bar,String label,LinearLayout section){
         Button link=button(label,()->{
             View heading=section.getChildAt(0);
-            if(heading!=null){
-                heading.setFocusableInTouchMode(true);
-                heading.requestFocus();
-            }
+            if(heading!=null)focusDetailSection(heading);
         });
         bar.addView(link,new LinearLayout.LayoutParams(-2,dp(48)));
         return link;
+    }
+
+    private void focusDetailSection(View heading){
+        CinemaScrollView scroll=findViewById(R.id.detail_scroll);
+        if(scroll==null)return;
+        heading.setFocusableInTouchMode(true);heading.requestFocus();
+        android.graphics.Rect section=new android.graphics.Rect();
+        heading.getDrawingRect(section);scroll.offsetDescendantRectToMyCoords(heading,section);
+        int top=Math.max(0,section.top-dp(12));
+        if(UiMotion.enabled(this))scroll.smoothScrollTo(0,top);else scroll.scrollTo(0,top);
     }
 
     private void renderEpisodeDetails(LinearLayout host,DetailControls controls,JSONArray info){
@@ -1200,7 +1212,7 @@ public final class MainActivity extends Activity {
                 if(resource!=null)openResource(resource,"");
                 else{
                     View section=findViewById(R.id.resources_section);
-                    if(section!=null)section.requestFocus();
+                    if(section!=null)focusDetailSection(section);
                 }
             });
             play.setFocusableInTouchMode(true);

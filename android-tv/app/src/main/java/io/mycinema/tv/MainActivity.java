@@ -72,7 +72,12 @@ public final class MainActivity extends Activity {
     private volatile boolean disposed;private boolean working,resumed;
     private static final int EXPORT_BACKUP=701,IMPORT_BACKUP=702;
     private String detailSelectedFilm="",detailSelectedResource="",detailReturnFocus="";
-    private static final class Page {final String screen,value;Page(String screen,String value){this.screen=screen;this.value=value;}}
+    private static final class Page {
+        final String screen,value,film,work,folder;
+        Page(String screen,String value,String film,String work,String folder){
+            this.screen=screen;this.value=value;this.film=film;this.work=work;this.folder=folder;
+        }
+    }
     interface Work<T>{T run() throws Exception;}
     interface Done<T>{void run(T value);}
 
@@ -87,7 +92,7 @@ public final class MainActivity extends Activity {
         backdropShade=new View(this);backdropShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xf5101216,0xc0101216,0x99101216}));root.addView(backdropShade,new FrameLayout.LayoutParams(-1,-1));
         backdropDim=new View(this);backdropDim.setId(R.id.cinema_backdrop_dim);backdropDim.setBackgroundColor(SPACE);backdropDim.setAlpha(0);root.addView(backdropDim,new FrameLayout.LayoutParams(-1,-1));
         int width=getResources().getConfiguration().screenWidthDp;
-        int gutter=width<640?12:32,brandWidth=width<450?80:width<640?104:width<1000?150:230;
+        int gutter=width<640?12:32,brandWidth=width<450?80:width<640?104:width<1000?150:250;
         int utilityWidth=width<450?32:width<640?36:48;
         int navWidth=Math.min(87,Math.max(33,(width-gutter*2-brandWidth-utilityWidth*3-12)/4));
         LinearLayout layout=column();layout.setPadding(dp(gutter),dp(12),dp(gutter),dp(16));
@@ -97,7 +102,7 @@ public final class MainActivity extends Activity {
         TextView brand=text("My Cinema",width<450?16:width<640?19:27,PRIMARY);
         brand.setSingleLine(true);brand.setTypeface(Typeface.create("serif",Typeface.ITALIC));
         brandGroup.addView(brand);
-        if(width>=1000){TextView label=text("私人电影收藏",14,SECONDARY);label.setPadding(dp(9),0,0,0);brandGroup.addView(label);}
+        if(width>=1000){TextView label=text("私人电影收藏",14,SECONDARY);label.setSingleLine(true);label.setPadding(dp(9),0,0,0);brandGroup.addView(label);}
         brandGroup.setFocusable(true);brandGroup.setContentDescription("My Cinema 首页");
         brandGroup.setBackground(CinemaUi.control(this,true));brandGroup.setOnClickListener(v->top("home"));
         topbar.addView(brandGroup,new LinearLayout.LayoutParams(dp(brandWidth),-2));
@@ -172,7 +177,12 @@ public final class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)immersive();}
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
     @Override protected void onDestroy(){cancelDetailMetadata();presentationJobs.shutdownNow();disposed=true;if(body!=null)body.animate().cancel();if(updates!=null)updates.close();jobs.shutdownNow();relationJobs.shutdownNow();if(artwork!=null)artwork.close();if(library!=null)library.close();super.onDestroy();}
-    @Override public void onBackPressed(){if(!history.isEmpty()){Page page=history.pop();show(page.screen,page.value);}else if(!screen.equals("home"))top("home");else confirm("退出 My Cinema？","收藏已保存在电视本机。",this::finish);}
+    @Override public void onBackPressed(){
+        if(!history.isEmpty()){
+            Page page=history.pop();focusedFilm=page.film;focusedWork=page.work;focusedFolder=page.folder;
+            show(page.screen,page.value);
+        }else if(!screen.equals("home"))top("home");else confirm("退出 My Cinema？","收藏已保存在电视本机。",this::finish);
+    }
     private ImageButton navAction(LinearLayout group,int id,int image,String label,int width){
         ImageButton control=new ImageButton(this);
         control.setId(id);control.setImageResource(image);control.setContentDescription(label);
@@ -182,7 +192,10 @@ public final class MainActivity extends Activity {
     }
     private void clearWallFilters(){query="";status="";series="";yearFilter=0;mediaFilter="";collectionFilter="";}
     private void top(String route){history.clear();clearWallFilters();show(route,"");}
-    private void push(String route,String id){history.push(new Page(screen,value));if(route.equals("collection"))clearWallFilters();show(route,id);}
+    private void push(String route,String id){
+        history.push(new Page(screen,value,focusedFilm,focusedWork,focusedFolder));
+        if(route.equals("collection"))clearWallFilters();show(route,id);
+    }
     private void cancelDetailMetadata(){
         if(detailMetadata!=null){detailMetadata.close();detailMetadata=null;}
     }
@@ -871,7 +884,10 @@ public final class MainActivity extends Activity {
     private void mountGrid(FrameLayout results,GridView grid,int selection,boolean giveFocus){
         results.addView(grid,new FrameLayout.LayoutParams(-1,-1));
         grid.setSelection(selection);
-        if(giveFocus&&!body.isInTouchMode())grid.post(()->{if(grid.isAttachedToWindow())grid.requestFocus();});
+        if(giveFocus&&!body.isInTouchMode())grid.post(()->{
+            if(!grid.isAttachedToWindow())return;
+            grid.requestFocus();grid.setSelection(selection);
+        });
     }
     private void organizeFolders(){organizeFolders(true);}
     private void organizeFolders(boolean grouped){List<Library.Item> items=library.list("","","","","recent");if(items.isEmpty()){toast("先添加作品。");return;}LinkedHashMap<String,List<Library.Item>> groups=new LinkedHashMap<>();for(Library.Item item:items){String key=grouped&&!item.seriesKey().isEmpty()?item.seriesKey():"film:"+item.id();if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(item);}List<List<Library.Item>> rows=new ArrayList<>(groups.values());String[] labels=new String[rows.size()];boolean[] selected=new boolean[rows.size()];for(int i=0;i<rows.size();i++){Library.Item item=rows.get(i).get(0);labels[i]=(grouped&&!item.seriesTitle().isEmpty()?FolderTitle.label(item.seriesTitle()):item.title())+" · "+rows.get(i).size()+" 部";}AlertDialog dialog=new AlertDialog.Builder(this).setTitle(grouped?"按系列选择 · 一次选中所有季":"逐部选择作品").setMultiChoiceItems(labels,selected,(d,n,on)->selected[n]=on).setNeutralButton(grouped?"逐部选择":"按系列选择",(d,n)->organizeFolders(!grouped)).setNegativeButton("取消",null).setPositiveButton("选择文件夹",(d,n)->{List<String> ids=new ArrayList<>();Library.Item first=null;for(int i=0;i<rows.size();i++)if(selected[i])for(Library.Item item:rows.get(i)){ids.add(item.id());if(first==null)first=item;}if(first==null){toast("请选择作品。");return;}folderDestination(ids,first,items);}).create();dialog.setOnShowListener(d->RemoteUi.listFocus(dialog,0));dialog.show();}

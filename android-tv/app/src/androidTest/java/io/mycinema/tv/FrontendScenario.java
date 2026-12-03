@@ -87,9 +87,15 @@ final class FrontendScenario {
         });
         check(touched[0],"opening a work expands its collected seasons in numeric order");shot("seasons");
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
-        ui(()->{GridView restored=(GridView)view(R.id.library_grid);touched[0]=restored.hasFocus()
-                &&WorkGroup.key((Library.Item)restored.getSelectedItem()).equals("tmdb:tv:1396");});
-        check(touched[0],"Back returns to the original grouped poster");
+        final String[] restoredState={""};
+        ui(()->{
+            GridView restored=(GridView)view(R.id.library_grid);Object selected=restored.getSelectedItem();
+            String key=selected instanceof Library.Item?WorkGroup.key((Library.Item)selected):"unselected";
+            restoredState[0]=key+", focus="+restored.hasFocus()+", position="+restored.getSelectedItemPosition();
+            touched[0]=restored.hasFocus()&&key.equals("tmdb:tv:1396");
+        });
+        if(!touched[0]){shot("work-return-failure");throw new AssertionError("Back did not restore the grouped poster: "+restoredState[0]);}
+        checks.add("Back returns to the original grouped poster");
 
         folderAndDensity((Button)view(R.id.library_view_wall),(Button)view(R.id.library_view_folders));
     }
@@ -172,8 +178,11 @@ final class FrontendScenario {
         check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text),"search input accepts a local collection query");idle();
         root=test.getUiAutomation().getRootInActiveWindow();
         check(!root.findAccessibilityNodeInfosByText("沙丘 2").isEmpty(),"palette lists the matching poster title");
+        shot("search");
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();
-        check(button.hasFocus(),"closing the search palette returns focus to its icon");
+        // The API 22 input method can consume the first Back after editing text.
+        if(!activity.hasWindowFocus()){test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);idle();}
+        check(activity.hasWindowFocus()&&button.hasFocus(),"closing the search palette returns focus to its icon");
     }
 
     List<String> run()throws Exception{

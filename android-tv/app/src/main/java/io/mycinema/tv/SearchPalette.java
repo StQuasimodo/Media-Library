@@ -87,6 +87,7 @@ final class SearchPalette {
         });
         input.setNextFocusDownId(R.id.palette_results);
         dialog.setOnShowListener(d->{
+            dialog.getWindow().getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                     |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             input.requestFocus();

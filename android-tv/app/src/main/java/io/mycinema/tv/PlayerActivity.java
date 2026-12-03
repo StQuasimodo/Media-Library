@@ -43,6 +43,7 @@ public final class PlayerActivity extends Activity {
     private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
     private SeekBar timeline;
     private FrameLayout overlay;
+    private boolean controlsOpen;
     private LinearLayout controls,trouble;
     private View recoveryPanel;
     private DetailPlayback detail;
@@ -60,7 +61,7 @@ public final class PlayerActivity extends Activity {
     private final android.os.Handler remote=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable hideControls=()->{
         if(controller!=null&&!draggingTimeline&&previewAt<0&&controller.snapshot().state==PlaybackController.State.PLAYING
-                &&hasWindowFocus())setOverlay(false,true);
+                &&hasWindowFocus())setOverlay(false);
     };
     private final Runnable commitPreview=()->{
         if(previewAt<0)return;
@@ -162,8 +163,13 @@ public final class PlayerActivity extends Activity {
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xff000000);
         video=new VLCVideoLayout(this);
+        video.setOnClickListener(view->showControls());
+        video.setContentDescription("显示播放控制");
+        video.setFocusable(false);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1));
         overlay=new FrameLayout(this);
+        overlay.setId(R.id.player_overlay);
+        controlsOpen=true;
         root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
         int side=getResources().getConfiguration().screenWidthDp<760?24:48;
 
@@ -177,10 +183,15 @@ public final class PlayerActivity extends Activity {
         heading.addView(title);heading.addView(sourceLine);
         overlay.addView(heading,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
 
+        View fade=new View(this);
+        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000,0x88000000,0xef0b0e14}));
+        overlay.addView(fade,new FrameLayout.LayoutParams(-1,dp(210),Gravity.BOTTOM));
         controls=column();
-        controls.setPadding(dp(side),dp(33),dp(side),dp(24));
-        controls.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00000000,0xa9000000,0xf60b0e14}));
-        overlay.addView(controls,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        controls.setPadding(dp(14),dp(4),dp(14),dp(10));
+        controls.setBackground(CinemaUi.glass(this,false,20));
+        FrameLayout.LayoutParams dock=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        dock.setMargins(dp(side),0,dp(side),dp(20));overlay.addView(controls,dock);
         timeline=new SeekBar(this,null,0,R.style.CinemaPlayerSeekBar);
         timeline.setId(R.id.player_timeline);timeline.setMax(1000);timeline.setFocusable(true);
         timeline.setContentDescription("时间轴，左右快退快进，长按加速，确认暂停或播放");
@@ -196,7 +207,7 @@ public final class PlayerActivity extends Activity {
         GradientDrawable outline=bar(0x10101216);outline.setStroke(dp(2),MainActivity.ACCENT);
         focusTrack.addState(new int[]{android.R.attr.state_focused},outline);
         focusTrack.addState(new int[]{},bar(0x00101216));timeline.setBackground(focusTrack);
-        controls.addView(timeline,new LinearLayout.LayoutParams(-1,dp(38)));
+        controls.addView(timeline,new LinearLayout.LayoutParams(-1,dp(48)));
 
         LinearLayout times=row();
         playbackTime=label(16,0xfff6f7fa);playbackTime.setTypeface(Typeface.MONOSPACE);
@@ -206,7 +217,7 @@ public final class PlayerActivity extends Activity {
         controls.addView(times);
 
         LinearLayout actions=row();
-        actions.setGravity(Gravity.CENTER_VERTICAL);actions.setPadding(0,dp(13),0,0);
+        actions.setGravity(Gravity.CENTER_VERTICAL);actions.setPadding(0,dp(7),0,0);
         toggle=action(actions,"暂停",R.id.player_toggle,this::toggle);primary(toggle);
         episodeButton=action(actions,"选集",R.id.player_episodes,this::episodes);
         qualityButton=action(actions,"画质与版本",R.id.player_quality,this::chooseQuality);
@@ -222,7 +233,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout buffer=column();
         buffer.setGravity(Gravity.CENTER_HORIZONTAL);
         buffer.setPadding(dp(20),dp(14),dp(20),dp(12));
-        buffer.setBackground(bar(0xe8141821));
+        buffer.setBackground(CinemaUi.glass(this,true,18));
         bufferHeading=label(23,0xfff6f7fa);bufferHeading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         bufferHeading.setGravity(Gravity.CENTER);
         bufferDetails=label(15,0xffc5cbd6);bufferDetails.setGravity(Gravity.CENTER);bufferDetails.setMaxWidth(dp(560));
@@ -236,24 +247,20 @@ public final class PlayerActivity extends Activity {
         center.setMargins(dp(side),0,dp(side),dp(42));overlay.addView(buffer,center);
 
         status=label(15,0xfff3f6fc);status.setVisibility(View.GONE);
-        status.setPadding(dp(14),dp(8),dp(14),dp(8));status.setBackground(bar(0xe4232a36));
+        status.setPadding(dp(14),dp(8),dp(14),dp(8));status.setBackground(CinemaUi.glass(this,true,12));
         FrameLayout.LayoutParams notice=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
         notice.setMargins(dp(side),dp(28),dp(side),0);overlay.addView(status,notice);
         seekFeedback=label(29,0xfff6f7fa);seekFeedback.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         seekFeedback.setGravity(Gravity.CENTER);seekFeedback.setVisibility(View.GONE);
-        seekFeedback.setPadding(dp(28),dp(12),dp(28),dp(12));seekFeedback.setBackground(bar(0xe31a1f29));
+        seekFeedback.setPadding(dp(28),dp(12),dp(28),dp(12));seekFeedback.setBackground(CinemaUi.glass(this,true,18));
         root.addView(seekFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         setContentView(root);
         bindTimeline();
     }
 
     private void primary(Button button){
-        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
-        GradientDrawable focus=bar(0xfff1f4f9);focus.setStroke(dp(2),MainActivity.ACCENT);
-        states.addState(new int[]{android.R.attr.state_focused},focus);
-        states.addState(new int[]{},bar(0xffdce4ef));
-        button.setBackground(states);button.setTextColor(0xff10141c);
-        button.setMinWidth(dp(108));button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        CinemaUi.primary(button);
+        button.setMinWidth(dp(108));
     }
 
     private GradientDrawable bar(int color){
@@ -358,7 +365,7 @@ public final class PlayerActivity extends Activity {
             previousState=state.state;
             if(state.state==PlaybackController.State.PLAYING)scheduleHide();
             else if(state.state!=PlaybackController.State.STOPPED){
-                remote.removeCallbacks(hideControls);setOverlay(true,true);
+                remote.removeCallbacks(hideControls);setOverlay(true);
             }
         }
         boolean seekable=state.duration>0&&controller.engine()!=null&&controller.engine().isSeekable();
@@ -437,7 +444,7 @@ public final class PlayerActivity extends Activity {
         previewAt=Math.min(Math.max(0,current.duration-1000),Math.max(0,base+step));
         timeline.setProgress(ticks(previewAt,current.duration));writeTime(previewAt,current.duration);
         seekFeedback.setText(clock(previewAt)+"  /  "+clock(current.duration));
-        if(overlay.getVisibility()!=View.VISIBLE){
+        if(!controlsVisible()){
             seekFeedback.setVisibility(View.VISIBLE);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1000);
         }
         remote.removeCallbacks(hideControls);
@@ -725,26 +732,26 @@ public final class PlayerActivity extends Activity {
     }
     @Override public void onUserInteraction(){super.onUserInteraction();scheduleHide();}
 
-    private void setOverlay(boolean visible,boolean animated){
-        if(visible&&overlay.getVisibility()==View.VISIBLE&&overlay.getAlpha()>=.99f)return;
-        if(!visible&&overlay.getVisibility()!=View.VISIBLE)return;
+    private void setOverlay(boolean visible){
+        if(controlsOpen==visible)return;
+        controlsOpen=visible;
         overlay.animate().cancel();
         if(visible){
             if(overlay.getVisibility()!=View.VISIBLE)overlay.setAlpha(0);
             overlay.setVisibility(View.VISIBLE);
-            if(animated&&UiMotion.enabled(this))overlay.animate().alpha(1).setDuration(160).start();
+            if(UiMotion.enabled(this))overlay.animate().alpha(1).setDuration(160).start();
             else overlay.setAlpha(1);
         }else{
             View current=getCurrentFocus();
             if(current!=null)focusBeforeHide=current.getId();
-            if(animated&&UiMotion.enabled(this))overlay.animate().alpha(0).setDuration(200)
-                .withEndAction(()->overlay.setVisibility(View.GONE)).start();
+            if(UiMotion.enabled(this))overlay.animate().alpha(0).setDuration(200)
+                .withEndAction(()->{if(!controlsOpen)overlay.setVisibility(View.GONE);}).start();
             else{overlay.setAlpha(0);overlay.setVisibility(View.GONE);}
         }
     }
-    private boolean controlsVisible(){return overlay!=null&&overlay.getVisibility()==View.VISIBLE&&overlay.getAlpha()>.1f;}
+    private boolean controlsVisible(){return overlay!=null&&controlsOpen;}
     private void showControls(){
-        setOverlay(true,true);
+        setOverlay(true);
         View last=findViewById(focusBeforeHide);
         if(last==null||!last.isShown()||!last.requestFocus())toggle.requestFocus();
         scheduleHide();
@@ -757,7 +764,11 @@ public final class PlayerActivity extends Activity {
             return true;
         }
         if(code==KeyEvent.KEYCODE_MEDIA_REWIND||code==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-                ||!controlsVisible()&&isSeekKey(code)){handleSeekKey(code,event);return true;}
+                ||(!controlsVisible()||previewAt>=0)&&isSeekKey(code)){handleSeekKey(code,event);return true;}
+        if(!controlsVisible()&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){
+            if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)showControls();
+            return true;
+        }
         return super.dispatchKeyEvent(event);
     }
     @Override public boolean onKeyDown(int code,KeyEvent event){
@@ -772,12 +783,12 @@ public final class PlayerActivity extends Activity {
             return true;
         }
         if(code==KeyEvent.KEYCODE_MENU){if(event.getRepeatCount()==0)tracks();return true;}
-        if(!controlsVisible()&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){showControls();return true;}
         return super.onKeyDown(code,event);
     }
     @Override public void onBackPressed(){
-        if(controlsVisible()&&controller!=null&&controller.snapshot().state==PlaybackController.State.PLAYING){
-            remote.removeCallbacks(hideControls);setOverlay(false,true);return;
+        if(controlsVisible()&&controller!=null&&(controller.snapshot().state==PlaybackController.State.PLAYING
+                ||controller.engine()!=null&&controller.engine().isPlaying())){
+            remote.removeCallbacks(hideControls);setOverlay(false);return;
         }
         AlertDialog prompt=new AlertDialog.Builder(this).setTitle("退出播放？").setMessage("进度会保存在电视本机。")
             .setNegativeButton("继续播放",null).setPositiveButton("退出",(dialog,n)->finish()).create();

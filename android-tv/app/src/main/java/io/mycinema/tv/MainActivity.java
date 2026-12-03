@@ -51,8 +51,10 @@ public final class MainActivity extends Activity {
     private final ExecutorService relationJobs=Executors.newSingleThreadExecutor();private boolean relationWorking;private String relationSignature="";
     private final ArrayDeque<Page> history=new ArrayDeque<>();
     private FrameLayout body;
-    private ImageView backdrop,blurredBackdrop;
-    private View backdropShade,backdropDim,navCursor;private FrameLayout navHost;private int activeNav=R.id.nav_home;
+    private BackdropView backdrop;
+    private ImageView blurredBackdrop;
+    private View backdropShade,backdropDim;
+    private SegmentBar navigation;
     private TextView busy;
     private String screen="home",value="",query="",status="",series="",sort="recent",searchType="movie",searchQuery="",focusedFilm="";
     private String language="zh-CN";
@@ -77,17 +79,42 @@ public final class MainActivity extends Activity {
         library=new Library(this);updates=new TvUpdates(this);downloadedUpdate=updates.cached();artwork=new Artwork(this);secrets=new SecretStore(this);
         language=getPreferences(0).getString("language","zh-CN");
         FrameLayout root=new FrameLayout(this);root.setBackgroundColor(SPACE);
-        backdrop=new ImageView(this);backdrop.setId(R.id.cinema_backdrop);backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);root.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
+        backdrop=new BackdropView(this);backdrop.setId(R.id.cinema_backdrop);root.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
         blurredBackdrop=new ImageView(this);blurredBackdrop.setId(R.id.cinema_blurred_backdrop);blurredBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);blurredBackdrop.setAlpha(0);root.addView(blurredBackdrop,new FrameLayout.LayoutParams(-1,-1));
         backdropShade=new View(this);backdropShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xf5101216,0xc0101216,0x99101216}));root.addView(backdropShade,new FrameLayout.LayoutParams(-1,-1));
         backdropDim=new View(this);backdropDim.setId(R.id.cinema_backdrop_dim);backdropDim.setBackgroundColor(SPACE);backdropDim.setAlpha(0);root.addView(backdropDim,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout layout=column();layout.setPadding(dp(32),dp(12),dp(32),dp(16));root.addView(layout,new FrameLayout.LayoutParams(-1,-1));
-        navHost=new FrameLayout(this);navCursor=new View(this);navCursor.setId(R.id.nav_cursor);navCursor.setBackground(surface(0x18e9ecf2,0));navHost.addView(navCursor,new FrameLayout.LayoutParams(dp(76),dp(36)));navHost.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{if(l!=ol||t!=ot||r!=or||b!=ob)moveNav(false);});
-        LinearLayout nav=row();nav.setGravity(Gravity.CENTER_VERTICAL);TextView brand=text("My Cinema",23,PRIMARY);brand.setTypeface(Typeface.create("serif",Typeface.ITALIC));nav.addView(brand,new LinearLayout.LayoutParams(dp(160),dp(48)));
+        int width=getResources().getConfiguration().screenWidthDp;
+        int gutter=width<640?16:32,brandWidth=width<640?105:152;
+        int navWidth=Math.min(88,Math.max(48,(width-gutter*2-brandWidth-16)/5));
+        LinearLayout layout=column();layout.setPadding(dp(gutter),dp(12),dp(gutter),dp(16));
+        root.addView(layout,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout topbar=row();topbar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand=text("My Cinema",width<640?19:26,PRIMARY);
+        brand.setSingleLine(true);brand.setTypeface(Typeface.create("serif",Typeface.ITALIC));
+        topbar.addView(brand,new LinearLayout.LayoutParams(dp(brandWidth),-2));
+        topbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        navigation=new SegmentBar(this,R.id.nav_cursor);
         String[] labels={"首页","影视库","专题","想看","设置"},routes={"home","library","collections","watchlist","settings"};
         int[] ids={R.id.nav_home,R.id.nav_library,R.id.nav_collections,R.id.nav_watchlist,R.id.nav_settings};
-        for(int i=0;i<labels.length;i++){final String route=routes[i];Button button=button(labels[i],()->top(route));button.setId(ids[i]);button.setGravity(Gravity.CENTER);button.setTextSize(14);StateListDrawable navStyle=new StateListDrawable();navStyle.addState(new int[]{android.R.attr.state_focused},surface(0xff282f3b,ACCENT));navStyle.addState(new int[]{},surface(0x00101216,0));button.setBackground(navStyle);nav.addView(button,new LinearLayout.LayoutParams(dp(76),dp(44)));}
-        busy=text("",12,SECONDARY);busy.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);nav.addView(busy,new LinearLayout.LayoutParams(0,dp(44),1));navHost.addView(nav,new FrameLayout.LayoutParams(-1,dp(48)));layout.addView(navHost);
+        for(int i=0;i<labels.length;i++){
+            final String route=routes[i];Button control=button(labels[i],()->top(route));
+            control.setId(ids[i]);control.setTextSize(width<640?14:16);
+            navigation.add(control,dp(navWidth));
+        }
+        topbar.addView(navigation,new LinearLayout.LayoutParams(dp(navWidth)*5+dp(3)*2,dp(54)));
+        topbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        if(width>=800)topbar.addView(new View(this),new LinearLayout.LayoutParams(dp(brandWidth),1));
+        layout.addView(topbar,new LinearLayout.LayoutParams(-1,dp(56)));
+        busy=text("",14,SECONDARY);busy.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        busy.setPadding(dp(12),dp(5),dp(12),dp(5));busy.setBackground(CinemaUi.glass(this,true,12));
+        FrameLayout.LayoutParams busyBounds=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
+        busyBounds.setMargins(dp(gutter),dp(70),dp(gutter),0);root.addView(busy,busyBounds);
+        busy.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence text,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence text,int start,int before,int count){busy.setVisibility(text.length()==0?View.GONE:View.VISIBLE);}
+            @Override public void afterTextChanged(android.text.Editable text){}
+        });
+        busy.setVisibility(View.GONE);
         body=new FrameLayout(this);body.setId(R.id.scene_body);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);body.postDelayed(()->{if(!disposed&&updates.due())updates.background(next->runOnUiThread(()->{if(!disposed&&resumed&&!isFinishing()&&!working&&next!=null)updateAvailable(next);}));},2500);
         if(state!=null){screen=state.getString("screen","home");value=state.getString("value","");focusedFilm=state.getString("focused","");detailSelectedFilm=state.getString("detailFilm","");detailSelectedResource=state.getString("detailResource","");detailReturnFocus=state.getString("detailReturn","");if(screen.equals("candidate")||screen.equals("seasons"))screen="home";}
         show(screen,value);
@@ -125,27 +152,38 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("screen",screen);out.putString("value",value);out.putString("focused",focusedFilm);out.putString("detailFilm",detailSelectedFilm);out.putString("detailResource",detailSelectedResource);out.putString("detailReturn",detailReturnFocus);}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)immersive();}
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
-    @Override protected void onDestroy(){disposed=true;if(body!=null)body.animate().cancel();if(navCursor!=null)navCursor.animate().cancel();if(updates!=null)updates.close();jobs.shutdownNow();relationJobs.shutdownNow();if(artwork!=null)artwork.close();if(library!=null)library.close();super.onDestroy();}
+    @Override protected void onDestroy(){disposed=true;if(body!=null)body.animate().cancel();if(updates!=null)updates.close();jobs.shutdownNow();relationJobs.shutdownNow();if(artwork!=null)artwork.close();if(library!=null)library.close();super.onDestroy();}
     @Override public void onBackPressed(){if(!history.isEmpty()){Page page=history.pop();show(page.screen,page.value);}else if(!screen.equals("home"))top("home");else confirm("退出 My Cinema？","收藏已保存在电视本机。",this::finish);}
-    private void moveNav(boolean animate){
-        View selected=findViewById(activeNav);if(selected==null||selected.getWidth()==0)return;navCursor.animate().cancel();FrameLayout.LayoutParams bounds=(FrameLayout.LayoutParams)navCursor.getLayoutParams();int width=selected.getWidth(),height=dp(36),top=(navHost.getHeight()-height)/2;if(bounds.width!=width||bounds.height!=height||bounds.topMargin!=top){bounds.width=width;bounds.height=height;bounds.topMargin=top;navCursor.setLayoutParams(bounds);}
-        if(animate&&UiMotion.enabled(this))navCursor.animate().translationX(selected.getLeft()).setDuration(320).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();else navCursor.setTranslationX(selected.getLeft());
-    }
     private void top(String route){history.clear();query="";status="";series="";yearFilter=0;show(route,"");}
     private void push(String route,String id){history.push(new Page(screen,value));if(route.equals("collection")){query="";status="";series="";yearFilter=0;}show(route,id);}
     private void show(String route,String id){
         String priorFocus=RemoteUi.focusKey(getCurrentFocus(),body);if(!priorFocus.isEmpty())focusMemory.put(screen+":"+value,priorFocus);
-        boolean changed=!screen.equals(route)||!value.equals(id);body.animate().cancel();body.setAlpha(1);body.setTranslationY(0);screen=route;value=id;generation++;body.removeAllViews();backdrop.setTranslationY(0);backdrop.setScaleX(1);backdrop.setScaleY(1);blurredBackdrop.setTag(null);blurredBackdrop.setImageDrawable(null);blurredBackdrop.setAlpha(0);backdropDim.setAlpha(0);
-        if(!route.equals("home")&&!route.equals("film")){backdrop.setTag(null);backdrop.setImageDrawable(null);}
-        backdropShade.setBackground(new GradientDrawable(route.equals("film")?GradientDrawable.Orientation.TOP_BOTTOM:GradientDrawable.Orientation.LEFT_RIGHT,route.equals("film")?new int[]{0x50101216,0x08101216,0xc8101216}:new int[]{0xf5101216,0xc0101216,0x99101216}));
-        for(int nav:new int[]{R.id.nav_home,R.id.nav_library,R.id.nav_collections,R.id.nav_watchlist,R.id.nav_settings})findViewById(nav).setSelected(false);
-        int selected=route.equals("home")?R.id.nav_home:route.equals("collections")||route.equals("collection")?R.id.nav_collections:route.equals("watchlist")?R.id.nav_watchlist:route.equals("settings")?R.id.nav_settings:R.id.nav_library;findViewById(selected).setSelected(true);activeNav=selected;final int navOwner=generation;navHost.post(()->{if(generation==navOwner)moveNav(changed);});
+        boolean changed=!screen.equals(route)||!value.equals(id);
+        body.animate().cancel();body.setAlpha(1);body.setTranslationY(0);
+        screen=route;value=id;generation++;body.removeAllViews();
+        backdrop.setTranslationY(0);backdrop.setScaleX(1);backdrop.setScaleY(1);
+        blurredBackdrop.setTag(null);blurredBackdrop.setImageDrawable(null);blurredBackdrop.setAlpha(0);
+        blurredBackdrop.setTranslationY(0);blurredBackdrop.setScaleX(1);blurredBackdrop.setScaleY(1);backdropDim.setAlpha(0);
+        boolean wall=route.equals("library")||route.equals("folder")||route.equals("collection");
+        if(!route.equals("home")&&!route.equals("film")&&!wall)backdrop.reset();
+        else if(wall)backdrop.setTag(null);
+        backdropShade.setBackground(stageShade(route,wall));
+        int selected=route.equals("home")?R.id.nav_home:route.equals("collections")||route.equals("collection")?R.id.nav_collections:route.equals("watchlist")?R.id.nav_watchlist:route.equals("settings")?R.id.nav_settings:R.id.nav_library;
+        navigation.select(findViewById(selected),changed);
         try{
             switch(route){case "home":home();break;case "watchlist":watchlist();break;case "library":case "collection":case "folder":wall();break;case "film":detail(id);break;case "collections":collections();break;case "settings":settings();break;case "search":search();break;case "seasons":seasons();break;case "candidate":candidate();break;default:top("home");}
         }catch(Exception error){LinearLayout content=page("暂时无法显示","");content.addView(text(message(error),18,SECONDARY));content.addView(button("返回首页",()->top("home")));}
         if(changed)UiMotion.enter(body);
-        final int owner=generation;final String restore=searchJustCompleted&&route.equals("search")?"first-result":focusMemory.get(route+":"+id);searchJustCompleted=false;body.post(()->{if(generation==owner&&restore!=null){View target=RemoteUi.keyed(body,restore);if(target!=null)target.requestFocus();}});
+        final int owner=generation;final String restore=searchJustCompleted&&route.equals("search")?"first-result":focusMemory.get(route+":"+id);searchJustCompleted=false;body.post(()->{if(generation==owner&&restore!=null&&!body.isInTouchMode()){View target=RemoteUi.keyed(body,restore);if(target!=null)target.requestFocus();}});
         if(route.equals("home")||route.equals("library"))scheduleRelatedSeries();
+    }
+    private GradientDrawable stageShade(String route,boolean wall){
+        if(route.equals("film"))return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x40101216,0x00101216,0xea101216});
+        if(wall)return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xab101216,0xd7101216,SPACE});
+        return new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xf1101216,0x95101216,0x26101216});
     }
     private void scheduleRelatedSeries(){
         if(disposed||relationWorking||!secrets.exists())return;StringBuilder signature=new StringBuilder(language);for(Library.Item item:library.list("","","","","recent")){if(!Json.text(item.film,"metadataSource").equals("tmdb"))continue;signature.append('|').append(item.id()).append(':').append(Json.text(item.film,"externalId")).append(':').append(item.title()).append(':').append(Json.text(item.film,"originalTitle")).append(':').append(Json.text(item.film,"metadataUpdatedAt"));}
@@ -172,52 +210,182 @@ public final class MainActivity extends Activity {
     private LinearLayout column(){LinearLayout view=new LinearLayout(this);view.setOrientation(LinearLayout.VERTICAL);return view;}
     private LinearLayout row(){LinearLayout view=new LinearLayout(this);view.setOrientation(LinearLayout.HORIZONTAL);return view;}
     private TextView text(String value,int size,int color){TextView view=new TextView(this);view.setText(value);view.setTextSize(Math.max(14,size));view.setTextColor(color);view.setPadding(0,dp(4),0,dp(4));return view;}
-    private GradientDrawable surface(int color,int stroke){GradientDrawable drawable=new GradientDrawable();drawable.setColor(color);drawable.setCornerRadius(dp(6));if(stroke!=0)drawable.setStroke(dp(2),stroke);return drawable;}
+    private GradientDrawable surface(int color,int stroke){return CinemaUi.solid(this,color,8,stroke);}
     private StateListDrawable focusBackground(){StateListDrawable states=new StateListDrawable();states.addState(new int[]{android.R.attr.state_focused},surface(0xff282f3b,ACCENT));states.addState(new int[]{android.R.attr.state_selected},surface(0x301d222c,0));states.addState(new int[]{},surface(0x00101216,0));return states;}
-    private Button button(String label,Runnable action){Button view=new Button(this);view.setAllCaps(false);view.setText(label);view.setTextSize(16);view.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);view.setTextColor(PRIMARY);view.setBackground(focusBackground());view.setPadding(dp(12),dp(8),dp(12),dp(8));view.setMinHeight(dp(44));RemoteUi.button(view);view.setOnClickListener(v->action.run());return view;}
+    private Button button(String label){
+        Button view=new Button(this);
+        view.setAllCaps(false);view.setText(label);view.setTextSize(16);
+        view.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);view.setTextColor(PRIMARY);
+        RemoteUi.button(view);view.setPadding(dp(13),dp(6),dp(13),dp(6));
+        return view;
+    }
+    private Button button(String label,Runnable action){
+        Button view=button(label);
+        view.setOnClickListener(v->action.run());
+        return view;
+    }
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     private LinearLayout page(String title,String eyebrow){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout content=column();content.setPadding(dp(4),dp(12),dp(4),dp(24));scroll.addView(content);body.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
-        TextView heading=text(title,30,PRIMARY);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);content.addView(heading);return content;
+        TextView heading=text(title,32,PRIMARY);heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));content.addView(heading);return content;
     }
     private String meta(Library.Item item){String year=item.film.isNull("year")?"":String.valueOf(item.film.optInt("year"));int runtime=item.film.optInt("runtime");String rating=item.entry.isNull("personalRating")?"":"  ·  ★ "+item.entry.optDouble("personalRating");return year+(runtime>0?"  ·  "+runtime+" 分钟":"")+rating;}
     private static String statusLabel(String status){switch(status){case "watching":return "观看中";case "watched":return "已看完";case "dropped":return "暂不观看";default:return "想看";}}
+    private ImageView cover(){
+        ImageView image=new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackground(CinemaUi.solid(this,CONTENT,CinemaUi.POSTER_RADIUS,0));
+        image.setClipToOutline(true);
+        return image;
+    }
+
     private FrameLayout poster(Library.Item item,int width){
-        FrameLayout frame=new FrameLayout(this);frame.setBackground(surface(CONTENT,0));ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);frame.addView(image,new FrameLayout.LayoutParams(-1,-1));artwork.load(image,Json.text(item.film,"posterPath"),width,width*3/2);
-        TextView label=text(item.title(),13,PRIMARY);label.setBackgroundColor(0xbb101216);label.setMaxLines(2);label.setPadding(dp(7),dp(5),dp(7),dp(5));FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);frame.addView(label,lp);frame.setContentDescription(item.title());return frame;
+        FrameLayout frame=new FrameLayout(this);
+        ImageView image=cover();frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        TextView label=text(item.title(),15,PRIMARY);
+        label.setGravity(Gravity.CENTER);label.setMaxLines(2);
+        label.setPadding(dp(6),dp(6),dp(6),dp(6));
+        frame.addView(label,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
+        posterArtwork(image,label,item,width,width*3/2);
+        frame.setContentDescription(item.title());
+        return frame;
     }
-    private static final class PosterHolder {final ImageView image;final TextView label;PosterHolder(ImageView image,TextView label){this.image=image;this.label=label;}}
-    private View gridPoster(Library.Item item,View recycled){
-        LinearLayout frame=recycled instanceof LinearLayout?(LinearLayout)recycled:null;
-        int columns=posterColumns(),available=body.getWidth()>0?body.getWidth():getResources().getDisplayMetrics().widthPixels-dp(64),cover=Math.max(dp(60),(available-dp(16)-dp(14)*(columns-1))/columns-dp(6)),height=cover*3/2;
-        if(frame==null){frame=column();frame.setPadding(dp(3),dp(3),dp(3),dp(7));frame.setBackground(focusBackground());ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);frame.addView(image,new LinearLayout.LayoutParams(-1,height));TextView label=text("",16,PRIMARY);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);frame.addView(label,new LinearLayout.LayoutParams(-1,dp(54)));frame.setTag(new PosterHolder(image,label));frame.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,height+dp(64)));}
-        PosterHolder holder=(PosterHolder)frame.getTag();holder.label.setText(item.title());artwork.load(holder.image,Json.text(item.film,"posterPath"),cover,height);frame.setScaleX(1);frame.setScaleY(1);frame.setContentDescription(item.title());return frame;
+
+    private void posterArtwork(ImageView image,TextView fallback,Library.Item item,int width,int height){
+        artwork.load(image,Json.text(item.film,"posterPath"),width,height,
+                ready->fallback.setVisibility(ready?View.GONE:View.VISIBLE));
     }
-    private void home(){
-        List<Library.Item> items=library.list("","","","","recent");if(items.isEmpty()){LinearLayout content=page("属于你的私人放映室","MY CINEMA");content.addView(text("搜索一部作品，开始建立电视上的收藏。",18,SECONDARY));content.addView(button("从TMDB添加作品",()->push("search","")));content.addView(button("手动添加",()->manual()));return;}
-        LinearLayout layout=column();body.addView(layout,new FrameLayout.LayoutParams(-1,-1));LinearLayout hero=column();hero.setGravity(Gravity.BOTTOM);hero.setPadding(dp(8),dp(24),dp(8),dp(24));final boolean shortHome=getResources().getDisplayMetrics().heightPixels/getResources().getDisplayMetrics().density<=600;
-        TextView title=text("",34,PRIMARY);title.setId(R.id.hero_title);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setMaxLines(2);
-        TextView metadata=text("",16,SECONDARY),overview=text("",18,PRIMARY);if(shortHome)overview.setVisibility(View.GONE);overview.setMaxLines(2);hero.addView(title);hero.addView(metadata);hero.addView(overview);
-        HorizontalScrollView rail=new HorizontalScrollView(this);rail.setId(R.id.home_rail);rail.setClipToPadding(false);LinearLayout posters=row();posters.setPadding(dp(6),dp(10),dp(6),dp(10));rail.addView(posters);layout.addView(text("最近收藏",14,SECONDARY));layout.addView(rail,new LinearLayout.LayoutParams(-1,dp(shortHome?160:205)));layout.addView(hero,new LinearLayout.LayoutParams(-1,0,1));hero.addView(button("进入这部作品",()->push("film",focusedFilm)));final UiMotion.FocusScroll focusScroll=new UiMotion.FocusScroll(rail);
-        Library.Item initial=items.get(0);for(Library.Item item:items)if(item.id().equals(focusedFilm))initial=item;
-        final Library.Item selected=initial;
-        Done<Library.Item> focus=item->{focusedFilm=item.id();title.setText(item.title());metadata.setText(meta(item)+"  ·  "+statusLabel(item.status()));overview.setText(Json.text(item.film,"overview"));artwork.background(backdrop,item.film);};focus.run(initial);
-        for(int i=0;i<Math.min(items.size(),24);i++){Library.Item item=items.get(i);FrameLayout card=poster(item,shortHome?90:116);card.setFocusable(true);card.setFocusableInTouchMode(true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(shortHome?90:116),dp(shortHome?135:174));lp.setMargins(dp(6),0,dp(6),0);posters.addView(card,lp);
-            StateListDrawable outline=new StateListDrawable();outline.addState(new int[]{android.R.attr.state_focused},surface(Color.TRANSPARENT,ACCENT));outline.addState(new int[]{},surface(Color.TRANSPARENT,0));card.setForeground(outline);
-            card.setOnFocusChangeListener((view,hasFocus)->{UiMotion.focus(view,hasFocus);if(hasFocus){focus.run(item);focusScroll.to(view.getLeft()-dp(170));}});card.setOnClickListener(v->push("film",item.id()));
-            if(item.id().equals(selected.id()))card.post(card::requestFocus);
+
+    private static final class PosterHolder {
+        final FrameLayout art;
+        final ImageView image;
+        final TextView placeholder,title,facts;
+        PosterHolder(FrameLayout art,ImageView image,TextView placeholder,TextView title,TextView facts){
+            this.art=art;this.image=image;this.placeholder=placeholder;this.title=title;this.facts=facts;
         }
     }
-    private int posterColumns(){
-        int available=body.getWidth()>0?body.getWidth():getResources().getDisplayMetrics().widthPixels-dp(64);
-        return Math.max(3,available/dp(getPreferences(0).getBoolean("compactWall",false)?155:196));
+
+    private View gridPoster(Library.Item item,View recycled,int width,boolean compact){
+        LinearLayout card=recycled instanceof LinearLayout?(LinearLayout)recycled:null;
+        int height=width*3/2;
+        if(card==null){
+            card=column();card.setClipChildren(false);
+            card.setPadding(dp(4),dp(4),dp(4),dp(4));
+            FrameLayout art=new FrameLayout(this);
+            ImageView image=cover();art.addView(image,new FrameLayout.LayoutParams(-1,-1));
+            TextView placeholder=text("",15,PRIMARY);placeholder.setGravity(Gravity.CENTER);
+            placeholder.setMaxLines(2);placeholder.setPadding(dp(8),0,dp(8),0);
+            art.addView(placeholder,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
+            card.addView(art,new LinearLayout.LayoutParams(-1,height));
+            TextView title=text("",16,PRIMARY);
+            title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            TextView facts=text("",14,SECONDARY);
+            facts.setSingleLine(true);facts.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if(!compact){card.addView(title);card.addView(facts);}
+            card.setTag(new PosterHolder(art,image,placeholder,title,facts));
+            card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,-2));
+        }
+        PosterHolder holder=(PosterHolder)card.getTag();
+        holder.art.animate().cancel();holder.art.setScaleX(1);holder.art.setScaleY(1);
+        holder.title.setText(item.title());holder.placeholder.setText(item.title());
+        holder.facts.setText(meta(item));
+        posterArtwork(holder.image,holder.placeholder,item,width,height);
+        card.setContentDescription(item.title());
+        return card;
     }
+    private void home(){
+        List<Library.Item> items=library.list("","","","","recent");
+        if(items.isEmpty()){
+            backdrop.reset();
+            LinearLayout content=page("属于你的私人放映室","");
+            content.addView(text("搜索一部作品，开始建立电视上的收藏。",18,SECONDARY));
+            Button start=button("从TMDB添加作品",()->push("search",""));CinemaUi.primary(start);
+            content.addView(start,new LinearLayout.LayoutParams(-2,dp(48)));
+            content.addView(button("手动添加",this::manual));
+            return;
+        }
+        LinearLayout layout=column();body.addView(layout,new FrameLayout.LayoutParams(-1,-1));
+        boolean shortHome=getResources().getConfiguration().screenHeightDp<=470;
+        LinearLayout hero=column();hero.setGravity(Gravity.BOTTOM);
+        hero.setPadding(0,dp(12),0,dp(shortHome?14:34));
+        int copyWidth=Math.min(660,getResources().getConfiguration().screenWidthDp-50);
+        TextView title=text("",shortHome?30:48,PRIMARY);
+        title.setId(R.id.hero_title);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView original=text("",17,SECONDARY),metadata=text("",16,0xffc0c8d5),overview=text("",17,PRIMARY);
+        overview.setMaxLines(2);overview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        hero.addView(title);
+        if(!shortHome)hero.addView(original);
+        hero.addView(metadata);if(!shortHome)hero.addView(overview);
+        HorizontalScrollView rail=new HorizontalScrollView(this);
+        rail.setId(R.id.home_rail);rail.setClipToPadding(false);
+        rail.setHorizontalScrollBarEnabled(false);
+        LinearLayout posters=row();posters.setPadding(dp(5),dp(9),dp(5),dp(8));
+        posters.setClipChildren(false);
+        rail.addView(posters);
+        TextView railTitle=text("最近收藏",14,0xffc0c8d5);
+        railTitle.setPadding(0,dp(9),0,dp(4));layout.addView(railTitle);
+        int posterWidth=shortHome?62:108;
+        layout.addView(rail,new LinearLayout.LayoutParams(-1,dp(posterWidth*3/2+22)));
+        layout.addView(hero,new LinearLayout.LayoutParams(dp(copyWidth),0,1));
+        Button open=button("进入这部作品",()->push("film",focusedFilm));CinemaUi.primary(open);
+        LinearLayout.LayoutParams actionBounds=new LinearLayout.LayoutParams(-2,dp(48));
+        actionBounds.topMargin=dp(8);hero.addView(open,actionBounds);
+        UiMotion.FocusScroll focusScroll=new UiMotion.FocusScroll(rail);
+        List<Library.Item> recent=items.subList(0,Math.min(items.size(),24));
+        Library.Item initial=recent.get(0);
+        for(Library.Item item:recent)if(item.id().equals(focusedFilm))initial=item;
+        final Library.Item selected=initial;
+        Done<Library.Item> focus=item->{
+            focusedFilm=item.id();title.setText(item.title());
+            String alt=Json.text(item.film,"originalTitle");
+            original.setText(alt);original.setVisibility(alt.isEmpty()||alt.equals(item.title())?View.GONE:View.VISIBLE);
+            metadata.setText(meta(item)+"  ·  "+statusLabel(item.status()));
+            overview.setText(Json.text(item.film,"overview"));
+            overview.setVisibility(overview.length()==0?View.GONE:View.VISIBLE);
+            artwork.background(backdrop,item.film);
+        };
+        focus.run(initial);
+        for(Library.Item item:recent){
+            FrameLayout card=poster(item,posterWidth);card.setFocusable(true);card.setFocusableInTouchMode(true);
+            LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(dp(posterWidth),dp(posterWidth*3/2));
+            bounds.setMarginEnd(dp(11));posters.addView(card,bounds);
+            StateListDrawable outline=new StateListDrawable();
+            outline.addState(new int[]{android.R.attr.state_focused},surface(Color.TRANSPARENT,ACCENT));
+            outline.addState(new int[]{android.R.attr.state_selected},surface(Color.TRANSPARENT,0x78f8fcff));
+            outline.addState(new int[]{},surface(Color.TRANSPARENT,0));card.setForeground(outline);
+            card.setSelected(item.id().equals(selected.id()));
+            card.setOnFocusChangeListener((view,hasFocus)->{
+                UiMotion.focus(card.getChildAt(0),hasFocus);
+                if(hasFocus){
+                    for(int i=0;i<posters.getChildCount();i++)posters.getChildAt(i).setSelected(posters.getChildAt(i)==view);
+                    focus.run(item);focusScroll.to(view.getLeft()-dp(170));
+                }
+            });
+            card.setOnClickListener(v->{focus.run(item);push("film",item.id());});
+            if(item.id().equals(selected.id())&&!body.isInTouchMode())card.post(card::requestFocus);
+        }
+    }
+
+    private int posterColumns(){
+        return Math.max(2,wallWidth()/dp(getPreferences(0).getBoolean("compactWall",false)?148:200));
+    }
+
+    private int wallWidth(){
+        return body.getWidth()>0?body.getWidth():dp(getResources().getConfiguration().screenWidthDp-(getResources().getConfiguration().screenWidthDp<640?32:64));
+    }
+
+    private int posterWidth(int columns){
+        return (wallWidth()-dp(16)-dp(14)*(columns-1))/columns-dp(8);
+    }
+
     private void chooseWallSort(){choose("排序",new String[]{"最近收藏","最早收藏","标题 A→Z","标题 Z→A","年份新→旧","年份旧→新","评分高→低"},n->{sort=new String[]{"recent","collected_asc","title_asc","title_desc","year_desc","year_asc","rating"}[n];show(screen,value);});}
     private static final class QueueHolder {TextView number,meta;ImageView image;Button title,watching,watched;}
     private String watchFocus="";
     private void watchlist(){
         LinearLayout layout=column();layout.setPadding(dp(4),dp(8),dp(4),0);body.addView(layout,new FrameLayout.LayoutParams(-1,-1));layout.addView(text("想看清单",28,PRIMARY));
-        LinearLayout tools=row();tools.addView(button("搜索",this::searchCollection));tools.addView(button("排序",this::chooseWallSort));tools.addView(button("筛选",()->choose("筛选",new String[]{"年份","系列","清除筛选"},n->{if(n==0)chooseYear();else if(n==1)chooseSeries();else{query="";series="";yearFilter=0;show("watchlist","");}})));layout.addView(tools);
+        LinearLayout tools=row();tools.setBackground(CinemaUi.glass(this,false,18));tools.addView(button("搜索",this::searchCollection));tools.addView(button("排序",this::chooseWallSort));tools.addView(button("筛选",()->choose("筛选",new String[]{"年份","系列","清除筛选"},n->{if(n==0)chooseYear();else if(n==1)chooseSeries();else{query="";series="";yearFilter=0;show("watchlist","");}})));layout.addView(tools,new LinearLayout.LayoutParams(-2,dp(54)));
         final List<Library.Item> items=library.list(query,"want","",series,sort,yearFilter);layout.addView(text(items.size()+" 部作品，留给下一次观影。",16,SECONDARY));
         if(items.isEmpty()){watchFocus="";layout.addView(text("想看的作品会出现在这里。",18,SECONDARY));Button empty=button("浏览影视库",()->top("library"));empty.setTag(R.id.remote_focus_key,"watch:empty");layout.addView(empty);empty.post(empty::requestFocus);return;}
         android.widget.ListView list=new android.widget.ListView(this);list.setId(R.id.watchlist_list);list.setItemsCanFocus(true);list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(12));
@@ -228,8 +396,8 @@ public final class MainActivity extends Activity {
                 if(row==null){
                     holder=new QueueHolder();row=row();row.setPadding(dp(8),dp(8),dp(8),dp(8));holder.number=text("",16,SECONDARY);row.addView(holder.number,new LinearLayout.LayoutParams(dp(40),-2));
                     holder.image=new ImageView(MainActivity.this);holder.image.setScaleType(ImageView.ScaleType.CENTER_CROP);row.addView(holder.image,new LinearLayout.LayoutParams(dp(68),dp(102)));
-                    LinearLayout copy=column();copy.setPadding(dp(12),0,dp(12),0);holder.title=button("",()->{});holder.title.setTextSize(20);holder.title.setMaxLines(2);holder.title.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(holder.title);holder.meta=text("",16,SECONDARY);copy.addView(holder.meta);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-                    holder.watching=button("标记在看",()->{});holder.watched=button("已看完",()->{});row.addView(holder.watching);row.addView(holder.watched);row.setTag(holder);
+                    LinearLayout copy=column();copy.setPadding(dp(12),0,dp(12),0);holder.title=button("");holder.title.setTextSize(20);holder.title.setMaxLines(2);holder.title.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(holder.title);holder.meta=text("",16,SECONDARY);copy.addView(holder.meta);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+                    holder.watching=button("标记在看");holder.watched=button("已看完");row.addView(holder.watching);row.addView(holder.watched);row.setTag(holder);
                 }else holder=(QueueHolder)row.getTag();
                 Library.Item item=items.get(n);holder.number.setText(String.format(java.util.Locale.ROOT,"%02d",n+1));holder.title.setText(item.title());holder.title.setContentDescription("查看 "+item.title());holder.title.setTag(R.id.remote_focus_key,"watch:"+item.id()+":open");holder.title.setOnClickListener(v->{focusedFilm=item.id();push("film",item.id());});
                 holder.meta.setText((item.film.isNull("year")?"":item.film.optInt("year")+"  ")+(Json.text(item.film,"mediaType").equals("tv")?"剧集":"电影"));artwork.load(holder.image,Json.text(item.film,"posterPath"),68,102);
@@ -244,40 +412,250 @@ public final class MainActivity extends Activity {
         Library.Item next=index+1<items.size()?items.get(index+1):index>0?items.get(index-1):null;focusedFilm=next==null?"":next.id();watchFocus=next==null?"":"watch:"+next.id()+":"+state;show("watchlist","");
     }
     private void wall(){
-        boolean watch=screen.equals("watchlist"),collection=screen.equals("collection");String collectionId=collection?value:"";
-        String name=watch?"想看":collection?collectionName(collectionId):screen.equals("folder")?"系列文件夹":"全部收藏";
-        LinearLayout layout=column();layout.setPadding(dp(4),dp(8),dp(4),0);body.addView(layout,new FrameLayout.LayoutParams(-1,-1));layout.addView(text(name,28,PRIMARY));
-        LinearLayout tools=row();tools.addView(button("搜索",this::searchCollection));if(!watch)tools.addView(button(status.isEmpty()?"全部状态":statusLabel(status),()->choose("观看状态",new String[]{"全部状态","想看","观看中","已看完","暂不观看"},n->{status=new String[]{"","want","watching","watched","dropped"}[n];show(screen,value);})));tools.addView(button(yearFilter==0?"全部年份":String.valueOf(yearFilter),this::chooseYear));tools.addView(button(series.isEmpty()?"全部系列":"切换系列",this::chooseSeries));tools.addView(button("排序",()->choose("排序",new String[]{"最近收藏","最早收藏","标题 A→Z","标题 Z→A","年份新→旧","年份旧→新","评分高→低"},n->{sort=new String[]{"recent","collected_asc","title_asc","title_desc","year_desc","year_asc","rating"}[n];show(screen,value);})));if(collection)tools.addView(button("编辑专题",()->editCollection(value)));tools.addView(button(getPreferences(0).getBoolean("folderView",false)?"切换海报墙":"系列文件夹",()->{getPreferences(0).edit().putBoolean("folderView",!getPreferences(0).getBoolean("folderView",false)).apply();if(screen.equals("folder"))top("library");else show(screen,value);}));tools.addView(button("更多操作",()->choose("收藏整理",new String[]{"添加作品","媒体源","整理文件夹","切换海报密度"},n->{if(n==0)push("search","");else if(n==1)mediaSources();else if(n==2)organizeFolders();else{getPreferences(0).edit().putBoolean("compactWall",!getPreferences(0).getBoolean("compactWall",false)).apply();show(screen,value);}})));HorizontalScrollView toolScroll=new HorizontalScrollView(this);toolScroll.setHorizontalScrollBarEnabled(false);toolScroll.addView(tools);layout.addView(toolScroll);
-        List<Library.Item> items=library.list(query,watch?"want":status,collectionId,series,sort,yearFilter);FranchiseFolders folders=new FranchiseFolders(this);if(screen.equals("folder")){List<Library.Item> inside=new ArrayList<>();for(Library.Item item:items)if(folders.key(item).equals(value))inside.add(item);items=inside;}
-        final List<Library.Item> visible=items;
-        if(getPreferences(0).getBoolean("folderView",false)&&!screen.equals("folder")&&!watch&&!collection&&!items.isEmpty()){folderWall(layout,folders.groups(items));return;}
-        layout.addView(text(items.size()+" 部作品",14,SECONDARY));
-        if(items.isEmpty()){layout.addView(text("没有符合条件的作品。",18,SECONDARY));layout.addView(button("清除筛选",()->{query="";status="";series="";yearFilter=0;show(screen,value);}));layout.addView(button("手动添加",this::manual));return;}
-        GridView grid=new GridView(this);grid.setId(R.id.library_grid);grid.setTag(R.id.remote_focus_key,"poster-grid");grid.setFocusableInTouchMode(true);grid.setNumColumns(posterColumns());grid.setHorizontalSpacing(dp(14));grid.setVerticalSpacing(dp(14));grid.setSelector(surface(0x208ab4ff,ACCENT));grid.setDrawSelectorOnTop(true);grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setPadding(dp(4),dp(6),dp(4),dp(6));
-        grid.setAdapter(new BaseAdapter(){public int getCount(){return visible.size();}public Object getItem(int p){return visible.get(p);}public long getItemId(int p){return p;}public View getView(int p,View convert,ViewGroup parent){return gridPoster(visible.get(p),convert);}});
-        final View[] lastFocus={null};grid.setOnItemClickListener((parent,view,position,id)->{focusedFilm=visible.get(position).id();push("film",focusedFilm);});grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View view,int position,long id){focusedFilm=visible.get(position).id();if(lastFocus[0]!=view){UiMotion.focus(lastFocus[0],false);UiMotion.focus(view,true);lastFocus[0]=view;}}public void onNothingSelected(android.widget.AdapterView<?> p){}});
-        layout.addView(grid,new LinearLayout.LayoutParams(-1,0,1));int selected=0;for(int i=0;i<items.size();i++)if(items.get(i).id().equals(focusedFilm))selected=i;grid.setSelection(selected);grid.post(grid::requestFocus);
+        boolean collection=screen.equals("collection"),inside=screen.equals("folder");
+        String collectionId=collection?value:"";
+        FranchiseFolders groups=new FranchiseFolders(this);
+        List<Library.Item> items=library.list(query,status,collectionId,series,sort,yearFilter);
+        String heading=collection?collectionName(collectionId):"全部收藏";
+        if(inside){
+            List<Library.Item> members=new ArrayList<>();
+            for(Library.Item item:items)if(groups.key(item).equals(value))members.add(item);
+            items=members;
+            for(FranchiseFolders.Folder group:groups.groups(items))if(group.key.equals(value))heading=FolderTitle.label(group.title);
+        }
+        LinearLayout layout=column();layout.setPadding(0,dp(9),0,0);
+        body.addView(layout,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout headingRow=row();headingRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=text(heading,32,PRIMARY);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headingRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if(collection)headingRow.addView(button("编辑专题",()->editCollection(value)));
+        if(inside)headingRow.addView(button("返回系列文件夹",this::onBackPressed));
+        layout.addView(headingRow);
+
+        LinearLayout tools=row();tools.setGravity(Gravity.CENTER_VERTICAL);tools.setPadding(0,0,dp(6),0);
+        HorizontalScrollView toolScroll=new HorizontalScrollView(this);
+        toolScroll.setHorizontalScrollBarEnabled(false);toolScroll.addView(tools);layout.addView(toolScroll);
+        LinearLayout search=row();
+        search.setBackground(CinemaUi.glass(this,false,18));
+        Button searchButton=button("搜索",this::searchCollection);
+        searchButton.setContentDescription(query.isEmpty()?"搜索收藏":"搜索收藏，当前关键词："+query);
+        searchButton.setNextFocusDownId(R.id.library_grid);
+        search.addView(searchButton,new LinearLayout.LayoutParams(dp(88),dp(50)));
+        addTool(tools,search);
+
+        boolean topLevel=!collection&&!inside;
+        List<Library.Item> visible=items;
+        TextView count=text("",14,SECONDARY);
+        FrameLayout results=new FrameLayout(this);results.setId(R.id.library_results);
+        if(topLevel){
+            SegmentBar modes=new SegmentBar(this,R.id.library_view_cursor);
+            Button wall=button("海报墙"),folders=button("系列文件夹");
+            wall.setId(R.id.library_view_wall);folders.setId(R.id.library_view_folders);
+            wall.setNextFocusDownId(R.id.library_grid);folders.setNextFocusDownId(R.id.library_grid);
+            modes.add(wall,dp(114));modes.add(folders,dp(114));
+            addTool(tools,modes);
+            modes.select(folderView()?folders:wall,false);
+            wall.setOnClickListener(v->changeWallMode(false,modes,wall,results,count,visible,groups));
+            folders.setOnClickListener(v->changeWallMode(true,modes,folders,results,count,visible,groups));
+        }
+
+        LinearLayout filters=row();filters.setBackground(CinemaUi.glass(this,false,18));
+        Button filterStatus=button(status.isEmpty()?"全部状态":statusLabel(status));
+        filterStatus.setTag(R.id.remote_focus_key,"wall-status");
+        filterStatus.setOnClickListener(v->RemoteUi.menu(filterStatus,new String[]{"全部状态","想看","观看中","已看完","暂不观看"},n->{
+            status=new String[]{"","want","watching","watched","dropped"}[n];show(screen,value);
+        }));
+        Button year=button(yearFilter==0?"全部年份":String.valueOf(yearFilter));
+        year.setTag(R.id.remote_focus_key,"wall-year");year.setOnClickListener(v->chooseYear(year));
+        Button seriesFilter=button(series.isEmpty()?"全部系列":"切换系列");
+        seriesFilter.setTag(R.id.remote_focus_key,"wall-series");seriesFilter.setOnClickListener(v->chooseSeries(seriesFilter));
+        Button sortButton=button("排序");
+        sortButton.setOnClickListener(v->RemoteUi.menu(sortButton,new String[]{"最近收藏","最早收藏","标题 A→Z","标题 Z→A","年份新→旧","年份旧→新","评分高→低"},n->{
+            sort=new String[]{"recent","collected_asc","title_asc","title_desc","year_desc","year_asc","rating"}[n];show(screen,value);
+        }));
+        filters.addView(filterStatus);filters.addView(year);filters.addView(seriesFilter);filters.addView(sortButton);
+        addTool(tools,filters);
+        LinearLayout actions=row();actions.setBackground(CinemaUi.glass(this,false,18));
+        Button density=button("仅海报");
+        density.setSelected(compactWall());density.setNextFocusDownId(R.id.library_grid);
+        density.setOnClickListener(v->{
+            getPreferences(0).edit().putBoolean("compactWall",!compactWall()).apply();
+            density.setSelected(compactWall());fillWall(results,count,visible,groups,topLevel&&folderView(),true);
+        });
+        actions.addView(density);
+        Button more=button("更多操作");
+        more.setOnClickListener(v->RemoteUi.menu(more,new String[]{"添加作品","媒体源","整理文件夹","补全收藏图片"},n->{
+            if(n==0)push("search","");else if(n==1)mediaSources();else if(n==2)organizeFolders();else fillArtwork();
+        }));
+        actions.addView(more);
+        addTool(tools,actions);
+        count.setPadding(0,dp(8),0,dp(3));layout.addView(count);
+        layout.addView(results,new LinearLayout.LayoutParams(-1,0,1));
+        fillWall(results,count,visible,groups,topLevel&&folderView(),false);
     }
-    private void folderWall(LinearLayout layout,List<FranchiseFolders.Folder> folders){
-        layout.addView(text(folders.size()+" 个文件夹与独立作品 · 衍生作品可通过整理文件夹合并",12,SECONDARY));GridView grid=new GridView(this);grid.setId(R.id.library_grid);grid.setTag(R.id.remote_focus_key,"poster-grid");grid.setNumColumns(Math.max(3,getResources().getDisplayMetrics().widthPixels/dp(230)));grid.setHorizontalSpacing(dp(24));grid.setVerticalSpacing(dp(24));grid.setSelector(surface(0x208ab4ff,ACCENT));grid.setDrawSelectorOnTop(true);
-        grid.setAdapter(new BaseAdapter(){public int getCount(){return folders.size();}public Object getItem(int n){return folders.get(n);}public long getItemId(int n){return n;}public View getView(int n,View recycled,ViewGroup parent){FranchiseFolders.Folder folder=folders.get(n);LinearLayout card=column();FrameLayout covers=new FrameLayout(MainActivity.this);for(int i=Math.min(3,folder.items.size())-1;i>=0;i--){FrameLayout poster=poster(folder.items.get(i),128);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(128),dp(192));lp.leftMargin=dp(15+i*18);lp.topMargin=dp(8+i*3);poster.setRotation(i==0?0:i==1?5:-5);covers.addView(poster,lp);}card.addView(covers,new LinearLayout.LayoutParams(-1,dp(220)));card.addView(text(FolderTitle.label(folder.title),17,PRIMARY));card.addView(text(folder.items.size()+" 部 · "+(folder.standalone?"独立作品":"打开文件夹"),12,SECONDARY));card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,dp(305)));return card;}});
-        final View[] lastFocus={null};grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){if(lastFocus[0]!=view){UiMotion.focus(lastFocus[0],false);UiMotion.focus(view,true);lastFocus[0]=view;}}public void onNothingSelected(android.widget.AdapterView<?> parent){}});
-        grid.setOnItemClickListener((parent,view,n,id)->{FranchiseFolders.Folder folder=folders.get(n);focusedFolder=folder.key;push(folder.standalone?"film":"folder",folder.standalone?folder.items.get(0).id():folder.key);});layout.addView(grid,new LinearLayout.LayoutParams(-1,0,1));for(int i=0;i<folders.size();i++)if(folders.get(i).key.equals(focusedFolder))grid.setSelection(i);grid.post(grid::requestFocus);
+
+    private void addTool(LinearLayout toolbar,View group){
+        LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-2,dp(54));
+        bounds.setMarginEnd(dp(8));toolbar.addView(group,bounds);
+    }
+
+    private boolean folderView(){return getPreferences(0).getBoolean("folderView",false);}
+    private boolean compactWall(){return getPreferences(0).getBoolean("compactWall",false);}
+
+    private void changeWallMode(boolean folders,SegmentBar modes,Button button,FrameLayout results,TextView count,
+                                List<Library.Item> items,FranchiseFolders groups){
+        if(folders==folderView())return;
+        getPreferences(0).edit().putBoolean("folderView",folders).apply();
+        modes.select(button,true);
+        fillWall(results,count,items,groups,folders,true);
+    }
+
+    private void fillWall(FrameLayout results,TextView count,List<Library.Item> items,FranchiseFolders groups,boolean folders,boolean animate){
+        results.removeAllViews();
+        count.setText(items.size()+" 部作品");
+        if(items.isEmpty()){
+            backdrop.setTag(null);
+            backdrop.present(null);
+            LinearLayout empty=column();results.addView(empty,new FrameLayout.LayoutParams(-1,-2));
+            empty.addView(text("没有符合条件的作品。",18,SECONDARY));
+            empty.addView(button("清除筛选",()->{query="";status="";series="";yearFilter=0;show(screen,value);}));
+            empty.addView(button("手动添加",this::manual));
+        }else if(folders){
+            List<FranchiseFolders.Folder> grouped=groups.groups(items);
+            count.setText(grouped.size()+" 个文件夹与独立作品");
+            folderWall(results,grouped,!animate);
+        }else posterWall(results,items,!animate);
+        results.animate().cancel();
+        results.setAlpha(animate&&UiMotion.enabled(this)?.90f:1f);
+        if(results.getAlpha()<1)results.animate().alpha(1).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+    }
+
+    private GridView wallGrid(int columns){
+        GridView grid=new GridView(this);
+        grid.setId(R.id.library_grid);grid.setTag(R.id.remote_focus_key,"poster-grid");
+        grid.setFocusableInTouchMode(true);grid.setNumColumns(columns);
+        grid.setHorizontalSpacing(dp(14));grid.setVerticalSpacing(dp(14));
+        grid.setSelector(surface(0x0a8ab4ff,ACCENT));grid.setDrawSelectorOnTop(true);
+        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setPadding(dp(8),dp(7),dp(8),dp(12));
+        grid.setClipToPadding(false);grid.setVerticalScrollBarEnabled(false);
+        return grid;
+    }
+
+    private void posterWall(FrameLayout results,List<Library.Item> items,boolean giveFocus){
+        int columns=posterColumns(),width=posterWidth(columns);boolean compact=compactWall();
+        GridView grid=wallGrid(columns);
+        grid.setAdapter(new BaseAdapter(){
+            public int getCount(){return items.size();}
+            public Object getItem(int p){return items.get(p);}
+            public long getItemId(int p){return p;}
+            public View getView(int p,View convert,ViewGroup parent){return gridPoster(items.get(p),convert,width,compact);}
+        });
+        int selection=0;
+        for(int i=0;i<items.size();i++)if(items.get(i).id().equals(focusedFilm))selection=i;
+        artwork.background(backdrop,items.get(selection).film);
+        final View[] last={null};
+        grid.setOnItemClickListener((parent,view,position,id)->{
+            focusedFilm=items.get(position).id();push("film",focusedFilm);
+        });
+        grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> p,View view,int position,long id){
+                Library.Item item=items.get(position);focusedFilm=item.id();artwork.background(backdrop,item.film);
+                View cover=view==null?null:((PosterHolder)view.getTag()).art;
+                if(cover!=last[0]){UiMotion.focus(last[0],false);UiMotion.focus(cover,true);last[0]=cover;}
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+        });
+        mountGrid(results,grid,selection,giveFocus);
+    }
+
+    private void folderWall(FrameLayout results,List<FranchiseFolders.Folder> folders,boolean giveFocus){
+        int columns=Math.max(2,wallWidth()/dp(230)),width=posterWidth(columns);
+        GridView grid=wallGrid(columns);
+        grid.setAdapter(new BaseAdapter(){
+            public int getCount(){return folders.size();}
+            public Object getItem(int n){return folders.get(n);}
+            public long getItemId(int n){return n;}
+            public View getView(int n,View recycled,ViewGroup parent){
+                FranchiseFolders.Folder folder=folders.get(n);
+                LinearLayout card=column();card.setPadding(dp(4),dp(4),dp(4),dp(4));
+                FrameLayout covers=new FrameLayout(MainActivity.this);
+                covers.setClipChildren(false);
+                int size=folder.standalone?width:Math.round(width*.83f);
+                for(int i=Math.min(3,folder.items.size())-1;i>=0;i--){
+                    FrameLayout poster=poster(folder.items.get(i),size);
+                    int inset=Math.round((width-size)*i*.46f);
+                    FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(size,size*3/2,Gravity.LEFT|Gravity.BOTTOM);
+                    bounds.leftMargin=inset;bounds.bottomMargin=dp(4*i);
+                    if(i>0)poster.setAlpha(1f-.10f*i);
+                    covers.addView(poster,bounds);
+                }
+                card.addView(covers,new LinearLayout.LayoutParams(-1,width*3/2));
+                String name=FolderTitle.label(folder.title);
+                TextView label=text(name,17,PRIMARY);
+                label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                card.addView(label);
+                String facts=folder.standalone?meta(folder.items.get(0)):folder.items.size()+" 部作品";
+                card.addView(text(facts,14,SECONDARY));card.setContentDescription(name+" "+facts);
+                card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,-2));
+                return card;
+            }
+        });
+        int selection=0;
+        for(int i=0;i<folders.size();i++)if(folders.get(i).key.equals(focusedFolder))selection=i;
+        artwork.background(backdrop,folders.get(selection).items.get(0).film);
+        grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> p,View view,int index,long id){
+                FranchiseFolders.Folder folder=folders.get(index);focusedFolder=folder.key;
+                artwork.background(backdrop,folder.items.get(0).film);
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+        });
+        grid.setOnItemClickListener((parent,view,index,id)->{
+            FranchiseFolders.Folder folder=folders.get(index);focusedFolder=folder.key;
+            push(folder.standalone?"film":"folder",folder.standalone?folder.items.get(0).id():folder.key);
+        });
+        mountGrid(results,grid,selection,giveFocus);
+    }
+
+    private void mountGrid(FrameLayout results,GridView grid,int selection,boolean giveFocus){
+        results.addView(grid,new FrameLayout.LayoutParams(-1,-1));
+        grid.setSelection(selection);
+        if(giveFocus&&!body.isInTouchMode())grid.post(()->{if(grid.isAttachedToWindow())grid.requestFocus();});
     }
     private void organizeFolders(){organizeFolders(true);}
     private void organizeFolders(boolean grouped){List<Library.Item> items=library.list("","","","","recent");if(items.isEmpty()){toast("先添加作品。");return;}LinkedHashMap<String,List<Library.Item>> groups=new LinkedHashMap<>();for(Library.Item item:items){String key=grouped&&!item.seriesKey().isEmpty()?item.seriesKey():"film:"+item.id();if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(item);}List<List<Library.Item>> rows=new ArrayList<>(groups.values());String[] labels=new String[rows.size()];boolean[] selected=new boolean[rows.size()];for(int i=0;i<rows.size();i++){Library.Item item=rows.get(i).get(0);labels[i]=(grouped&&!item.seriesTitle().isEmpty()?FolderTitle.label(item.seriesTitle()):item.title())+" · "+rows.get(i).size()+" 部";}AlertDialog dialog=new AlertDialog.Builder(this).setTitle(grouped?"按系列选择 · 一次选中所有季":"逐部选择作品").setMultiChoiceItems(labels,selected,(d,n,on)->selected[n]=on).setNeutralButton(grouped?"逐部选择":"按系列选择",(d,n)->organizeFolders(!grouped)).setNegativeButton("取消",null).setPositiveButton("选择文件夹",(d,n)->{List<String> ids=new ArrayList<>();Library.Item first=null;for(int i=0;i<rows.size();i++)if(selected[i])for(Library.Item item:rows.get(i)){ids.add(item.id());if(first==null)first=item;}if(first==null){toast("请选择作品。");return;}folderDestination(ids,first,items);}).create();dialog.setOnShowListener(d->RemoteUi.listFocus(dialog,0));dialog.show();}
     private void folderDestination(List<String> ids,Library.Item first,List<Library.Item> items){String suggested=(first.seriesTitle().isEmpty()?first.title():first.seriesTitle());if(suggested.length()>90)suggested=suggested.substring(0,90);if(!suggested.endsWith("宇宙"))suggested+="宇宙";final String suggestion=suggested;List<String> names=new ArrayList<>(),titles=new ArrayList<>();names.add("直接创建："+suggestion);for(FranchiseFolders.Folder folder:new FranchiseFolders(this).groups(items))if(!folder.standalone&&!titles.contains(folder.title))titles.add(folder.title);for(String name:titles)names.add("放入："+FolderTitle.label(name));names.add("移出影视宇宙（保留原系列）");names.add("自定义文件夹名称");choose("选择文件夹 · 无需输入名称",names.toArray(new String[0]),n->{if(n==0)assignFolder(ids,suggestion,items);else if(n<=titles.size())assignFolder(ids,titles.get(n-1),items);else if(n==titles.size()+1){library.clearFranchise(ids);show(screen,value);}else input("文件夹名称",suggestion,title->assignFolder(ids,title,items));});}
     private void assignFolder(List<String> ids,String title,List<Library.Item> items){try{FranchiseFolders folders=new FranchiseFolders(this);library.assignFranchise(ids,folders.assignmentKey(title,items),title);show(screen,value);toast("已放入同一文件夹，原系列与个人记录保留。");}catch(Exception error){toast(message(error));}}
     private String collectionName(String id){for(JSONObject group:library.collections())if(Json.text(group,"id").equals(id))return Json.text(group,"name");return "专题";}
-    private void chooseSeries(){LinkedHashMap<String,String> options=new LinkedHashMap<>();options.put("","全部系列");for(Library.Item item:library.list("","","","","recent"))if(!item.seriesKey().isEmpty())options.put(item.seriesKey(),FolderTitle.label(item.seriesTitle()));List<String> keys=new ArrayList<>(options.keySet());choose("按系列筛选",options.values().toArray(new String[0]),n->{series=keys.get(n);show(screen,value);});}
-    private void chooseYear(){TreeSet<Integer> years=new TreeSet<>(Collections.reverseOrder());for(Library.Item item:library.list("","","","","recent")){int year=item.film.optInt("year",0);if(year>0)years.add(year);}List<Integer> values=new ArrayList<>();values.add(0);values.addAll(years);String[] labels=new String[values.size()];for(int i=0;i<labels.length;i++)labels[i]=i==0?"全部年份":String.valueOf(values.get(i));choose("按年份筛选",labels,n->{yearFilter=values.get(n);show(screen,value);});}
+    private void chooseSeries(){chooseSeries(null);}
+    private void chooseSeries(View anchor){LinkedHashMap<String,String> options=new LinkedHashMap<>();options.put("","全部系列");for(Library.Item item:library.list("","","","","recent"))if(!item.seriesKey().isEmpty())options.put(item.seriesKey(),FolderTitle.label(item.seriesTitle()));List<String> keys=new ArrayList<>(options.keySet());String[] labels=options.values().toArray(new String[0]);if(anchor==null)choose("按系列筛选",labels,n->{series=keys.get(n);show(screen,value);});else RemoteUi.menu(anchor,labels,n->{series=keys.get(n);show(screen,value);});}
+    private void chooseYear(){chooseYear(null);}
+    private void chooseYear(View anchor){TreeSet<Integer> years=new TreeSet<>(Collections.reverseOrder());for(Library.Item item:library.list("","","","","recent")){int year=item.film.optInt("year",0);if(year>0)years.add(year);}List<Integer> values=new ArrayList<>();values.add(0);values.addAll(years);String[] labels=new String[values.size()];for(int i=0;i<labels.length;i++)labels[i]=i==0?"全部年份":String.valueOf(values.get(i));if(anchor==null)choose("按年份筛选",labels,n->{yearFilter=values.get(n);show(screen,value);});else RemoteUi.menu(anchor,labels,n->{yearFilter=values.get(n);show(screen,value);});}
     private void detail(String id){
         Library.Item item=library.get(id);artwork.background(backdrop,item.film);artwork.blurredBackground(blurredBackdrop,item.film);
         CinemaScrollView scroll=new CinemaScrollView(this);scroll.setId(R.id.detail_scroll);scroll.setFillViewport(true);LinearLayout whole=column();scroll.addView(whole);body.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
-        final int heroHeight=Math.max(dp(440),Math.round((body.getHeight()>0?body.getHeight():getResources().getDisplayMetrics().heightPixels-dp(80))*.94f));
-        FrameLayout hero=new FrameLayout(this);hero.setId(R.id.detail_hero);whole.addView(hero,new LinearLayout.LayoutParams(-1,heroHeight));LinearLayout header=row(),copy=column();header.setGravity(Gravity.BOTTOM);header.setPadding(dp(8),0,dp(8),dp(24));FrameLayout.LayoutParams headerBounds=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);hero.addView(header,headerBounds);
-        FrameLayout poster=poster(item,102);LinearLayout.LayoutParams artParams=new LinearLayout.LayoutParams(dp(102),dp(153));artParams.setMargins(0,0,dp(24),0);header.addView(poster,artParams);header.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-        copy.addView(text(item.film.optString("mediaType").equals("tv")?"SERIES":"FILM",11,SECONDARY));TextView heading=text(item.title(),34,PRIMARY);heading.setId(R.id.detail_title);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);heading.setMaxLines(3);copy.addView(heading);copy.addView(text(Json.text(item.film,"originalTitle"),14,SECONDARY));copy.addView(text(meta(item)+"  ·  "+statusLabel(item.status()),15,SECONDARY));
+        boolean shortStage=getResources().getConfiguration().screenHeightDp<=470;
+        int usable=body.getHeight()>0?body.getHeight():dp(getResources().getConfiguration().screenHeightDp-84);
+        final int heroHeight=Math.max(dp(260),Math.round(usable*.94f));
+        scroll.setVerticalScrollBarEnabled(false);
+        FrameLayout hero=new FrameLayout(this);hero.setId(R.id.detail_hero);
+        whole.addView(hero,new LinearLayout.LayoutParams(-1,heroHeight));
+        LinearLayout header=row(),copy=column();
+        header.setGravity(Gravity.BOTTOM);header.setPadding(0,0,0,dp(shortStage?14:28));
+        hero.addView(header,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        int posterWidth=shortStage?78:122;
+        FrameLayout art=poster(item,posterWidth);
+        LinearLayout.LayoutParams artParams=new LinearLayout.LayoutParams(dp(posterWidth),dp(posterWidth*3/2));
+        artParams.setMarginEnd(dp(shortStage?16:24));header.addView(art,artParams);
+        header.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+        TextView heading=text(item.title(),shortStage?31:46,PRIMARY);heading.setId(R.id.detail_title);
+        heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setMaxLines(2);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(heading);
+        String original=Json.text(item.film,"originalTitle");
+        if(!shortStage&&!original.isEmpty()&&!original.equals(item.title()))copy.addView(text(original,17,0xffc0c8d5));
+        copy.addView(text(meta(item)+"  ·  "+statusLabel(item.status()),16,0xffc0c8d5));
         DetailPlayback playback;
         try(MediaCatalog catalog=new MediaCatalog(this)){
             playback=new DetailPlayback(item,catalog.forFilm(id));
@@ -287,7 +665,17 @@ public final class MainActivity extends Activity {
         final int focusOwner=generation;
         primary.post(()->{if(generation==focusOwner)primary.requestFocus();});
         LinearLayout content=column();content.setPadding(dp(16),dp(22),dp(16),dp(36));content.setBackgroundColor(0xb0101216);whole.addView(content);
-        final boolean motion=UiMotion.enabled(this);scroll.onScroll(top->{float progress=Math.max(0,Math.min(1,top/(heroHeight*.65f))),shift=motion?-dp(24)*progress:0,scale=motion?1.02f+.08f*progress:1;blurredBackdrop.setAlpha(progress);backdropDim.setAlpha(.68f*progress);backdrop.setTranslationY(shift);blurredBackdrop.setTranslationY(shift);backdrop.setScaleX(scale);backdrop.setScaleY(scale);blurredBackdrop.setScaleX(scale);blurredBackdrop.setScaleY(scale);copy.setTranslationY(motion?dp(28)*progress:0);copy.setAlpha(1-.12f*progress);});
+        final boolean motion=UiMotion.enabled(this);
+        scroll.onScroll(top->{
+            if(!motion)return;
+            float progress=Math.max(0,Math.min(1,top/(heroHeight*.65f)));
+            float shift=-dp(24)*progress,scale=1f+.08f*progress;
+            blurredBackdrop.setAlpha(progress);backdropDim.setAlpha(.68f*progress);
+            backdrop.setTranslationY(shift);blurredBackdrop.setTranslationY(shift);
+            backdrop.setScaleX(scale);backdrop.setScaleY(scale);
+            blurredBackdrop.setScaleX(scale);blurredBackdrop.setScaleY(scale);
+            heading.setTranslationY(dp(25)*progress);heading.setAlpha(1-.12f*progress);
+        });
         LinearLayout quick=row();Button quickStatus=button("观看状态："+statusLabel(item.status()),()->choose("快速设置观看状态",new String[]{"想看","观看中","已看完","暂不观看"},n->{JSONObject patch=new JSONObject();Json.put(patch,"watchStatus",new String[]{"want","watching","watched","dropped"}[n]);library.updateEntry(id,patch);show("film",id);}));quickStatus.setId(R.id.detail_watch_status);quick.addView(quickStatus);
         Button quickRating=button("个人评分："+(item.entry.isNull("personalRating")?"未评分":item.entry.optDouble("personalRating")),()->RemoteUi.rating(this,item.entry.isNull("personalRating")?null:item.entry.optDouble("personalRating"),rating->{JSONObject patch=new JSONObject();Json.put(patch,"personalRating",rating);library.updateEntry(id,patch);show("film",id);}));quickRating.setId(R.id.detail_rating);quick.addView(quickRating);content.addView(quick);
         playbackControls.focusDownTo(quickStatus);
@@ -347,18 +735,18 @@ public final class MainActivity extends Activity {
                 }
             });
             play.setFocusableInTouchMode(true);
-            StateListDrawable primaryStyle=new StateListDrawable();
-            primaryStyle.addState(new int[]{android.R.attr.state_focused},surface(PRIMARY,ACCENT));
-            primaryStyle.addState(new int[]{},surface(PRIMARY,0));
-            play.setBackground(primaryStyle);
-            play.setTextColor(SPACE);
+            CinemaUi.primary(play);
             if(resource!=null){
                 action("音轨",R.id.detail_audio,"detail-audio",()->openResource(resource,PlayerActivity.OPEN_AUDIO));
                 action("字幕",R.id.detail_subtitles,"detail-subtitles",()->openResource(resource,PlayerActivity.OPEN_SUBTITLES));
             }
             if(!playback.episodes.isEmpty())action("选集",R.id.detail_episodes,"detail-episodes",this::chooseEpisode);
             version=playback.files.size()>1?action("版本",R.id.detail_version,"detail-version",this::chooseVersion):null;
-            copy.addView(actions);
+            actions.setPadding(dp(3),dp(3),dp(3),dp(3));
+            actions.setBackground(CinemaUi.glass(MainActivity.this,false,18));
+            HorizontalScrollView actionRail=new HorizontalScrollView(MainActivity.this);
+            actionRail.setHorizontalScrollBarEnabled(false);actionRail.addView(actions);
+            copy.addView(actionRail,new LinearLayout.LayoutParams(-2,-2));
             if(seasons.size()>1){
                 String label=playback.season==0?"特别篇":playback.season>0?"第 "+playback.season+" 季":"选择季";
                 seasonButton=button(label+" ▾",this::chooseSeason);
@@ -408,7 +796,7 @@ public final class MainActivity extends Activity {
                 appearance.addState(new int[]{android.R.attr.state_selected},surface(0xff282f3b,0));
                 appearance.addState(new int[]{},surface(0xdb171a21,0));
                 card.setBackground(appearance);
-                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(46));
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(48));
                 params.setMargins(0,dp(4),dp(8),0);
                 episodes.addView(card,params);
                 card.setNextFocusUpId(R.id.detail_primary);
@@ -554,7 +942,7 @@ public final class MainActivity extends Activity {
     private void resetArtwork(String id,String kind){Library.Item old=library.get(id);job("恢复自动选图…",()->{JSONObject candidate=tmdb().candidate(Json.text(old.film,"externalId"),Json.text(old.film,"mediaType"));if(Json.text(candidate,kind+"Selection").equals("unavailable"))throw new IllegalStateException("图片库暂不可用，原选图保留。");JSONObject previous=Json.copy(old.film);previous.remove(kind+"Path");return artwork.cacheMetadata(candidate,previous);},candidate->{library.setArtwork(id,kind,candidate.isNull(kind+"Path")?null:Json.text(candidate,kind+"Path"));show("film",id);});}
     private void refresh(String id){Library.Item old=library.get(id);if(!Json.text(old.film,"metadataSource").equals("tmdb")){toast("手动作品没有可刷新的TMDB资料。");return;}job("刷新资料…",()->library.refresh(id,artwork.cacheMetadata(tmdb().candidate(Json.text(old.film,"externalId"),Json.text(old.film,"mediaType")),old.film)),item->{show("film",id);toast("资料已刷新，个人记录保留。");});}
     private void editEntry(String id){Library.Item item=library.get(id);String[] states={"want","watching","watched","dropped"};
-        LinearLayout form=column();Button state=button(statusLabel(item.status()),()->{});final int[] choice={0};for(int i=0;i<states.length;i++)if(states[i].equals(item.status()))choice[0]=i;state.setOnClickListener(v->{choice[0]=(choice[0]+1)%states.length;state.setText(statusLabel(states[choice[0]]));});form.addView(text("观影状态（确认键切换）",13,SECONDARY));form.addView(state);
+        LinearLayout form=column();Button state=button(statusLabel(item.status()));final int[] choice={0};for(int i=0;i<states.length;i++)if(states[i].equals(item.status()))choice[0]=i;state.setOnClickListener(v->{choice[0]=(choice[0]+1)%states.length;state.setText(statusLabel(states[choice[0]]));});form.addView(text("观影状态（确认键切换）",13,SECONDARY));form.addView(state);
         EditText rating=field(form,"个人评分（0–10，留空为未评分）",item.entry.isNull("personalRating")?"":String.valueOf(item.entry.optDouble("personalRating")),false);rating.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         EditText reason=field(form,"收藏理由",Json.text(item.entry,"favoriteReason"),true),review=field(form,"个人短评",Json.text(item.entry,"personalReview"),true);
         formDialog("观影记录",form,()->{JSONObject patch=new JSONObject();Json.put(patch,"watchStatus",states[choice[0]]);String number=rating.getText().toString().trim();Json.put(patch,"personalRating",number.isEmpty()?null:Double.valueOf(number));Json.put(patch,"favoriteReason",reason.getText().toString());Json.put(patch,"personalReview",review.getText().toString());library.updateEntry(id,patch);show("film",id);});
@@ -569,7 +957,7 @@ public final class MainActivity extends Activity {
     private void editFilm(String id){
         JSONObject old=id.isEmpty()?new JSONObject():library.get(id).film;LinearLayout form=column();EditText title=field(form,"片名",Json.text(old,"title"),false),original=field(form,"原名",Json.text(old,"originalTitle"),false),year=field(form,"年份",old.isNull("year")?"":old.has("year")?String.valueOf(old.optInt("year")):"",false),overview=field(form,"简介",Json.text(old,"overview"),true);
         JSONObject series=old.optJSONObject("series");EditText seriesTitle=field(form,"系列名称",series==null?"":Json.text(series,"title"),false),order=field(form,"系列序号",series==null||series.isNull("order")?"":String.valueOf(series.optInt("order")),false);
-        final String[] type={id.isEmpty()?"movie":Json.text(old,"mediaType")};if(id.isEmpty()){Button switchType=button("电影",()->{});switchType.setOnClickListener(v->{type[0]=type[0].equals("movie")?"tv":"movie";switchType.setText(type[0].equals("tv")?"剧集":"电影");});form.addView(switchType);}
+        final String[] type={id.isEmpty()?"movie":Json.text(old,"mediaType")};if(id.isEmpty()){Button switchType=button("电影");switchType.setOnClickListener(v->{type[0]=type[0].equals("movie")?"tv":"movie";switchType.setText(type[0].equals("tv")?"剧集":"电影");});form.addView(switchType);}
         formDialog(id.isEmpty()?"手动添加":"编辑影视资料",form,()->{
             JSONObject patch=new JSONObject();Json.put(patch,"title",title.getText().toString());Json.put(patch,"originalTitle",original.getText().toString());String number=year.getText().toString().trim();Integer y=number.isEmpty()?null:Integer.valueOf(number);if(y!=null&&(y<1800||y>2200))throw new IllegalArgumentException("年份范围是1800至2200。");Json.put(patch,"year",y);Json.put(patch,"overview",overview.getText().toString());
             String enteredTitle=seriesTitle.getText().toString(),enteredOrder=order.getText().toString();
@@ -581,11 +969,11 @@ public final class MainActivity extends Activity {
         LinearLayout content=page("自定义专题","");content.addView(button("创建专题",()->editCollection("")));
         List<JSONObject> groups=library.collections();if(groups.isEmpty())content.addView(text("把值得放在一起的作品，编成自己的专题。",18,SECONDARY));
         for(JSONObject group:groups){
-            String id=Json.text(group,"id");List<Library.Item> members=library.list("","",id,"","recent");LinearLayout card=row();card.setPadding(dp(8),dp(12),dp(8),dp(12));
-            LinearLayout covers=row();for(int n=0;n<Math.min(4,members.size());n++){ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);covers.addView(image,new LinearLayout.LayoutParams(dp(64),dp(96)));artwork.load(image,Json.text(members.get(n).film,"posterPath"),64,96);}
+            String id=Json.text(group,"id");List<Library.Item> members=library.list("","",id,"","recent");LinearLayout card=row();card.setPadding(0,dp(18),0,dp(18));card.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout covers=row();for(int n=0;n<Math.min(4,members.size());n++){ImageView image=cover();covers.addView(image,new LinearLayout.LayoutParams(dp(64),dp(96)));artwork.load(image,Json.text(members.get(n).film,"posterPath"),64,96);}
             if(members.isEmpty())covers.addView(text("等待第一部作品",16,SECONDARY),new LinearLayout.LayoutParams(dp(256),dp(96)));
             card.addView(covers,new LinearLayout.LayoutParams(dp(256),dp(96)));
-            LinearLayout copy=column();copy.setPadding(dp(24),0,dp(8),0);Button name=button(Json.text(group,"name"),()->push("collection",id));name.setTextSize(22);name.setTag(R.id.remote_focus_key,"collection:"+id);copy.addView(name);
+            LinearLayout copy=column();copy.setPadding(dp(24),0,dp(8),0);Button name=button(Json.text(group,"name"),()->push("collection",id));name.setTextSize(24);name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));name.setTag(R.id.remote_focus_key,"collection:"+id);copy.addView(name);
             String description=Json.text(group,"description");if(!description.isEmpty()){TextView note=text(description,16,SECONDARY);note.setMaxLines(2);note.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(note);}copy.addView(text(members.size()+" 部作品",14,SECONDARY));card.addView(copy,new LinearLayout.LayoutParams(0,-2,1));content.addView(card,new LinearLayout.LayoutParams(-1,-2));
         }
     }
@@ -596,11 +984,11 @@ public final class MainActivity extends Activity {
     private void resourceActions(String filmId,JSONObject resource){choose("资源记录",new String[]{"查看与编辑","打开分享页面","删除记录"},n->{if(n==0)editResource(filmId,resource);if(n==1){try{Uri uri=Uri.parse(Json.text(resource,"shareUrl"));if(!"https".equals(uri.getScheme())&&!"http".equals(uri.getScheme()))throw new IllegalArgumentException();startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception error){toast("电视上没有可用浏览器，或分享地址无效。");}}if(n==2)confirm("删除资源记录？","作品会保留。",()->{library.removeResource(Json.text(resource,"id"));show("film",filmId);});});}
     private void editResource(String filmId,JSONObject resource){LinearLayout form=column();String[] keys={"resourceName","shareUrl","accessCode","qualityLabel","versionLabel","subtitleLabel","audioLabel","notes"},labels={"资源名称","夸克分享链接","提取码","画质","版本 / 编码","字幕","音轨","备注"};EditText[] fields=new EditText[keys.length];for(int i=0;i<keys.length;i++)fields[i]=field(form,labels[i],Json.text(resource,keys[i]),i==7);formDialog("夸克资源记录",form,()->{JSONObject data=Json.copy(resource);for(int i=0;i<keys.length;i++)Json.put(data,keys[i],fields[i].getText().toString());library.saveResource(filmId,data);show("film",filmId);});}
     private void search(){
-        LinearLayout content=page("发现下一部收藏","TMDB");EditText input=new EditText(this);input.setId(R.id.search_query);input.setSingleLine(true);input.setHint("输入片名或剧名");input.setText(searchQuery);input.setTextColor(PRIMARY);RemoteUi.input(input);input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);input.setOnEditorActionListener((view,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){runSearch(input.getText().toString());return true;}return false;});content.addView(input,new LinearLayout.LayoutParams(-1,dp(52)));
-        LinearLayout actions=row();actions.addView(button(searchType.equals("tv")?"类型：剧集":"类型：电影",()->{searchQuery=input.getText().toString();searchType=searchType.equals("tv")?"movie":"tv";searchResults.clear();show("search","");}));
-        Button submit=button("搜索",()->runSearch(input.getText().toString()));submit.setId(R.id.search_submit);actions.addView(submit);actions.addView(button("手动添加",this::manual));content.addView(actions);LinearLayout shortcuts=row();shortcuts.addView(button("最近搜索",this::recentSearch));shortcuts.addView(button("按收藏片名搜索",this::searchFromCollection));if(voiceAvailable())shortcuts.addView(button("语音搜索",this::voiceSearch));content.addView(shortcuts);content.addView(text("方向键选择，确认键打开键盘；可使用最近搜索或语音减少输入。",12,SECONDARY));
+        LinearLayout content=page("发现下一部收藏","TMDB");EditText input=new EditText(this);input.setId(R.id.search_query);input.setSingleLine(true);input.setHint("输入片名或剧名");input.setText(searchQuery);input.setTextColor(PRIMARY);RemoteUi.input(input);input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);input.setOnEditorActionListener((view,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){runSearch(input.getText().toString());return true;}return false;});LinearLayout.LayoutParams inputBounds=new LinearLayout.LayoutParams(-1,dp(54));inputBounds.bottomMargin=dp(10);content.addView(input,inputBounds);
+        LinearLayout actions=row();actions.setBackground(CinemaUi.glass(this,false,18));actions.addView(button(searchType.equals("tv")?"类型：剧集":"类型：电影",()->{searchQuery=input.getText().toString();searchType=searchType.equals("tv")?"movie":"tv";searchResults.clear();show("search","");}));
+        Button submit=button("搜索",()->runSearch(input.getText().toString()));submit.setId(R.id.search_submit);CinemaUi.primary(submit);actions.addView(submit);actions.addView(button("手动添加",this::manual));content.addView(actions,new LinearLayout.LayoutParams(-2,dp(54)));LinearLayout shortcuts=row();shortcuts.addView(button("最近搜索",this::recentSearch));shortcuts.addView(button("按收藏片名搜索",this::searchFromCollection));if(voiceAvailable())shortcuts.addView(button("语音搜索",this::voiceSearch));content.addView(shortcuts);content.addView(text("方向键选择，确认键打开键盘；可使用最近搜索或语音减少输入。",12,SECONDARY));
         if(!secrets.exists())content.addView(button("先配置TMDB API Key",()->top("settings")));
-        for(JSONObject item:searchResults){LinearLayout row=row();ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(80)));artwork.preview(image,Json.text(item,"posterUrl"),54,80);Button select=button(Json.text(item,"title")+"  "+(item.isNull("year")?"":item.optInt("year"))+(searchType.equals("tv")?"  ·  选择季":"  ·  查看资料"),()->{
+        for(JSONObject item:searchResults){LinearLayout row=row();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(8),0,dp(8));ImageView image=cover();row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(80)));artwork.preview(image,Json.text(item,"posterUrl"),54,80);Button select=button(Json.text(item,"title")+"  "+(item.isNull("year")?"":item.optInt("year"))+(searchType.equals("tv")?"  ·  选择季":"  ·  查看资料"),()->{
                 String id=Json.text(item,"externalId");if(searchType.equals("tv"))job("读取季列表…",()->tmdb().seasonList(id),data->{seasonData=data;seasonId=id;selectedSeasons.clear();focusedSeason=-1;push("seasons",id);});else fetchCandidate(id,"movie");
             });row.addView(select,new LinearLayout.LayoutParams(0,dp(80),1));content.addView(row);if(item==searchResults.get(0)){select.setTag(R.id.remote_focus_key,"first-result");select.post(select::requestFocus);}
         }
@@ -631,6 +1019,9 @@ public final class MainActivity extends Activity {
         content.addView(text("电视本地收藏 · 独立管理",18,PRIMARY));content.addView(text("Android "+android.os.Build.VERSION.RELEASE+" / API "+android.os.Build.VERSION.SDK_INT+"  ·  My Cinema TV "+BuildConfig.VERSION_NAME,14,SECONDARY));
         content.addView(button(secrets.exists()?"TMDB配置：已保存 · 重新配置":"配置TMDB API Key",this::configureKey));if(secrets.exists())content.addView(button("清除TMDB配置",()->confirm("清除TMDB配置？","本地收藏和图片会保留。",()->{secrets.clear();show("settings","");})));
         content.addView(button(getPreferences(0).getBoolean("compactWall",false)?"海报密度：紧凑":"海报密度：舒适",()->{getPreferences(0).edit().putBoolean("compactWall",!getPreferences(0).getBoolean("compactWall",false)).apply();show("settings","");}));content.addView(button("资料语言："+(language.equals("zh-CN")?"简体中文":"English"),()->{language=language.equals("zh-CN")?"en-US":"zh-CN";getPreferences(0).edit().putString("language",language).apply();show("settings","");}));
+        content.addView(button(UiMotion.reduced(this)?"动效：减少":"动效：完整",()->{
+            UiMotion.setReduced(this,!UiMotion.reduced(this));show("settings","");
+        }));
         content.addView(button("媒体源 · 夸克 / WebDAV",this::mediaSources));
         content.addView(text("收藏与备份",19,PRIMARY));content.addView(text("备份包含收藏、媒体关联、原文件与云端播放进度，不包含图片缓存与账号登录信息。换机后需重新连接媒体源。",14,SECONDARY));
         content.addView(button("创建本机备份",()->job("备份收藏与播放记录…",()->{TvBackup backup=new TvBackup(this);backup.writeLocal("collection-backup.json",backup.snapshot());return true;},done->toast("已保存本机备份，包含媒体关联与播放进度。"))));
@@ -657,7 +1048,7 @@ public final class MainActivity extends Activity {
                 return artwork.cacheMetadata(candidate,null);
             },()->{if(disposed||Thread.currentThread().isInterrupted())throw new InterruptedException();});}
             finally{runOnUiThread(()->artworkWorking=false);}
-        },counts->{show("settings","");toast((counts[3]>0?"补图已暂停：":"补图完成：")+counts[0]+" 部获得图片，"+counts[1]+" 部请求失败，"+counts[2]+" 部未找到新图。个人记录与匹配保留，可稍后继续补图。");});
+        },counts->{show(screen,value);toast((counts[3]>0?"补图已暂停：":"补图完成：")+counts[0]+" 部获得图片，"+counts[1]+" 部请求失败，"+counts[2]+" 部未找到新图。个人记录与匹配保留，可稍后继续补图。");});
     }
     private void installDownloadedUpdate(java.io.File file){
         if(android.os.Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,android.net.Uri.parse("package:"+getPackageName())));toast("允许本应用安装后请返回重试。");return;}

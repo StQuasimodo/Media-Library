@@ -3,6 +3,10 @@
     <item name="nav_collections" type="id"/><item name="nav_watchlist" type="id"/>
     <item name="nav_settings" type="id"/><item name="home_rail" type="id"/>
     <item name="hero_title" type="id"/><item name="detail_title" type="id"/>
+    <item name="library_results" type="id"/>
+    <item name="library_view_cursor" type="id"/>
+    <item name="library_view_wall" type="id"/>
+    <item name="library_view_folders" type="id"/>
     <item name="library_grid" type="id"/><item name="search_query" type="id"/>
     <item name="search_submit" type="id"/>
     <item name="cinema_backdrop" type="id"/>
@@ -13,6 +17,7 @@
     <item name="detail_scroll" type="id"/><item name="detail_hero" type="id"/>
     <item name="detail_primary" type="id"/><item name="detail_watch_status" type="id"/><item name="detail_rating" type="id"/>
     <item name="watchlist_list" type="id"/>
+    <item name="player_overlay" type="id"/>
     <item name="player_timeline" type="id"/>
     <item name="player_toggle" type="id"/>
     <item name="detail_audio" type="id"/>

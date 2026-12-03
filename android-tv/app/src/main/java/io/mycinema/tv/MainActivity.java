@@ -228,8 +228,10 @@ public final class MainActivity extends Activity {
         boolean detail=route.equals("film");
         GradientDrawable reading=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{detail?0xf0101216:0xd7101216,0x72101216,0x10101216});
-        GradientDrawable vertical=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x78101216,0x00101216,0x20101216,detail?SPACE:0xf5101216});
+        int[] verticalStops=detail
+                ?new int[]{0x78101216,0x28101216,0x00101216,0x00101216,0x20101216,0x9a101216,SPACE,SPACE,SPACE}
+                :new int[]{0x78101216,0x00101216,0x20101216,0xf5101216};
+        GradientDrawable vertical=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,verticalStops);
         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{reading,vertical});
     }
     private void scheduleRelatedSeries(){

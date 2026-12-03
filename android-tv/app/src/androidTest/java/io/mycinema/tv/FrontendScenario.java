@@ -209,6 +209,11 @@ final class FrontendScenario {
                 Library.Item duneItem=library.saveCandidate(dune);duneId=duneItem.id();
                 library.setArtwork(duneId,"poster",asset("composition/dune2.jpg","poster"));
                 library.setArtwork(duneId,"backdrop",asset("composition/dune2-backdrop.jpg","backdrop"));
+                JSONObject resource=new JSONObject();
+                Json.put(resource,"resourceName","Dune: Part Two 2160p HDR10");
+                Json.put(resource,"shareUrl","https://pan.quark.cn/s/composition-fixture");
+                Json.put(resource,"qualityLabel","4K");Json.put(resource,"versionLabel","HDR10 · HEVC");
+                Json.put(resource,"audioLabel","Dolby Atmos");library.saveResource(duneId,resource);
                 library.saveCollection("","夜色与霓虹 · 界面验收","在记忆、城市与光影之间，收藏愿意再次重看的作品。");
                 java.util.Set<String> members=new java.util.HashSet<>();for(JSONObject collection:library.collections())if(Json.text(collection,"name").equals("夜色与霓虹 · 界面验收"))members.add(Json.text(collection,"id"));for(String id:ids)library.setMemberships(id,members);
             }

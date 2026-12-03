@@ -94,6 +94,7 @@
   --dur-page: 200ms;
   --dur-hero: 360ms;
   --dur-focus: 185ms;
+  --dur-view-switch: 220ms;
   --dur-navigation: 300ms;
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 

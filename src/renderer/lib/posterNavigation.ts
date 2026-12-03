@@ -28,6 +28,7 @@ export function handlePosterNavigation(event: KeyboardEvent<HTMLElement>) {
     const start=page.scrollTop,top=viewport.top+112,bottom=viewport.bottom-24;
     const delta=bounds.top<top?bounds.top-top:bounds.bottom>bottom?bounds.bottom-bottom:0;
     const destination=Math.max(0,Math.min(page.scrollHeight-page.clientHeight,start+delta));
+    if (Math.abs(destination-start)<1) return;
     page.scrollTo({top:start,behavior:'instant'});
     if(prefersReducedMotion()){page.scrollTo({top:destination,behavior:'instant'});return;}
     const began=performance.now();

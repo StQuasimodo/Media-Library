@@ -4,6 +4,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DesktopUpdates,verifyUpdateEnvelope} from '../electron/main/services/updates';
+import {nextVersion} from '../src/shared/version.mjs';
 import {compareVersions,mirrorUrl,validateMirror,type UpdateManifest} from '../src/shared/updates';
 let privateKey:string,publicKey:string;
 beforeAll(()=>{const pair=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});privateKey=pair.privateKey;publicKey=pair.publicKey;});
@@ -13,6 +14,16 @@ function envelope(value=manifest()){const bytes=Buffer.from(JSON.stringify(value
 async function settled(updates:DesktopUpdates){for(let i=0;i<100&&updates.status().phase==='downloading';i++)await new Promise(resolve=>setTimeout(resolve,10));return updates.status();}
 describe('Authenticated application updates',()=>{
  it('compares numeric prereleases and stable promotion without downgrading',()=>{expect(compareVersions('1.3.0-beta.10','1.3.0-beta.2')).toBeGreaterThan(0);expect(compareVersions('1.3.0','1.3.0-rc.9')).toBeGreaterThan(0);expect(compareVersions('1.2.0','1.3.0-alpha.1')).toBeLessThan(0);expect(()=>compareVersions('bad','1.2.0')).toThrow();});
+ it('increments patch numbers for each preview and preserves the installed release order',()=>{
+  expect(nextVersion('0.3.0-alpha.22')).toBe('0.3.1-alpha.1');
+  expect(nextVersion('1.3.0-beta.7')).toBe('1.3.1-beta.1');
+  expect(nextVersion('1.3.9-beta.1')).toBe('1.3.10-beta.1');
+  expect(nextVersion('1.3.10-beta.1','promote','stable')).toBe('1.3.10');
+  expect(compareVersions('0.3.1-alpha.1','0.3.0-alpha.22')).toBe(1);
+  expect(compareVersions('1.3.1-beta.1','1.3.0-beta.7')).toBe(1);
+  expect(()=>nextVersion('1.3.1-beta.1','promote','alpha')).toThrow();
+  expect(()=>compareVersions('1.3.01','1.3.0')).toThrow();
+ });
  it('validates all actual signed bootstrap feeds against the bundled public certificate',()=>{for(const [platform,channel] of [['windows','stable'],['windows','preview'],['tv','preview']] as const){const data=readFileSync(join(process.cwd(),`updates/${platform}-${channel}.json`),'utf8');expect(verifyUpdateEnvelope(data,platform,channel).platform).toBe(platform);}});
  it('rejects tampered contents, wrong signing keys and wrong channels',()=>{const valid=JSON.parse(envelope());valid.payload=Buffer.from(JSON.stringify({...manifest(),version:'9.9.9'})).toString('base64');expect(()=>verifyUpdateEnvelope(JSON.stringify(valid),'windows','stable',publicKey)).toThrow(/签名/);expect(()=>verifyUpdateEnvelope(envelope(),'windows','preview',publicKey)).toThrow(/渠道/);expect(()=>verifyUpdateEnvelope(envelope(),'windows','stable')).toThrow(/签名/);});
  it('rejects even correctly signed assets outside the release repository',()=>{const value=manifest();value.asset.url='https://untrusted.invalid/installer.exe';expect(()=>verifyUpdateEnvelope(envelope(value),'windows','stable',publicKey)).toThrow(/来源/);});

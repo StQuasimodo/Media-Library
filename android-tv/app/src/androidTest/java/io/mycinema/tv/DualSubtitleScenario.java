@@ -1,0 +1,155 @@
+package io.mycinema.tv;
+
+import android.app.Instrumentation;
+import android.graphics.Bitmap;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import is.xyz.mpv.MPVLib;
+import java.io.File;
+import java.io.FileOutputStream;
+
+final class DualSubtitleScenario {
+    private final Instrumentation test;
+    private DualSubtitleActivity activity;
+    DualSubtitleScenario(Instrumentation test){this.test=test;}
+    interface Check {boolean ready() throws Exception;}
+    private void waitFor(Check condition,String label)throws Exception{
+        long until=SystemClock.elapsedRealtime()+16000;
+        do{if(condition.ready())return;Thread.sleep(150);}while(SystemClock.elapsedRealtime()<until);
+        throw new AssertionError("dual subtitle: "+label);
+    }
+    private void tap(String label)throws Exception{
+        tap(label,false);
+    }
+    private void tap(String label,boolean scroll)throws Exception{
+        waitFor(()->{
+            AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+            if(root==null)return false;
+            for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
+                CharSequence value=node.getText();
+                if(value!=null&&(value.toString().equals(label)||value.toString().startsWith(label+" ·"))
+                    && node.isVisibleToUser() && click(node))return true;
+            }
+            if(scroll)scrollForward(root);
+            return false;
+        },label);
+        test.waitForIdleSync();
+    }
+    private boolean click(AccessibilityNodeInfo node){
+        for(AccessibilityNodeInfo target=node;target!=null;target=target.getParent()){
+            if(target.isClickable()&&target.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+        }
+        return false;
+    }
+    private boolean scrollForward(AccessibilityNodeInfo node){
+        if(node.isScrollable()&&node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true;
+        for(int i=0;i<node.getChildCount();i++){
+            AccessibilityNodeInfo child=node.getChild(i);
+            if(child!=null&&scrollForward(child))return true;
+        }
+        return false;
+    }
+    private void pick(int slot,String label,boolean external)throws Exception{
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU);
+        tap(slot==0?"主字幕":"副字幕");
+        if(external)tap("选择同目录外挂字幕");
+        tap(label);
+    }
+    private void pair(String primary,String secondary,int index)throws Exception{
+        waitFor(()->primary.equals(MPVLib.getPropertyString("sub-text"))
+            &&secondary.equals(MPVLib.getPropertyString("secondary-sub-text")),"pair "+index);
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        waitFor(()->rendered(true,true),"both subtitle overlays for pair "+index);
+        for(int slot=0;slot<2;slot++){
+            String visibility=slot==0?"sub-visibility":"secondary-sub-visibility";
+            MPVLib.setPropertyBoolean(visibility,false);
+            try{
+                final boolean hidePrimary=slot==0;
+                waitFor(()->rendered(!hidePrimary,hidePrimary),"only the selected overlay hides for pair "+index);
+            }finally{MPVLib.setPropertyBoolean(visibility,true);}
+        }
+        waitFor(()->{
+            Bitmap capture=test.getUiAutomation().takeScreenshot();
+            if(capture==null)return false;
+            try{
+                if(!showsSubtitles(capture,true,true))return false;
+                try(FileOutputStream output=new FileOutputStream(new File(activity.getFilesDir(),"dual-"+index+".png"))){
+                    return capture.compress(Bitmap.CompressFormat.PNG,100,output);
+                }
+            }finally{capture.recycle();}
+        },"capture both rendered subtitles for pair "+index);
+    }
+
+    private boolean rendered(boolean primary,boolean secondary){
+        Bitmap image=test.getUiAutomation().takeScreenshot();
+        if(image==null)return false;
+        try{return showsSubtitles(image,primary,secondary);}
+        finally{image.recycle();}
+    }
+
+    // This fixture has no white marks in the middle of either subtitle band.
+    // Exclude the timestamp on the left and the system navigation area at the bottom.
+    private static boolean showsSubtitles(Bitmap image,boolean primary,boolean secondary){
+        int h=image.getHeight(),w=image.getWidth();
+        return whiteText(image,w,h/2,h*9/10)==primary && whiteText(image,w,0,h/4)==secondary;
+    }
+
+    private static boolean whiteText(Bitmap image,int width,int top,int bottom){
+        int[] row=new int[width];
+        int white=0;
+        for(int y=top;y<bottom;y+=2){
+            image.getPixels(row,0,width,0,y,width,1);
+            for(int x=width/6;x<width*5/6;x+=2){
+                int color=row[x];
+                if(((color>>16)&255)>=224 && ((color>>8)&255)>=224 && (color&255)>=224 && ++white>=80)return true;
+            }
+        }
+        return false;
+    }
+
+    long run()throws Exception{
+        Instrumentation.ActivityMonitor monitor=test.addMonitor(DualSubtitleActivity.class.getName(),null,false);
+        try{
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU);
+            tap("双字幕播放",true);
+            activity=(DualSubtitleActivity)test.waitForMonitorWithTimeout(monitor,15000);
+            if(activity==null)throw new AssertionError("dual subtitle playback menu");
+            waitFor(()->{
+                android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+                return root!=null && root.findAccessibilityNodeInfosByText("正在连接").isEmpty()
+                    && !root.findAccessibilityNodeInfosByText("副字幕").isEmpty();
+            },"connected dual subtitle controls");
+            waitFor(()->{Double t=MPVLib.getPropertyDouble("time-pos");return t!=null&&t>=19;},"continue from the primary player");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            waitFor(()->Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause")),"remote pause");
+            waitFor(()->"MY CINEMA AUTOMATIC".equals(MPVLib.getPropertyString("sub-text")),"automatic primary sidecar");
+            String embedded="My Cinema controlled playback test", second="副字幕测试 / SECONDARY EMBEDDED TEST";
+            pick(0,"内嵌 1",false);pick(1,"内嵌 2",false);pair(embedded,second,0);
+            pick(1,"附加B.srt",true);pair(embedded,"SECONDARY SIDECAR TEST",1);
+            pick(0,"附加A.srt",true);pair("PRIMARY SIDECAR TEST","SECONDARY SIDECAR TEST",2);
+            pick(1,"内嵌 2",false);pair("PRIMARY SIDECAR TEST",second,3);
+            double pausedAt=MPVLib.getPropertyDouble("time-pos");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            waitFor(()->Math.abs(MPVLib.getPropertyDouble("time-pos")-pausedAt-10)<1.0,"seek while paused");
+            waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
+                &&second.equals(MPVLib.getPropertyString("secondary-sub-text")),"both tracks after seek");
+            pick(1,"关闭",false);
+            waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
+                &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"independent disable");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            waitFor(()->MPVLib.getPropertyDouble("time-pos")>pausedAt+11,"remote resume");
+            return (long)(MPVLib.getPropertyDouble("time-pos")*1000);
+        }catch(Exception|AssertionError error){
+            if(activity!=null){
+                Bitmap shot=test.getUiAutomation().takeScreenshot();
+                if(shot!=null){
+                    try(FileOutputStream out=new FileOutputStream(new File(activity.getFilesDir(),"dual-failure.png"))){
+                        shot.compress(Bitmap.CompressFormat.PNG,100,out);
+                    }catch(java.io.IOException ignored){}finally{shot.recycle();}
+                }
+            }
+            throw error;
+        }finally{test.removeMonitor(monitor);if(activity!=null)test.runOnMainSync(activity::finish);test.waitForIdleSync();}
+    }
+}

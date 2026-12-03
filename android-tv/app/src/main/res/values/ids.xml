@@ -15,4 +15,17 @@
     <item name="watchlist_list" type="id"/>
     <item name="player_timeline" type="id"/>
     <item name="player_toggle" type="id"/>
+    <item name="detail_audio" type="id"/>
+    <item name="detail_subtitles" type="id"/>
+    <item name="detail_episodes" type="id"/>
+    <item name="detail_season" type="id"/>
+    <item name="detail_version" type="id"/>
+    <item name="detail_episode_rail" type="id"/>
+    <item name="player_audio" type="id"/>
+    <item name="player_subtitles" type="id"/>
+    <item name="player_episodes" type="id"/>
+    <item name="player_quality" type="id"/>
+    <item name="player_options" type="id"/>
+    <item name="player_recovery_quality" type="id"/>
+    <item name="player_reconnect" type="id"/>
 </resources>

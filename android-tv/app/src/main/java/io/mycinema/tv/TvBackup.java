@@ -138,7 +138,15 @@ final class TvBackup {
                 validate(restored);JSONObject clean=includesMedia(restored)?media(restored.getJSONObject("media")):null;JSONArray cloud=includesCloudProgress(restored)?CloudProgressData.clean(restored.getJSONArray("cloudProgress")):null;
                 writeLocal("before-restore.json",before);check();
                 library.restore(includesMedia(restored)?restored.getJSONObject("collection"):restored);
-                if(clean!=null)restoreMedia(db,clean);if(cloud!=null)restoreCloud(db,cloud);check();db.setTransactionSuccessful();
+                if(clean!=null){
+                    restoreMedia(db,clean);
+                    if(!DesktopTransfer.matches(data)){
+                        db.delete(MEDIA+".scan_files",null,null);
+                        db.delete(MEDIA+".scan_groups",null,null);
+                        db.delete(MEDIA+".scan_history",null,null);
+                    }
+                }
+                if(cloud!=null)restoreCloud(db,cloud);check();db.setTransactionSuccessful();
             }finally{db.endTransaction();}}finally{detach(db);}
         }
     }

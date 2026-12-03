@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
     private final java.util.Map<String,String> focusMemory=new LinkedHashMap<>();private String focusedFolder="";private static final int VOICE_SEARCH=703;
     private volatile boolean disposed;private boolean working,resumed;
     private static final int EXPORT_BACKUP=701,IMPORT_BACKUP=702;
+    private String detailSelectedFilm="",detailSelectedResource="",detailReturnFocus="";
     private static final class Page {final String screen,value;Page(String screen,String value){this.screen=screen;this.value=value;}}
     interface Work<T>{T run() throws Exception;}
     interface Done<T>{void run(T value);}
@@ -88,12 +89,40 @@ public final class MainActivity extends Activity {
         for(int i=0;i<labels.length;i++){final String route=routes[i];Button button=button(labels[i],()->top(route));button.setId(ids[i]);button.setGravity(Gravity.CENTER);button.setTextSize(14);StateListDrawable navStyle=new StateListDrawable();navStyle.addState(new int[]{android.R.attr.state_focused},surface(0xff282f3b,ACCENT));navStyle.addState(new int[]{},surface(0x00101216,0));button.setBackground(navStyle);nav.addView(button,new LinearLayout.LayoutParams(dp(76),dp(44)));}
         busy=text("",12,SECONDARY);busy.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);nav.addView(busy,new LinearLayout.LayoutParams(0,dp(44),1));navHost.addView(nav,new FrameLayout.LayoutParams(-1,dp(48)));layout.addView(navHost);
         body=new FrameLayout(this);body.setId(R.id.scene_body);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);body.postDelayed(()->{if(!disposed&&updates.due())updates.background(next->runOnUiThread(()->{if(!disposed&&resumed&&!isFinishing()&&!working&&next!=null)updateAvailable(next);}));},2500);
-        if(state!=null){screen=state.getString("screen","home");value=state.getString("value","");focusedFilm=state.getString("focused","");if(screen.equals("candidate")||screen.equals("seasons"))screen="home";}
+        if(state!=null){screen=state.getString("screen","home");value=state.getString("value","");focusedFilm=state.getString("focused","");detailSelectedFilm=state.getString("detailFilm","");detailSelectedResource=state.getString("detailResource","");detailReturnFocus=state.getString("detailReturn","");if(screen.equals("candidate")||screen.equals("seasons"))screen="home";}
         show(screen,value);
     }
-    @Override protected void onPause(){resumed=false;super.onPause();}
-    @Override protected void onResume(){super.onResume();resumed=true;if(body!=null&&screen.equals("film"))show(screen,value);}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("screen",screen);out.putString("value",value);out.putString("focused",focusedFilm);}
+    private int scannerCollectionRevision;
+    private final Runnable scanLibraryRefresh=new Runnable(){
+        @Override public void run(){
+            if(!resumed||disposed||body==null)return;
+            int latest=CinemaApplication.scanner(MainActivity.this).collectionRevision();
+            if(latest!=scannerCollectionRevision&&hasWindowFocus()&&!working
+                    &&(screen.equals("home")||screen.equals("library")||screen.equals("watchlist")||screen.equals("collection")||screen.equals("folder"))){
+                scannerCollectionRevision=latest;
+                show(screen,value);
+            }
+            body.postDelayed(this,1500);
+        }
+    };
+    @Override protected void onPause(){resumed=false;if(body!=null)body.removeCallbacks(scanLibraryRefresh);super.onPause();}
+    @Override protected void onResume(){
+        super.onResume();
+        resumed=true;
+        if(body!=null)body.post(scanLibraryRefresh);
+        if(body==null||!screen.equals("film"))return;
+        show(screen,value);
+        String restore=detailReturnFocus;
+        detailReturnFocus="";
+        int owner=generation;
+        if(!restore.isEmpty())body.post(()->{
+            if(generation==owner){
+                View control=RemoteUi.keyed(body,restore);
+                if(control!=null)control.requestFocus();
+            }
+        });
+    }
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("screen",screen);out.putString("value",value);out.putString("focused",focusedFilm);out.putString("detailFilm",detailSelectedFilm);out.putString("detailResource",detailSelectedResource);out.putString("detailReturn",detailReturnFocus);}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)immersive();}
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
     @Override protected void onDestroy(){disposed=true;if(body!=null)body.animate().cancel();if(navCursor!=null)navCursor.animate().cancel();if(updates!=null)updates.close();jobs.shutdownNow();relationJobs.shutdownNow();if(artwork!=null)artwork.close();if(library!=null)library.close();super.onDestroy();}
@@ -249,24 +278,271 @@ public final class MainActivity extends Activity {
         FrameLayout hero=new FrameLayout(this);hero.setId(R.id.detail_hero);whole.addView(hero,new LinearLayout.LayoutParams(-1,heroHeight));LinearLayout header=row(),copy=column();header.setGravity(Gravity.BOTTOM);header.setPadding(dp(8),0,dp(8),dp(24));FrameLayout.LayoutParams headerBounds=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);hero.addView(header,headerBounds);
         FrameLayout poster=poster(item,102);LinearLayout.LayoutParams artParams=new LinearLayout.LayoutParams(dp(102),dp(153));artParams.setMargins(0,0,dp(24),0);header.addView(poster,artParams);header.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
         copy.addView(text(item.film.optString("mediaType").equals("tv")?"SERIES":"FILM",11,SECONDARY));TextView heading=text(item.title(),34,PRIMARY);heading.setId(R.id.detail_title);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);heading.setMaxLines(3);copy.addView(heading);copy.addView(text(Json.text(item.film,"originalTitle"),14,SECONDARY));copy.addView(text(meta(item)+"  ·  "+statusLabel(item.status()),15,SECONDARY));
-        LinearLayout actions=row();Button primary=button("查看资源",()->{View section=findViewById(R.id.resources_section);if(section!=null)section.requestFocus();});primary.setId(R.id.detail_primary);primary.setFocusableInTouchMode(true);StateListDrawable primaryStyle=new StateListDrawable();primaryStyle.addState(new int[]{android.R.attr.state_focused},surface(PRIMARY,ACCENT));primaryStyle.addState(new int[]{},surface(PRIMARY,0));primary.setBackground(primaryStyle);primary.setTextColor(SPACE);actions.addView(primary);actions.addView(button("编辑观影记录",()->editEntry(id)));actions.addView(button("加入专题",()->memberships(id)));actions.addView(button("更多操作",()->choose("作品操作",new String[]{"编辑影视资料","刷新TMDB资料","移除收藏"},n->{if(n==0)editFilm(id);if(n==1)refresh(id);if(n==2)confirm("移除《"+item.title()+"》？","本机的个人记录与资源记录会同时移除。",()->{library.remove(id);onBackPressed();});})));copy.addView(actions);final int focusOwner=generation;primary.post(()->{if(generation==focusOwner)primary.requestFocus();});
+        DetailPlayback playback;
+        try(MediaCatalog catalog=new MediaCatalog(this)){
+            playback=new DetailPlayback(item,catalog.forFilm(id));
+        }
+        DetailControls playbackControls=new DetailControls(item,playback,copy);
+        Button primary=playbackControls.play;
+        final int focusOwner=generation;
+        primary.post(()->{if(generation==focusOwner)primary.requestFocus();});
         LinearLayout content=column();content.setPadding(dp(16),dp(22),dp(16),dp(36));content.setBackgroundColor(0xb0101216);whole.addView(content);
         final boolean motion=UiMotion.enabled(this);scroll.onScroll(top->{float progress=Math.max(0,Math.min(1,top/(heroHeight*.65f))),shift=motion?-dp(24)*progress:0,scale=motion?1.02f+.08f*progress:1;blurredBackdrop.setAlpha(progress);backdropDim.setAlpha(.68f*progress);backdrop.setTranslationY(shift);blurredBackdrop.setTranslationY(shift);backdrop.setScaleX(scale);backdrop.setScaleY(scale);blurredBackdrop.setScaleX(scale);blurredBackdrop.setScaleY(scale);copy.setTranslationY(motion?dp(28)*progress:0);copy.setAlpha(1-.12f*progress);});
         LinearLayout quick=row();Button quickStatus=button("观看状态："+statusLabel(item.status()),()->choose("快速设置观看状态",new String[]{"想看","观看中","已看完","暂不观看"},n->{JSONObject patch=new JSONObject();Json.put(patch,"watchStatus",new String[]{"want","watching","watched","dropped"}[n]);library.updateEntry(id,patch);show("film",id);}));quickStatus.setId(R.id.detail_watch_status);quick.addView(quickStatus);
         Button quickRating=button("个人评分："+(item.entry.isNull("personalRating")?"未评分":item.entry.optDouble("personalRating")),()->RemoteUi.rating(this,item.entry.isNull("personalRating")?null:item.entry.optDouble("personalRating"),rating->{JSONObject patch=new JSONObject();Json.put(patch,"personalRating",rating);library.updateEntry(id,patch);show("film",id);}));quickRating.setId(R.id.detail_rating);quick.addView(quickRating);content.addView(quick);
-        // Cross the hero with one remote press, rather than ScrollView's scroll-only first step.
-        for(int n=0;n<actions.getChildCount();n++){View action=actions.getChildAt(n);action.setNextFocusDownId(R.id.detail_watch_status);action.setOnKeyListener((v,code,event)->{if(code!=android.view.KeyEvent.KEYCODE_DPAD_DOWN)return false;if(event.getAction()==android.view.KeyEvent.ACTION_DOWN)quickStatus.requestFocus();return true;});}
+        playbackControls.focusDownTo(quickStatus);
         quickStatus.setNextFocusRightId(R.id.detail_rating);quickRating.setNextFocusLeftId(R.id.detail_watch_status);quickStatus.setNextFocusUpId(R.id.detail_primary);quickRating.setNextFocusUpId(R.id.detail_primary);
+        LinearLayout collectionActions=row();
+        collectionActions.addView(button("编辑观影记录",()->editEntry(id)));
+        collectionActions.addView(button("加入专题",()->memberships(id)));
+        collectionActions.addView(button("更多操作",()->choose("作品操作",new String[]{"编辑影视资料","刷新TMDB资料","移除收藏"},n->{
+            if(n==0)editFilm(id);
+            if(n==1)refresh(id);
+            if(n==2)confirm("移除《"+item.title()+"》？","本机的个人记录与资源记录会同时移除。",()->{library.remove(id);onBackPressed();});
+        })));
+        content.addView(collectionActions);
         if(Json.text(item.film,"metadataSource").equals("tmdb")){LinearLayout artTools=row();artTools.addView(button("选择海报",()->artGallery(id,"poster")));artTools.addView(button("选择背景宣传图",()->artGallery(id,"backdrop")));artTools.addView(button("在线剧照",()->artGallery(id,"still")));content.addView(artTools);}
         String reason=Json.text(item.entry,"favoriteReason"),review=Json.text(item.entry,"personalReview");if(!reason.isEmpty())content.addView(text("“"+reason+"”",20,PRIMARY));
         content.addView(text("关于这部作品",19,PRIMARY));content.addView(text(Json.text(item.film,"overview").isEmpty()?"暂无简介。":Json.text(item.film,"overview"),16,SECONDARY));if(!review.isEmpty()){content.addView(text("我的短评",19,PRIMARY));content.addView(text(review,16,PRIMARY));}
-        try(MediaCatalog catalog=new MediaCatalog(this)){
-            List<JSONObject> files=catalog.forFilm(id);
-            if(!files.isEmpty()){content.addView(text("播放资源",19,PRIMARY));for(JSONObject file:files){String key=Json.text(file,"key"),label=Json.text(file,"name")+"  "+ResourceName.description(file);content.addView(button((catalog.position(key)>0?"续播  ":"播放  ")+label,()->startActivity(new Intent(this,PlayerActivity.class).putExtra("mediaKey",key))));}}
+        if(!playback.files.isEmpty()){
+            content.addView(text("播放资源",19,PRIMARY));
+            for(DetailPlayback.Resource resource:playback.files){
+                String facts=ResourceName.description(resource.file);
+                String label=(resource.position>0?"续播  ":"播放  ")+Json.text(resource.file,"name");
+                Button fileButton=button(facts.isEmpty()?label:label+"  "+facts,()->playbackControls.openResource(resource,""));
+                fileButton.setTag(R.id.remote_focus_key,"resource:"+resource.key);
+                content.addView(fileButton);
+            }
         }
         content.addView(button("关联夸克 / WebDAV 文件",this::mediaSources));
         TextView resources=text("夸克资源记录",19,PRIMARY);resources.setId(R.id.resources_section);resources.setFocusableInTouchMode(true);resources.setBackground(focusBackground());content.addView(resources);for(JSONObject resource:library.resources(id)){content.addView(button(Json.text(resource,"resourceName")+"  "+Json.text(resource,"qualityLabel")+"  "+Json.text(resource,"versionLabel"),()->resourceActions(id,resource)));}content.addView(button("添加资源记录",()->editResource(id,new JSONObject())));
     }
+    private final class DetailControls {
+        private final Library.Item film;
+        private final DetailPlayback playback;
+        private final LinearLayout actions;
+        private final List<Button> cards=new ArrayList<>();
+        private final List<Library.Item> seasons;
+        private final TextView selection;
+        private final Button play,version,seasonButton;
+        private DetailPlayback.Resource resource;
+
+        DetailControls(Library.Item film,DetailPlayback playback,LinearLayout copy){
+            this.film=film;
+            this.playback=playback;
+            seasons=playbackSeasons(film);
+            resource=playback.initial(film.id().equals(detailSelectedFilm)?detailSelectedResource:"");
+            selection=text("",15,SECONDARY);
+            if(resource!=null){
+                selection.setSingleLine(true);
+                selection.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                copy.addView(selection);
+            }
+            actions=row();
+            play=action("查看资源",R.id.detail_primary,"detail-play",()->{
+                if(resource!=null)openResource(resource,"");
+                else{
+                    View section=findViewById(R.id.resources_section);
+                    if(section!=null)section.requestFocus();
+                }
+            });
+            play.setFocusableInTouchMode(true);
+            StateListDrawable primaryStyle=new StateListDrawable();
+            primaryStyle.addState(new int[]{android.R.attr.state_focused},surface(PRIMARY,ACCENT));
+            primaryStyle.addState(new int[]{},surface(PRIMARY,0));
+            play.setBackground(primaryStyle);
+            play.setTextColor(SPACE);
+            if(resource!=null){
+                action("音轨",R.id.detail_audio,"detail-audio",()->openResource(resource,PlayerActivity.OPEN_AUDIO));
+                action("字幕",R.id.detail_subtitles,"detail-subtitles",()->openResource(resource,PlayerActivity.OPEN_SUBTITLES));
+            }
+            if(!playback.episodes.isEmpty())action("选集",R.id.detail_episodes,"detail-episodes",this::chooseEpisode);
+            version=playback.files.size()>1?action("版本",R.id.detail_version,"detail-version",this::chooseVersion):null;
+            copy.addView(actions);
+            if(seasons.size()>1){
+                String label=playback.season==0?"特别篇":playback.season>0?"第 "+playback.season+" 季":"选择季";
+                seasonButton=button(label+" ▾",this::chooseSeason);
+                seasonButton.setId(R.id.detail_season);
+                seasonButton.setTag(R.id.remote_focus_key,"detail-season");
+                seasonButton.setNextFocusUpId(R.id.detail_primary);
+            }else seasonButton=null;
+            if(!playback.episodes.isEmpty()||seasonButton!=null)addEpisodeRail(copy);
+            updateSelection();
+        }
+
+        private Button action(String label,int id,String focus,Runnable command){
+            Button control=button(label,command);
+            control.setId(id);
+            control.setTag(R.id.remote_focus_key,focus);
+            control.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(48));
+            params.setMargins(0,0,dp(6),0);
+            actions.addView(control,params);
+            return control;
+        }
+
+        private void addEpisodeRail(LinearLayout copy){
+            LinearLayout track=row();
+            if(seasonButton!=null)track.addView(seasonButton,new LinearLayout.LayoutParams(-2,dp(48)));
+            if(playback.episodes.isEmpty()){
+                copy.addView(track);
+                return;
+            }
+            HorizontalScrollView rail=new HorizontalScrollView(MainActivity.this);
+            rail.setHorizontalScrollBarEnabled(false);
+            rail.setId(R.id.detail_episode_rail);
+            rail.setFocusable(false);
+            LinearLayout episodes=row();
+            episodes.setClipChildren(false);
+            rail.addView(episodes,new android.widget.FrameLayout.LayoutParams(-2,-2));
+            for(DetailPlayback.Episode episode:playback.episodes){
+                Button card=button(episode.label(playback.season<0),()->{
+                    selectEpisode(episode);
+                    openResource(resource,"");
+                });
+                card.setId(View.generateViewId());
+                card.setTag(R.id.remote_focus_key,"episode:"+episode.key());
+                card.setGravity(Gravity.CENTER);
+                StateListDrawable appearance=new StateListDrawable();
+                appearance.addState(new int[]{android.R.attr.state_focused},surface(0xff282f3b,ACCENT));
+                appearance.addState(new int[]{android.R.attr.state_selected},surface(0xff282f3b,0));
+                appearance.addState(new int[]{},surface(0xdb171a21,0));
+                card.setBackground(appearance);
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(46));
+                params.setMargins(0,dp(4),dp(8),0);
+                episodes.addView(card,params);
+                card.setNextFocusUpId(R.id.detail_primary);
+                View.OnFocusChangeListener base=card.getOnFocusChangeListener();
+                card.setOnFocusChangeListener((view,focused)->{
+                    if(base!=null)base.onFocusChange(view,focused);
+                    if(focused)selectEpisode(episode);
+                });
+                cards.add(card);
+            }
+            if(seasonButton!=null){
+                seasonButton.setNextFocusRightId(cards.get(0).getId());
+                cards.get(0).setNextFocusLeftId(R.id.detail_season);
+            }
+            track.addView(rail,new LinearLayout.LayoutParams(0,-2,1));
+            copy.addView(track,new LinearLayout.LayoutParams(-1,-2));
+        }
+
+        private void selectEpisode(DetailPlayback.Episode episode){
+            if(episode==playback.episode(resource))return;
+            resource=episode.versions.get(0);
+            for(DetailPlayback.Resource candidate:episode.versions)if(candidate.position>0){resource=candidate;break;}
+            rememberResource();
+            updateSelection();
+        }
+
+        private void rememberResource(){
+            detailSelectedFilm=film.id();
+            detailSelectedResource=resource.key;
+        }
+
+        private List<DetailPlayback.Resource> versions(){
+            DetailPlayback.Episode episode=playback.episode(resource);
+            if(episode!=null)return episode.versions;
+            return playback.episodes.isEmpty()?playback.files:Collections.emptyList();
+        }
+
+        private void updateSelection(){
+            if(resource==null)return;
+            DetailPlayback.Episode episode=playback.episode(resource);
+            play.setText((resource.position>0?"继续播放":"播放")+(episode==null?"":episode.label(false)));
+            String facts=ResourceName.description(resource.file);
+            String progress=resource.position>0?"已看 "+(resource.position<60000?"不到 1 分钟":resource.position/60000+" 分钟"):"";
+            String summary=facts.isEmpty()?Json.text(resource.file,"name"):facts;
+            if(episode!=null&&playback.season<0&&episode.season>=0)summary=episode.label(true)+"  ·  "+summary;
+            selection.setText(progress.isEmpty()?summary:summary+"  ·  "+progress);
+            if(version!=null)version.setVisibility(versions().size()>1?View.VISIBLE:View.GONE);
+            for(int index=0;index<cards.size();index++)cards.get(index).setSelected(playback.episodes.get(index)==episode);
+        }
+
+        private void chooseEpisode(){
+            List<DetailPlayback.Episode> episodes=playback.episodes;
+            String[] labels=new String[episodes.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=episodes.get(i).label(playback.season<0);
+            RemoteUi.showList(new AlertDialog.Builder(MainActivity.this).setTitle("选集").setItems(labels,(dialog,index)->{
+                selectEpisode(episodes.get(index));
+                cards.get(index).requestFocus();
+            }).setNegativeButton("返回",null),episodes.indexOf(playback.episode(resource)));
+        }
+
+        private void chooseVersion(){
+            List<DetailPlayback.Resource> variants=versions();
+            if(variants.size()<2)return;
+            String[] labels=new String[variants.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=variants.get(i).versionLabel();
+            RemoteUi.showList(new AlertDialog.Builder(MainActivity.this).setTitle("选择播放版本").setItems(labels,(dialog,index)->{
+                resource=variants.get(index);
+                rememberResource();
+                updateSelection();
+                version.requestFocus();
+            }).setNegativeButton("返回",null),variants.indexOf(resource));
+        }
+
+        private void chooseSeason(){
+            String[] labels=new String[seasons.size()];
+            for(int i=0;i<labels.length;i++){
+                int number=DetailPlayback.season(seasons.get(i));
+                labels[i]=number==0?"特别篇":"第 "+number+" 季";
+            }
+            RemoteUi.showList(new AlertDialog.Builder(MainActivity.this).setTitle("选择季").setItems(labels,(dialog,index)->{
+                String selected=seasons.get(index).id();
+                if(!selected.equals(film.id()))push("film",selected);
+            }).setNegativeButton("返回",null),indexOfSeason());
+        }
+
+        private int indexOfSeason(){
+            for(int i=0;i<seasons.size();i++)if(seasons.get(i).id().equals(film.id()))return i;
+            return 0;
+        }
+
+        private void focusDownTo(Button quickStatus){
+            for(int i=0;i<actions.getChildCount();i++)down(actions.getChildAt(i),()->{
+                int selected=playback.episodes.indexOf(playback.episode(resource));
+                if(!cards.isEmpty())cards.get(Math.max(0,selected)).requestFocus();
+                else if(seasonButton!=null)seasonButton.requestFocus();
+                else quickStatus.requestFocus();
+            });
+            for(Button card:cards)down(card,quickStatus::requestFocus);
+            if(seasonButton!=null)down(seasonButton,quickStatus::requestFocus);
+        }
+
+        private void down(View view,Runnable move){
+            view.setOnKeyListener((v,key,event)->{
+                if(key!=android.view.KeyEvent.KEYCODE_DPAD_DOWN)return false;
+                if(event.getAction()==android.view.KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)move.run();
+                return true;
+            });
+        }
+
+        private void openResource(DetailPlayback.Resource selected,String openPanel){
+            resource=selected;
+            rememberResource();
+            DetailPlayback.Episode episode=playback.episode(selected);
+            if(PlayerActivity.OPEN_AUDIO.equals(openPanel))detailReturnFocus="detail-audio";
+            else if(PlayerActivity.OPEN_SUBTITLES.equals(openPanel))detailReturnFocus="detail-subtitles";
+            else detailReturnFocus=episode==null?"detail-play":"episode:"+episode.key();
+            startActivity(new Intent(MainActivity.this,PlayerActivity.class)
+                .putExtra("mediaKey",selected.key).putExtra(PlayerActivity.OPEN_PANEL,openPanel));
+        }
+    }
+
+    private List<Library.Item> playbackSeasons(Library.Item film){
+        List<Library.Item> result=new ArrayList<>();
+        String key=film.seriesKey();
+        if(!"tv".equals(Json.text(film.film,"mediaType"))||!key.startsWith("tmdb:tv:"))return result;
+        for(Library.Item candidate:library.list("","","",key,"title_asc")){
+            if("tv".equals(Json.text(candidate.film,"mediaType"))
+                &&Json.text(candidate.film,"externalId").startsWith(key.substring(8)+":season:")
+                &&DetailPlayback.season(candidate)>=0)result.add(candidate);
+        }
+        Collections.sort(result,(a,b)->Integer.compare(DetailPlayback.season(a),DetailPlayback.season(b)));
+        return result;
+    }
+
     private void artGallery(String id,String kind){Library.Item item=library.get(id);job("读取图片库…",()->tmdb().artwork(Json.text(item.film,"externalId"),Json.text(item.film,"mediaType")),rows->{
         List<JSONObject> choices=new ArrayList<>();List<String> names=new ArrayList<>();if(!kind.equals("still"))names.add("恢复自动选图");for(int j=0;j<rows.length();j++){JSONObject choice=rows.optJSONObject(j);if(choice!=null&&Json.text(choice,"kind").equals(kind)){choices.add(choice);names.add((kind.equals("poster")?"海报 ":kind.equals("backdrop")?"背景画面 ":"剧照 ")+choices.size());}}
         if(names.isEmpty()){toast("暂无可用剧照。");return;}choose(kind.equals("still")?"在线剧照":kind.equals("poster")?"选择海报":"选择背景画面",names.toArray(new String[0]),n->{if(!kind.equals("still")&&n==0){resetArtwork(id,kind);return;}JSONObject selected=choices.get(n-(kind.equals("still")?0:1));ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout panel=column();panel.addView(image,new LinearLayout.LayoutParams(-1,dp(390)));artwork.transientImage(image,Json.text(selected,"url"),960,540);

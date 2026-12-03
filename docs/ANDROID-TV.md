@@ -15,6 +15,8 @@
 
 ## 兼容目标
 
+阶段四已同步原生电视界面的安全边距、焦点、动效和轻量材质规范，供后续实现及 API 22 验收使用。[设计 Skill](../.agents/skills/my-cinema-design/SKILL.md) · [Android TV Token](../.agents/skills/my-cinema-design/references/tokens.json)
+
 用户提供的[电视交接对话](https://chatgpt.com/share/6ae05284-fab0-83ec-9a2b-824a8f816dec)记录：长虹55D2S、Hi3751V553、Android 5.1.1 / API 22、32位armeabi-v7a。交接记录曾有Android4.4等推测，较新的二进制取证摘要明确写为API22；本轮以该摘要为目标，没有连接用户电视或重新取证固件。
 
 2026-10-27用户另附照片，直接可见55D2S系列、`ZLH85Gi-V1.00144-EMMC`、编译时间`2026-07-24 19:08:09`、TVOS版本30及TCON `V1.0-CEDS-55-20180801-V553`。照片没有显示Android版本、内存或CPU ABI；TVOS 30不能据此认定为Android API30。API22/armeabi-v7a仍属于交接记录中的兼容目标，未由这张照片独立确认。不归档照片中的MAC、条码等设备标识。

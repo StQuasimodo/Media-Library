@@ -378,6 +378,9 @@ final class DetailPlaybackScenario {
         tap("双字幕播放");
         await(()->session() instanceof MpvPlayback&&session().snapshot().state==PlaybackController.State.PLAYING
             &&session().seekable(),"first episode is playing in mpv");
+        await(()->visible("选择副字幕"),"engine switch opens the existing subtitle picker");
+        key(KeyEvent.KEYCODE_BACK);
+        await(player::hasWindowFocus,"returns to playback from the subtitle picker");
         PlaybackSession first=session();
         key(KeyEvent.KEYCODE_MEDIA_PAUSE);
         await(()->first.paused()&&first.snapshot().state==PlaybackController.State.PAUSED,"mpv pauses for the intro check");

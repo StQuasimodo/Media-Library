@@ -187,6 +187,8 @@ final class ExternalSubtitleScenario {
             finally{control("autoplay=off");}
             Json.put(report,"detailPlaybackControlsVerified",true);
             Json.put(report,"nextEpisodeCountdownVerified",true);
+            Json.put(report,"mpvNextEpisodeVerified",true);
+            Json.put(report,"playbackSegmentsVerified",true);
             launch(video);
             await(()->engine()!=null&&engine().isPlaying()&&engine().getSpuTrack()>=0
                 && painted(239,83,183,"q04-auto-subtitle.png"),"matched ASS text is drawn");

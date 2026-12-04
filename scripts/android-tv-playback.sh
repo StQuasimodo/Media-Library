@@ -37,7 +37,7 @@ collect() {
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q01-quark-dav-playing.png > "$out/q01-quark-dav-playing.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q02-cloud-versions.png > "$out/q02-cloud-versions.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q03-cloud-hls-playing.png > "$out/q03-cloud-hls-playing.png" || true
-  for image in player-overlay.png player-video-only.png player-quality.png quark-scan.png q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png next-episode-countdown.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png subtitle-timing.png subtitle-appearance.png; do
+  for image in player-overlay.png player-video-only.png player-quality.png quark-scan.png q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png next-episode-countdown.png playback-segment-skip.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png subtitle-timing.png subtitle-appearance.png; do
     timeout 10s adb exec-out run-as io.mycinema.tv cat "files/$image" > "$out/$image" || true
   done
   # The following collection regression probes the PUBLIC TMDB endpoint first.
@@ -62,6 +62,7 @@ assert report['result']=='passed' and report['apiLevel']==22
 assert report['buildRun']==os.environ['GITHUB_RUN_ID']
 assert report['dualSubtitleFourCombinationsVerified'] and report['detailPlaybackControlsVerified']
 assert report['nextEpisodeCountdownVerified']
+assert report['mpvNextEpisodeVerified'] and report['playbackSegmentsVerified']
 assert report['independentSubtitleTimingVerified'] and report['subtitleAppearanceVerified']
 assert report['quarkAutoSubtitleRendered'] and report['quarkManualSubtitleRendered']
 assert report['externalDavSrtTrackVerified'] and report['subtitleCopiesRemovedOnExit']

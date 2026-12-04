@@ -36,6 +36,7 @@
     <item name="player_episodes" type="id"/>
     <item name="player_quality" type="id"/>
     <item name="player_options" type="id"/>
+    <item name="player_skip_segment" type="id"/>
     <item name="player_recovery_quality" type="id"/>
     <item name="player_reconnect" type="id"/>
 </resources>

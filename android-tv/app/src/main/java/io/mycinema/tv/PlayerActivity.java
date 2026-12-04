@@ -40,7 +40,7 @@ public final class PlayerActivity extends Activity {
     static final String OPEN_PANEL="openPlaybackPanel", OPEN_AUDIO="audio", OPEN_SUBTITLES="subtitles", OPEN_SECONDARY="secondary";
     private String pendingPanel="";
     private boolean returnPaused,centerCaptured,draggingTimeline,cloudSaveFailed,active;
-    private Button toggle,audioButton,subtitleButton,episodeButton,qualityButton;
+    private Button toggle,audioButton,subtitleButton,episodeButton,qualityButton,skipSegment;
     private MediaCatalog catalog;
     private JSONObject file;
     private PlaybackController controller;
@@ -52,6 +52,9 @@ public final class PlayerActivity extends Activity {
     private PlaybackTrackPreferences trackPreferences;
     private SubtitleTiming subtitleTiming;
     private SubtitleAppearance subtitleAppearance;
+    private PlaybackSegments segments;
+    private PlaybackSegments.Kind offeredSegment;
+    private long segmentSeekAt;
     private long cloudBitrate;
     private VLCVideoLayout video;
     private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
@@ -124,6 +127,7 @@ public final class PlayerActivity extends Activity {
         file=next;cloudVariant=selector;cloudBitrate=variantBitrate;
         subtitleTiming=new SubtitleTiming(this,key,selector);
         subtitleAppearance=new SubtitleAppearance(this,key,selector);
+        segments=new PlaybackSegments(this,key,selector);
         if(!selector.isEmpty()){
             Json.put(file,"_cloudVariant",selector);
             if(variantBitrate>0)Json.put(file,"_cloudBitrate",variantBitrate);
@@ -137,6 +141,8 @@ public final class PlayerActivity extends Activity {
 
     private void closeSession(){
         dismissNextEpisode();
+        updateSkipButton(null,false);
+        segmentSeekAt=0;
         if(session!=null)session.close();
         session=null;
         controller=null;
@@ -255,8 +261,19 @@ public final class PlayerActivity extends Activity {
         controls=column();
         controls.setPadding(dp(14),dp(4),dp(14),dp(10));
         controls.setBackground(CinemaUi.glass(this,false,20));
+        LinearLayout playbackDock=column();
+        skipSegment=button("",this::skipMarkedSegment);
+        skipSegment.setId(R.id.player_skip_segment);
+        skipSegment.setNextFocusDownId(R.id.player_timeline);
+        skipSegment.setVisibility(View.GONE);
+        primary(skipSegment);
+        LinearLayout.LayoutParams skipBounds=new LinearLayout.LayoutParams(-2,dp(48));
+        skipBounds.gravity=Gravity.END;
+        skipBounds.bottomMargin=dp(8);
+        playbackDock.addView(skipSegment,skipBounds);
+        playbackDock.addView(controls,new LinearLayout.LayoutParams(-1,-2));
         FrameLayout.LayoutParams dock=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
-        dock.setMargins(dp(side),0,dp(side),dp(20));overlay.addView(controls,dock);
+        dock.setMargins(dp(side),0,dp(side),dp(20));overlay.addView(playbackDock,dock);
         timeline=new SeekBar(this,null,0,R.style.CinemaPlayerSeekBar);
         timeline.setId(R.id.player_timeline);timeline.setMax(1000);timeline.setFocusable(true);
         timeline.setContentDescription("时间轴，左右快退快进，长按加速，确认暂停或播放");
@@ -501,6 +518,7 @@ public final class PlayerActivity extends Activity {
             writeTime(state.position,state.duration);
         }
         boolean playing=state.state==PlaybackController.State.PLAYING;
+        updateSkipButton(segmentAt(state,seekable),playing);
         String playLabel=playing?"暂停":"播放";
         if(!playLabel.contentEquals(toggle.getText()))toggle.setText(playLabel);
         boolean waiting=state.state==PlaybackController.State.CONNECTING||state.state==PlaybackController.State.BUFFERING;
@@ -531,6 +549,83 @@ public final class PlayerActivity extends Activity {
         }
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);
     }
+
+    private PlaybackSegments.Kind segmentAt(PlaybackController.Snapshot state,boolean seekable){
+        if(segments==null||!seekable||draggingTimeline||previewAt>=0
+            ||SystemClock.elapsedRealtime()<segmentSeekAt
+            ||state.state!=PlaybackController.State.PLAYING&&state.state!=PlaybackController.State.PAUSED)return null;
+        return segments.active(state.position,state.duration);
+    }
+
+    private void updateSkipButton(PlaybackSegments.Kind kind,boolean playing){
+        if(offeredSegment==kind)return;
+        offeredSegment=kind;
+        if(kind==null&&skipSegment.hasFocus()&&controlsVisible())timeline.requestFocus();
+        skipSegment.setFocusable(kind!=null);
+        skipSegment.setEnabled(kind!=null);
+        timeline.setNextFocusUpId(kind==null?View.NO_ID:R.id.player_skip_segment);
+        if(kind!=null)skipSegment.setText("跳过"+kind.label);
+        UiMotion.visibility(skipSegment,kind!=null);
+        if(kind!=null&&playing&&!controlsVisible()&&hasWindowFocus()){
+            showControls();
+            skipSegment.requestFocus();
+        }
+    }
+
+    private void skipMarkedSegment(){
+        if(session==null||offeredSegment==null)return;
+        PlaybackController.Snapshot state=session.snapshot();
+        long target=segments.skipTarget(offeredSegment,state.position,state.duration);
+        if(target==PlaybackSegments.UNSET)return;
+        if(!session.seekTo(target)){showHint("当前无法跳过此片段");return;}
+        segmentSeekAt=SystemClock.elapsedRealtime()+1500;
+        updateSkipButton(null,false);
+        scheduleHide();
+    }
+
+    private void segmentOptions(){
+        PlaybackSession current=session;
+        if(current==null||segments==null)return;
+        PlaybackController.Snapshot state=current.snapshot();
+        if(state.duration<=0||!current.seekable()||state.state!=PlaybackController.State.PLAYING
+            &&state.state!=PlaybackController.State.PAUSED){
+            showHint("媒体就绪并可定位后才能标记片段");return;
+        }
+        PlaybackSegments marks=segments;
+        long time=Math.max(0,Math.min(state.duration,state.position));
+        PlaybackSegments.Kind[] kinds=PlaybackSegments.Kind.values();
+        String[] labels=new String[kinds.length];
+        for(int index=0;index<kinds.length;index++){
+            PlaybackSegments.Kind kind=kinds[index];
+            PlaybackSegments.Range range=marks.range(kind,state.duration);
+            labels[index]=kind.label+" · "+(range.start<0?"未设":clock(range.start))+" / "+(range.end<0?"未设":clock(range.end));
+        }
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("片段标记 · "+clock(time))
+            .setItems(labels,(dialog,index)->{
+                if(session==current)editSegment(current,marks,kinds[index],time,state.duration);
+            }).setNegativeButton("返回",null),0);
+    }
+
+    private void editSegment(PlaybackSession current,PlaybackSegments marks,PlaybackSegments.Kind kind,long time,long duration){
+        String[] labels=kind==PlaybackSegments.Kind.CREDITS
+            ?new String[]{"标为起点","标为终点","终点设为视频末尾","清除此段"}
+            :new String[]{"标为起点","标为终点","清除此段"};
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle(kind.label+" · "+clock(time))
+            .setItems(labels,(dialog,index)->{
+                if(session!=current)return;
+                if(index==labels.length-1){
+                    marks.clear(kind);
+                    showHint("已清除"+kind.label+"标记");
+                }else{
+                    PlaybackSegments.Edit result=marks.setPoint(kind,index==0,index==2?duration:time,duration);
+                    if(result==PlaybackSegments.Edit.ORDER){showHint("起点需早于终点");return;}
+                    if(result==PlaybackSegments.Edit.OVERLAP){showHint("此区间与其他片段重叠");return;}
+                    showHint("已保存"+kind.label+(index==0?"起点":"终点"));
+                }
+                render(current.snapshot());
+            }).setNegativeButton("返回",null),0);
+    }
+
     private void writeTime(long position,long duration){
         String clock=clock(position)+(duration>0?"  /  "+clock(duration):"");
         if(!clock.contentEquals(playbackTime.getText()))playbackTime.setText(clock);
@@ -743,7 +838,7 @@ public final class PlayerActivity extends Activity {
     private void tracks(){
         if(mpv!=null){
             RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放","自动连播"},
+                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放","自动连播","片段标记"},
                     (dialog,index)->{
                         if(mpv==null)return;
                         switch(index){
@@ -756,6 +851,7 @@ public final class PlayerActivity extends Activity {
                             case 6: switchEngine(false);break;
                             case 7: finish();break;
                             case 8: autoNextOptions();break;
+                            case 9: segmentOptions();break;
                         }
                     }).setNegativeButton("返回",null),0);
             return;
@@ -763,7 +859,7 @@ public final class PlayerActivity extends Activity {
         if(controller==null)return;
         if(controller.engine()==null){showStreamDiagnostics();return;}
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放","自动连播"},
+            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放","自动连播","片段标记"},
                 (dialog,index)->{
                     if(index<2)selectTracks(index==0);
                     else if(index==2)chooseExternalSubtitle();
@@ -777,7 +873,8 @@ public final class PlayerActivity extends Activity {
                     else if(index==10)decoderOptions();
                     else if(index==11)retry();
                     else if(index==12)finish();
-                    else autoNextOptions();
+                    else if(index==13)autoNextOptions();
+                    else segmentOptions();
                 })
             .setNegativeButton("返回",null),0);
     }

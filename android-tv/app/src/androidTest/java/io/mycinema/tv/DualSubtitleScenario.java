@@ -128,9 +128,9 @@ final class DualSubtitleScenario {
             },"preserves position and pause during engine change");
             waitFor(()->"MY CINEMA AUTOMATIC".equals(MPVLib.getPropertyString("sub-text")),"automatic primary sidecar");
             tap("画质与版本");
-            waitFor(()->visible("夸克原画")&&visible("画质与版本"),"shared source selector");
+            waitFor(()->visible("云端 HLS"),"shared source selector");
             tap("返回");
-            waitFor(()->!visible("夸克原画"),"quality selector dismissed");
+            waitFor(()->!visible("云端 HLS"),"quality selector dismissed");
             tap("音轨");
             waitFor(()->visible("音轨 1"),"shared audio action sees mpv tracks");
             tap("返回");

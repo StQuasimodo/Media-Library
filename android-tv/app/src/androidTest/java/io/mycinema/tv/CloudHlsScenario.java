@@ -153,7 +153,8 @@ final class CloudHlsScenario {
         test.runOnMainSync(()->activity.findViewById(R.id.player_subtitles).performClick());
         await(()->clickLabel("副字幕"),"enable dual subtitles on the HLS version");
         await(()->menuText("选择副字幕"),"mpv loads the HLS track list");
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        await(()->clickLabel("返回"),"close the secondary subtitle selector");
+        await(()->!menuText("选择副字幕"),"secondary subtitle selector dismissed");
         PlaybackSession mpv=session();
         check(mpv instanceof MpvPlayback&&mpv.snapshot().state==PlaybackController.State.PAUSED
             &&Math.abs(mpv.snapshot().position-pausedAt)<2000,"mpv keeps paused HLS position");
@@ -176,7 +177,7 @@ final class CloudHlsScenario {
         android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
         if(root==null)return false;
         for(android.view.accessibility.AccessibilityNodeInfo hit:root.findAccessibilityNodeInfosByText(text)){
-            if(!text.contentEquals(hit.getText()==null?"":hit.getText()))continue;
+            if(!hit.isVisibleToUser()||!text.contentEquals(hit.getText()==null?"":hit.getText()))continue;
             for(android.view.accessibility.AccessibilityNodeInfo target=hit;target!=null;target=target.getParent())
                 if(target.isClickable()&&target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return true;
         }
@@ -185,7 +186,7 @@ final class CloudHlsScenario {
     private boolean menuVisible(String text){
         android.view.accessibility.AccessibilityNodeInfo nodes=test.getUiAutomation().getRootInActiveWindow();
         return nodes!=null&&!nodes.findAccessibilityNodeInfosByText(text).isEmpty()&&
-            nodes.findAccessibilityNodeInfosByText("夸克原画").size()>0;
+            !nodes.findAccessibilityNodeInfosByText("云端 HLS").isEmpty();
     }
     void run(MediaSources.Entry video,String key,JSONObject report)throws Exception {
         MediaSources sources=new MediaSources(context);String selector="";for(QuarkCloudVersions.Version version:sources.cloudVersions(video.json()))if(version.canTrial())selector=version.selector();check(!selector.isEmpty(),"fixture ready HLS candidate");final String variant=selector;

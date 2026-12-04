@@ -1,20 +1,11 @@
 package io.mycinema.tv;
 
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Intent;
-import android.os.Bundle;
 import android.os.Handler;
-import android.view.Gravity;
-import android.view.KeyEvent;
+import android.os.SystemClock;
+import android.widget.Toast;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
-import android.view.View;
-import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import is.xyz.mpv.MPVLib;
 import okhttp3.HttpUrl;
 import org.json.JSONObject;
@@ -30,112 +21,103 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Opt-in mpv playback with independently selectable primary and secondary subtitles. */
-public final class DualSubtitleActivity extends Activity implements SurfaceHolder.Callback {
-    private static final int FULLSCREEN_LAYOUT=View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        |View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-
+/** mpv backend for the shared player and its independently selectable subtitle slots. */
+final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
+    private final PlayerActivity activity;
+    private final JSONObject file;
+    private final String variant;
+    private final SurfaceView video;
+    private final PlaybackController.Listener listener;
     private final Handler ui=new Handler();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final NetworkScope scope=new NetworkScope();
     private final Map<String,Integer> externalTracks=new HashMap<>();
     private final List<File> copies=new ArrayList<>();
     private final String[] properties={"sid","secondary-sid"};
-    private final Button[] selectors=new Button[2];
-    private MediaCatalog catalog;
-    private CloudPlaybackProgress cloud;
-    private JSONObject file;
-    private String key, variant;
-    private long resume;
-    private boolean startPaused;
+    private final PlaybackHealth health=new PlaybackHealth();
+    private final long resume;
+    private final boolean software;
+    private boolean wantPaused;
     private MediaSources.Lease endpoint;
+    private PlaybackRelay.Session davSession;
+    private StreamMetrics metrics;
     private File subtitleFontDirectory;
     private SurfaceHolder surface;
-    private TextView status;
-    private LinearLayout controls;
-    private boolean closed, created, initialized, attached, checkedSidecars;
+    private boolean closed, created, initialized, attached, ready, restoreAttempted;
+    private long position,duration,cacheAhead,waitingSince,loadedAt;
+    private double observedMbps;
+    private PlaybackController.Snapshot snapshot;
 
-    @Override public void onCreate(Bundle state){
-        super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
-        key=getIntent().getStringExtra("mediaKey");
-        variant=getIntent().getStringExtra("cloudVariant");
-        if(variant==null)variant="";
-        catalog=new MediaCatalog(this);
-        file=catalog.get(key);
-        if(file==null){finish();return;}
-        resume=getIntent().getLongExtra("position",0);
-        startPaused=getIntent().getBooleanExtra("startPaused",false);
-        if(!variant.isEmpty())cloud=new CloudPlaybackProgress(this);
-        FrameLayout root=new FrameLayout(this);
-        root.setBackgroundColor(0xff000000);
-        SurfaceView video=new SurfaceView(this);
-        root.addView(video,new FrameLayout.LayoutParams(-1,-1));
-        video.getHolder().addCallback(this);
-        controls=new LinearLayout(this);
-        controls.setBackgroundColor(0xe0101216);
-        controls.setGravity(Gravity.CENTER);
-        root.addView(controls,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        button("播放／暂停",this::pause);
-        button("音轨",this::chooseAudio);
-        selectors[0]=button("主字幕",()->choose(0));
-        selectors[1]=button("副字幕",()->choose(1));
-        button("返回",this::finish);
-        status=new TextView(this);
-        status.setGravity(Gravity.CENTER);
-        status.setTextColor(0xffe9ecf2);
-        status.setText("正在连接…");
-        root.addView(status,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
-        setContentView(root);
-        selectors[1].requestFocus();
-        worker.execute(this::connect);
+    MpvPlayback(PlayerActivity activity,JSONObject file,SurfaceView video,long resume,boolean paused,
+                boolean software,PlaybackController.Listener listener){
+        this.activity=activity;
+        this.file=file;
+        this.video=video;
+        this.resume=this.position=Math.max(0,resume);
+        this.wantPaused=paused;
+        this.software=software;
+        this.listener=listener;
+        variant=Json.text(file,"_cloudVariant");
+        publish(PlaybackController.State.CONNECTING,"");
     }
 
-    private Button button(String label,Runnable action){
-        Button b=new Button(this);
-        b.setText(label);
-        RemoteUi.button(b);
-        b.setOnClickListener(v->action.run());
-        controls.addView(b);
-        return b;
+    void start(){
+        video.getHolder().addCallback(this);
+        if(video.getHolder().getSurface().isValid())surfaceCreated(video.getHolder());
+        worker.execute(this::connect);
     }
 
     private void connect(){
         try{
             File fontDirectory=prepareSubtitleFont();
-            MediaSources sources=new MediaSources(this).withScope(scope);
+            MediaSources sources=new MediaSources(activity).withScope(scope);
             MediaSources.Lease lease;
+            StreamMetrics stream;
+            PlaybackRelay.Session original=null;
             if(!variant.isEmpty()){
                 CloudHlsRelay relay=new CloudHlsRelay(sources,file,variant);
                 scope.own(relay);
                 relay.prepare(scope);
                 lease=relay.endpoint();
+                stream=relay.metrics();
             }else if("quark".equals(Json.text(file,"source"))){
                 PlaybackRelay.Session session=CinemaApplication.dav(this).openPlayback(file,scope);
                 scope.own(session);
+                if(resume>0)session.restoring();
+                original=session;
                 lease=session.endpoint;
+                stream=session.metrics;
             }else{
                 PlaybackRelay relay=new PlaybackRelay(sources,file);
                 scope.own(relay);
+                stream=relay.metrics();
                 lease=new MediaSources.Lease(HttpUrl.parse(relay.url()),Collections.emptyMap());
             }
-            ui.post(()->{if(!closed){endpoint=lease;subtitleFontDirectory=fontDirectory;startIfReady();}});
-        }catch(Exception error){notice("媒体源连接失败。");}
+            PlaybackRelay.Session direct=original;
+            ui.post(()->{
+                if(closed)return;
+                metrics=stream;
+                davSession=direct;
+                endpoint=lease;
+                subtitleFontDirectory=fontDirectory;
+                startIfReady();
+            });
+        }catch(Exception error){
+            ui.post(()->{if(!closed)publish(PlaybackController.State.ERROR,"媒体源连接失败，请重新连接。");});
+        }
     }
 
-    private void notice(String message){ui.post(()->{if(!closed)status.setText(message);});}
+    private void notice(String message){ui.post(()->{if(!closed)Toast.makeText(activity,message,Toast.LENGTH_SHORT).show();});}
     private void option(String name,String value){
         if(MPVLib.setOptionString(name,value)<0)throw new IllegalStateException(name);
     }
     private File prepareSubtitleFont() throws IOException {
-        File directory=getDir("mpv-subtitles",MODE_PRIVATE);
+        File directory=activity.getDir("mpv-subtitles",0);
         File fallback=new File(directory,"subfont.ttf");
         if(fallback.isFile())return directory;
         File staging=File.createTempFile("subfont-",".tmp",directory);
         try{
-            try(InputStream input=getAssets().open("mpv/subfont.ttf");
+            try(InputStream input=activity.getAssets().open("mpv/subfont.ttf");
                 FileOutputStream output=new FileOutputStream(staging)){
                 byte[] buffer=new byte[32768];
                 int count;
@@ -153,7 +135,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         if(closed||surface==null||endpoint==null||created)return;
         try{
             if(!"127.0.0.1".equals(endpoint.url.host()))throw new IllegalStateException();
-            MPVLib.create(getApplicationContext());
+            MPVLib.create(activity.getApplicationContext());
             created=true;
             option("msg-level","all=no");
             // libmpv disables configuration lookups by default, including subfont.ttf.
@@ -161,69 +143,139 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             option("config-dir",subtitleFontDirectory.getPath());
             option("demuxer-max-bytes","33554432");option("demuxer-max-back-bytes","4194304");
             option("vo","gpu");option("gpu-context","android");option("opengl-es","yes");
-            option("ao","audiotrack");option("hwdec","auto");option("idle","yes");
+            option("ao","audiotrack");option("hwdec",software?"no":"auto");option("idle","yes");option("keep-open","yes");
             option("sub-auto","no");option("access-references","no");
             String auth=endpoint.headers.get("Authorization");
             if(auth!=null)option("http-header-fields","Authorization: "+auth);
             if(resume>0)option("start",Double.toString(resume/1000.0));
-            if(startPaused)option("pause","yes");
+            if(wantPaused)option("pause","yes");
             option("sub-pos","90");option("secondary-sub-pos","8");
             MPVLib.init();
             initialized=true;
             attachVideo();
             MPVLib.command(new String[]{"loadfile",endpoint.url.toString()});
-            status.setText("");
-            ui.postDelayed(tick,1000);
+            loadedAt=SystemClock.elapsedRealtime();
+            publish(PlaybackController.State.BUFFERING,"");
+            ui.postDelayed(tick,250);
         }catch(RuntimeException|LinkageError error){
-            status.setText("双字幕播放器启动失败，请返回继续播放。");
+            publish(PlaybackController.State.ERROR,"双字幕内核启动失败，可返回常规播放。");
         }
     }
 
-    private final Runnable hide=()->{
-        if(initialized&&!Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"))&&hasWindowFocus())
-            controls.setVisibility(View.GONE);
-    };
-    private void showControls(){
-        controls.setVisibility(View.VISIBLE);
-        selectors[0].requestFocus();
-        ui.removeCallbacks(hide);ui.postDelayed(hide,5000);
+    private void publish(PlaybackController.State state,String message){
+        if(snapshot==null||snapshot.state!=state)waitingSince=SystemClock.elapsedRealtime();
+        Integer cache=initialized?MPVLib.getPropertyInt("cache-buffering-state"):null;
+        snapshot=new PlaybackController.Snapshot(state,position,duration,cache==null?0:cache,message);
+        listener.changed(snapshot);
     }
-    @Override public void onWindowFocusChanged(boolean focused){
-        super.onWindowFocusChanged(focused);
-        if(focused)getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
-        if(focused && controls!=null){ui.removeCallbacks(hide);ui.postDelayed(hide,5000);}
-    }
+
     private final Runnable tick=new Runnable(){
-        int count;
+        private int polls;
+
         @Override public void run(){
             if(closed||!initialized)return;
-            if(!checkedSidecars && MPVLib.getPropertyDouble("time-pos")!=null){
-                checkedSidecars=true;
-                if(selectionEpoch[0]==0)matchPrimarySidecar();
+            Double time=MPVLib.getPropertyDouble("time-pos"), length=MPVLib.getPropertyDouble("duration");
+            boolean buffering=Boolean.TRUE.equals(MPVLib.getPropertyBoolean("paused-for-cache"));
+            boolean ended=Boolean.TRUE.equals(MPVLib.getPropertyBoolean("eof-reached"));
+            if(!ready&&time!=null&&length!=null&&length>0&&!buffering){
+                if(resume==0||Math.abs(time*1000-resume)<=2000){
+                    ready=true;
+                    if(davSession!=null)davSession.resumed();
+                    if(selectionEpoch[0]==0)matchPrimarySidecar();
+                }else if(!restoreAttempted&&seekableNative()){
+                    restoreAttempted=true;
+                    seekNative(resume);
+                }
             }
-            if(++count%5==0)save();
-            if(Boolean.TRUE.equals(MPVLib.getPropertyBoolean("eof-reached"))){save();finish();return;}
-            ui.postDelayed(this,1000);
+            if(!ready && SystemClock.elapsedRealtime()-loadedAt>=20_000){
+                publish(PlaybackController.State.ERROR,"无法打开双字幕或恢复上次位置，可重新连接或返回常规播放。");
+                return;
+            }
+            if(ready && time!=null && length!=null){
+                position=Math.max(0,(long)(time*1000));
+                duration=(long)(length*1000);
+            }
+            Double ahead=MPVLib.getPropertyDouble("demuxer-cache-duration");
+            cacheAhead=ahead==null?0:(long)(ahead*1000);
+            PlaybackController.State state=ended&&ready?PlaybackController.State.ENDED:
+                !ready||buffering&&!wantPaused?PlaybackController.State.BUFFERING:
+                wantPaused?PlaybackController.State.PAUSED:PlaybackController.State.PLAYING;
+            if(++polls%4==0)observeHealth(state);
+            publish(state,"");
+            if(ended&&ready){listener.progress(0,duration);return;}
+            if(polls%20==0)save();
+            ui.postDelayed(this,250);
         }
     };
+
+    private void observeHealth(PlaybackController.State state){
+        StreamMetrics.Snapshot stream=streamSnapshot();
+        double download=stream==null?0:stream.downloadMbps();
+        if(download>0)observedMbps=download;
+        double bitrate=variant.isEmpty()&&duration>0?file.optLong("size")*8.0/(duration*1000):
+            file.optLong("_cloudBitrate")/1_000_000.0;
+        Integer dropped=MPVLib.getPropertyInt("frame-drop-count");
+        Double fps=MPVLib.getPropertyDouble("container-fps");
+        long expected=fps==null?-1:Math.round(position*fps/1000);
+        health.sample(state==PlaybackController.State.BUFFERING,state==PlaybackController.State.PLAYING,
+            bufferingMs(),download,bitrate,PlaybackHealth.upstreamWait(stream),cacheAhead,
+            expected<0||dropped==null?-1:Math.max(0,expected-dropped),dropped==null?-1:dropped);
+    }
+
     private void save(){
-        if(!initialized)return;
-        Double t=MPVLib.getPropertyDouble("time-pos"),d=MPVLib.getPropertyDouble("duration");
-        if(t==null||d==null||t<0||d<=0)return;
-        long position=Boolean.TRUE.equals(MPVLib.getPropertyBoolean("eof-reached"))?0:(long)(t*1000);
-        if(cloud==null)catalog.progress(key,position,(long)(d*1000));
-        else cloud.save(key,variant,position,(long)(d*1000));
-        setResult(RESULT_OK,new Intent().putExtra("position",position));
+        if(!ready||snapshot.state==PlaybackController.State.ENDED||duration<=0)return;
+        Double time=MPVLib.getPropertyDouble("time-pos");
+        if(time!=null&&time>=0)listener.progress((long)(time*1000),duration);
     }
 
-    private void pause(){
-        if(!initialized)return;
-        MPVLib.setPropertyBoolean("pause",!Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause")));
-        showControls();
+    @Override public PlaybackController.Snapshot snapshot(){return snapshot;}
+    @Override public void reconnect(){activity.reopenMpv(this);}
+    @Override public void toggle(){setPaused(!wantPaused);}
+    @Override public void setPaused(boolean paused){
+        if(closed||wantPaused==paused)return;
+        wantPaused=paused;
+        if(initialized)MPVLib.setPropertyBoolean("pause",paused);
+        if(!paused&&snapshot.state==PlaybackController.State.ENDED){
+            seekNative(0);
+            health.reset();
+            ui.post(tick);
+        }
+    }
+    @Override public boolean paused(){return wantPaused;}
+    private boolean seekableNative(){return Boolean.TRUE.equals(MPVLib.getPropertyBoolean("seekable"));}
+    @Override public boolean seekable(){return ready&&seekableNative();}
+    private void seekNative(long target){
+        MPVLib.command(new String[]{"no-osd","seek",Double.toString(target/1000.0),"absolute+exact"});
+    }
+    @Override public boolean seekTo(long target){
+        if(!seekable())return false;
+        health.reset();
+        seekNative(Math.max(0,Math.min(target,duration-1000)));
+        if(snapshot.state==PlaybackController.State.ENDED)ui.post(tick);
+        return true;
+    }
+    boolean ready(){return ready;}
+    @Override public long estimatedBufferAheadMs(){return cacheAhead;}
+    @Override public long bufferingMs(){return SystemClock.elapsedRealtime()-waitingSince;}
+    @Override public StreamMetrics.Snapshot streamSnapshot(){return metrics==null?null:metrics.snapshot();}
+    @Override public double measuredMbps(){return observedMbps;}
+    @Override public PlaybackHealth.Cause health(){return health.cause();}
+    @Override public String streamDiagnostics(){
+        String decoder=ready?MPVLib.getPropertyString("hwdec-current"):null;
+        Integer drops=ready?MPVLib.getPropertyInt("frame-drop-count"):null;
+        StreamMetrics.Snapshot stream=streamSnapshot();
+        return "mpv · "+(variant.isEmpty()?"原文件":"云端 HLS")
+            +"\n实际硬解路径 · "+(decoder==null?"未知":decoder)
+            +"\n卡顿判断 · "+health().label
+            +"\n缓冲估计 "+String.format(java.util.Locale.ROOT,"%.1f 秒",cacheAhead/1000.0)
+            +" · 视频丢帧 "+(drops==null?"未知":drops)
+            +(stream==null?"\n尚无取流统计。":String.format(java.util.Locale.ROOT,
+                "\n近 5 秒下载速度 %.2f Mb/s · 向播放器转发 %.2f Mb/s\n上游当前最长等待 %d ms",
+                stream.downloadMbps(),stream.recentMbps(),PlaybackHealth.upstreamWait(stream)));
     }
 
-    private void chooseAudio(){
-        if(!initialized)return;
+    void chooseAudio(){
+        if(!ready)return;
         Integer count=MPVLib.getPropertyInt("track-list/count");
         String active=MPVLib.getPropertyString("aid");
         List<String> labels=new ArrayList<>();
@@ -242,18 +294,18 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             if(id.toString().equals(active))selected=ids.size()-1;
         }
         if(ids.isEmpty()){
-            status.setText("此资源没有可选音轨。");
+            notice("此资源没有可选音轨。");
             return;
         }
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("音轨")
+        RemoteUi.showList(new AlertDialog.Builder(activity).setTitle("音轨")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
-                if(initialized)MPVLib.setPropertyString("aid",ids.get(index).toString());
+                if(!closed&&initialized)MPVLib.setPropertyString("aid",ids.get(index).toString());
             })
             .setNegativeButton("返回",null),selected);
     }
 
-    private void choose(int slot){
-        if(!initialized)return;
+    void choose(int slot){
+        if(!ready)return;
         selectionEpoch[slot]++;
         List<String> labels=new ArrayList<>(); List<Integer> ids=new ArrayList<>();
         labels.add("关闭");ids.add(-1);
@@ -272,16 +324,17 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             if(id.toString().equals(active))selected=ids.size()-1;
         }
         labels.add("选择同目录外挂字幕");
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(slot==0?"选择主字幕":"选择副字幕")
+        RemoteUi.showList(new AlertDialog.Builder(activity).setTitle(slot==0?"选择主字幕":"选择副字幕")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
                 if(index==ids.size())listSidecars(slot);
                 else select(slot,ids.get(index));
             }).setNegativeButton("返回",null),selected);
     }
     private void select(int slot,int id){
+        if(closed)return;
         selectionEpoch[slot]++;
         if(id>0 && Integer.toString(id).equals(MPVLib.getPropertyString(properties[1-slot]))){
-            status.setText("这条轨道已用于另一条字幕。");return;
+            notice("这条轨道已用于另一条字幕。");return;
         }
         MPVLib.command(new String[]{"set",properties[slot],id<0?"no":Integer.toString(id)});
         // On API 22 a paused Surface can retain its previous subtitle layer until a new frame.
@@ -289,15 +342,12 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
             &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("seekable"))){
             MPVLib.command(new String[]{"no-osd","seek","0","relative+exact"});
         }
-        String kind=id<0?"关":(externalTracks.containsValue(id)?"外挂 ":"内嵌 ")+id;
-        selectors[slot].setText((slot==0?"主字幕":"副字幕")+" · "+kind);
-        status.setText("");
     }
 
     private void matchPrimarySidecar(){
         worker.execute(()->{
             try{
-                MediaSources sources=new MediaSources(this).withScope(scope);
+                MediaSources sources=new MediaSources(activity).withScope(scope);
                 List<MediaSources.Entry> files=SubtitleFiles.list(sources,file);
                 MediaSources.Entry match=SubtitleFiles.automatic(Json.text(file,"name"),files);
                 if(match!=null)ui.post(()->{
@@ -308,15 +358,16 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     }
 
     private void listSidecars(int slot){
+        if(closed)return;
         worker.execute(()->{
             try{
-                List<MediaSources.Entry> files=SubtitleFiles.list(new MediaSources(this).withScope(scope),file);
+                List<MediaSources.Entry> files=SubtitleFiles.list(new MediaSources(activity).withScope(scope),file);
                 ui.post(()->{
                     if(closed)return;
-                    if(files.isEmpty()){status.setText("同目录没有可用字幕。");return;}
+                    if(files.isEmpty()){notice("同目录没有可用字幕。");return;}
                     String[] labels=new String[files.size()];
                     for(int i=0;i<labels.length;i++)labels[i]=files.get(i).name;
-                    RemoteUi.showList(new AlertDialog.Builder(this).setTitle(slot==0?"主字幕 · 同目录":"副字幕 · 同目录")
+                    RemoteUi.showList(new AlertDialog.Builder(activity).setTitle(slot==0?"主字幕 · 同目录":"副字幕 · 同目录")
                         .setItems(labels,(d,index)->load(slot,files.get(index))).setNegativeButton("返回",null),0);
                 });
             }catch(Exception e){notice("无法读取字幕目录。");}
@@ -324,12 +375,13 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
     }
     private final int[] selectionEpoch=new int[2];
     private void load(int slot,MediaSources.Entry entry){
+        if(closed)return;
         int epoch=++selectionEpoch[slot];
         Integer known=externalTracks.get(entry.id);
         if(known!=null){select(slot,known);return;}
         worker.execute(()->{
             try{
-                File copy=SubtitleFiles.fetch(this,new MediaSources(this).withScope(scope),entry,scope);
+                File copy=SubtitleFiles.fetch(activity,new MediaSources(activity).withScope(scope),entry,scope);
                 ui.post(()->{
                     if(closed||selectionEpoch[slot]!=epoch){copy.delete();return;}
                     copies.add(copy);
@@ -344,26 +396,10 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
                             if(id!=null){externalTracks.put(entry.id,id);select(slot,id);return;}
                         }
                     }
-                    status.setText("无法加载所选字幕。");
+                    notice("无法加载所选字幕。");
                 });
             }catch(Exception failure){notice("无法读取所选字幕。");}
         });
-    }
-
-    @Override public boolean onKeyDown(int code,KeyEvent event){
-        if(code==KeyEvent.KEYCODE_MENU){showControls();return true;}
-        if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE){if(event.getRepeatCount()==0)pause();return true;}
-        if(initialized && controls.getVisibility()!=View.VISIBLE){
-            if(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT){
-                MPVLib.command(new String[]{"seek",code==KeyEvent.KEYCODE_DPAD_LEFT?"-10":"10","relative+exact"});return true;
-            }
-            if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN){showControls();return true;}
-        }
-        return super.onKeyDown(code,event);
-    }
-    @Override public void onBackPressed(){
-        if(controls.getVisibility()==View.VISIBLE)controls.setVisibility(View.GONE);
-        else super.onBackPressed();
     }
 
     private void attachVideo(){
@@ -378,7 +414,7 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
 
     @Override public void surfaceCreated(SurfaceHolder holder){
         surface=holder;
-        if(initialized && !closed)attachVideo();
+        if(initialized && !closed && !attached)attachVideo();
         else startIfReady();
     }
     @Override public void surfaceChanged(SurfaceHolder h,int format,int width,int height){
@@ -393,12 +429,13 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         }
         surface=null;
     }
-    private void shutdown(){
+    @Override public void stop(){close();}
+    @Override public void close(){
         if(closed)return;
         closed=true;
         ui.removeCallbacks(tick);
-        ui.removeCallbacks(hide);
         save();
+        video.getHolder().removeCallback(this);
         scope.close();
         if(created){
             if(attached){MPVLib.detachSurface();attached=false;}
@@ -408,13 +445,5 @@ public final class DualSubtitleActivity extends Activity implements SurfaceHolde
         }
         worker.shutdownNow();
         for(File copy:copies)copy.delete();
-        if(catalog!=null)catalog.close();
-        if(cloud!=null)cloud.close();
     }
-    @Override public void finish(){
-        if(initialized && !closed)save();
-        super.finish();
-    }
-    @Override protected void onStop(){shutdown();finish();super.onStop();}
-    @Override protected void onDestroy(){shutdown();super.onDestroy();}
 }

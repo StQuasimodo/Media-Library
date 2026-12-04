@@ -11,8 +11,8 @@ import java.io.FileOutputStream;
 
 final class DualSubtitleScenario {
     private final Instrumentation test;
-    private DualSubtitleActivity activity;
-    DualSubtitleScenario(Instrumentation test){this.test=test;}
+    private final PlayerActivity activity;
+    DualSubtitleScenario(Instrumentation test,PlayerActivity activity){this.test=test;this.activity=activity;}
     interface Check {boolean ready() throws Exception;}
     private void waitFor(Check condition,String label)throws Exception{
         long until=SystemClock.elapsedRealtime()+16000;
@@ -56,6 +56,11 @@ final class DualSubtitleScenario {
         if(external)tap("选择同目录外挂字幕");
         tap(label);
     }
+    private boolean visible(String label){
+        AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+        return root!=null&&!root.findAccessibilityNodeInfosByText(label).isEmpty();
+    }
+
     private void pair(String primary,String secondary,int index)throws Exception{
         waitFor(()->primary.equals(MPVLib.getPropertyString("sub-text"))
             &&secondary.equals(MPVLib.getPropertyString("secondary-sub-text")),"pair "+index);
@@ -109,21 +114,25 @@ final class DualSubtitleScenario {
     }
 
     long run()throws Exception{
-        Instrumentation.ActivityMonitor monitor=test.addMonitor(DualSubtitleActivity.class.getName(),null,false);
         try{
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU);
-            tap("双字幕播放",true);
-            activity=(DualSubtitleActivity)test.waitForMonitorWithTimeout(monitor,15000);
-            if(activity==null)throw new AssertionError("dual subtitle playback menu");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            tap("字幕");
+            tap("副字幕");
+            waitFor(()->visible("选择副字幕"),"opens secondary selection in the shared player");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             waitFor(()->{
-                android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
-                return root!=null && root.findAccessibilityNodeInfosByText("正在连接").isEmpty()
-                    && !root.findAccessibilityNodeInfosByText("副字幕").isEmpty();
-            },"connected dual subtitle controls");
-            waitFor(()->{Double t=MPVLib.getPropertyDouble("time-pos");return t!=null&&t>=19;},"continue from the primary player");
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-            waitFor(()->Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause")),"remote pause");
+                Double time=MPVLib.getPropertyDouble("time-pos");
+                return time!=null&&time>=18&&time<24
+                    &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"));
+            },"preserves position and pause during engine change");
             waitFor(()->"MY CINEMA AUTOMATIC".equals(MPVLib.getPropertyString("sub-text")),"automatic primary sidecar");
+            tap("画质与版本");
+            waitFor(()->visible("夸克原画")&&visible("画质与版本"),"shared source selector");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            tap("音轨");
+            waitFor(()->visible("音轨 1"),"shared audio action sees mpv tracks");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             String embedded="My Cinema controlled playback test", second="副字幕测试 / SECONDARY EMBEDDED TEST";
             pick(0,"内嵌 1",false);pick(1,"内嵌 2",false);pair(embedded,second,0);
             pick(1,"附加B.srt",true);pair(embedded,"SECONDARY SIDECAR TEST",1);
@@ -139,7 +148,11 @@ final class DualSubtitleScenario {
                 &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"independent disable");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             waitFor(()->MPVLib.getPropertyDouble("time-pos")>pausedAt+11,"remote resume");
-            return (long)(MPVLib.getPropertyDouble("time-pos")*1000);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);
+            long position=(long)(MPVLib.getPropertyDouble("time-pos")*1000);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU);
+            tap("返回常规播放");
+            return position;
         }catch(Exception|AssertionError error){
             if(activity!=null){
                 Bitmap shot=test.getUiAutomation().takeScreenshot();
@@ -150,6 +163,6 @@ final class DualSubtitleScenario {
                 }
             }
             throw error;
-        }finally{test.removeMonitor(monitor);if(activity!=null)test.runOnMainSync(activity::finish);test.waitForIdleSync();}
+        }
     }
 }

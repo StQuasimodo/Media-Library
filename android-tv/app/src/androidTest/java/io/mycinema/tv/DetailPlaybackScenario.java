@@ -192,7 +192,7 @@ final class DetailPlaybackScenario {
                 key(KeyEvent.KEYCODE_DPAD_RIGHT);
                 check(focused().equals("字幕"),"subtitles follow audio");
                 selectPlayer(video.key(),PlayerActivity.OPEN_SUBTITLES);
-                await(()->visible("选择内嵌字幕")&&visible("选择同目录外挂字幕")&&visible("主副字幕"),
+                await(()->visible("选择内嵌字幕")&&visible("选择同目录外挂字幕")&&visible("副字幕"),
                     "subtitle entry exposes embedded, sidecar and dual subtitles");
                 key(KeyEvent.KEYCODE_BACK);
                 closePlayer();

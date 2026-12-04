@@ -17,7 +17,7 @@ public final class CinemaApplication extends Application {
     };
     static QuarkScanner scanner(android.content.Context context){return ((CinemaApplication)context.getApplicationContext()).scanner();}
     private synchronized QuarkScanner scanner(){if(scanner==null)scanner=new QuarkScanner(this);return scanner;}
-    private static boolean player(Activity activity){return activity instanceof PlayerActivity||activity instanceof DualSubtitleActivity;}
+    private static boolean player(Activity activity){return activity instanceof PlayerActivity;}
     private volatile QuarkDavManager dav;private int visible;private final Handler handler=new Handler();
     private final Runnable stop=()->{if(visible==0&&dav!=null)dav.stop();};
     static QuarkDavManager dav(android.content.Context context){return ((CinemaApplication)context.getApplicationContext()).dav();}

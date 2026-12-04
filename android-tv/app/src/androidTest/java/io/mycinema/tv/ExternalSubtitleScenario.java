@@ -166,9 +166,9 @@ final class ExternalSubtitleScenario {
                 &&engine().getAudioTrack()==alternateAudio
                 &&engine().getSpuTrack()>=0&&painted(242,162,40,"q05-manual-subtitle.png"),
                 "manual ASS text replaces matching subtitle at the same playback position");
-            long returnPosition=new DualSubtitleScenario(test).run();
-            await(()->engine()!=null&&engine().isPlaying()&&Math.abs(engine().getTime()-returnPosition)<3000,
-                "return resumes original player at the new position");
+            long returnPosition=new DualSubtitleScenario(test,activity).run();
+            await(()->engine()!=null&&!engine().isPlaying()&&engine().getTime()>0&&Math.abs(engine().getTime()-returnPosition)<2000,
+                "return preserves the pause and position in the same player");
             finish();
             await(this::noCopies,"Quark subtitle copies are removed on exit");
             Json.put(report,"dualSubtitleFourCombinationsVerified",true);

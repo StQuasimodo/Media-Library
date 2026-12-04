@@ -5,7 +5,6 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
-import java.io.Closeable;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -22,7 +21,7 @@ import org.videolan.libvlc.util.VLCVideoLayout;
 import org.videolan.libvlc.interfaces.IMedia;
 
 /** Owns a single decoder session. The Activity renders state and handles remote focus only. */
-final class PlaybackController implements Closeable {
+final class PlaybackController implements PlaybackSession {
     enum State {STOPPED,CONNECTING,BUFFERING,PLAYING,PAUSED,ENDED,ERROR}
     static final class Snapshot {
         final State state;final long position,duration;final float buffered;final String message;
@@ -74,10 +73,30 @@ final class PlaybackController implements Closeable {
     private int cacheMs=3000;
     private long lastBufferStart;
     private double measuredMbps;
+    private final PlaybackHealth health=new PlaybackHealth();
+
+    @Override public boolean paused(){return wantPaused;}
+    @Override public boolean seekable(){return player!=null&&restoreAt<0&&!restoreFailed&&player.isSeekable();}
+    @Override public PlaybackHealth.Cause health(){return health.cause();}
+
+    private void observeHealth(){
+        StreamMetrics.Snapshot stream=streamSnapshot();
+        double bitrate=originalAverageMbps();
+        if(bitrate<=0)bitrate=file.optLong("_cloudBitrate")/1_000_000.0;
+        long shown=-1,lost=-1;
+        IMedia media=player.getMedia();
+        if(media!=null)try{
+            IMedia.Stats stats=media.getStats();
+            if(stats!=null){shown=stats.displayedPictures;lost=stats.lostPictures;}
+        }finally{media.release();}
+        // VLC caching percentage is a target completion estimate rather than measured bytes ahead.
+        health.sample(state==State.BUFFERING,state==State.PLAYING&&!wantPaused,bufferingMs(),
+            stream==null?0:stream.downloadMbps(),bitrate,PlaybackHealth.upstreamWait(stream),0,shown,lost);
+    }
     private volatile Snapshot snapshot=new Snapshot(State.STOPPED,0,0,0,"");
 
     PlaybackController(Context context,JSONObject file,Listener listener){this.context=context.getApplicationContext();this.file=Json.copy(file);this.listener=listener;}
-    Snapshot snapshot(){return snapshot;}
+    @Override public Snapshot snapshot(){return snapshot;}
     MediaPlayer engine(){return player;}
     private boolean current(int session,MediaPlayer engine){return session==generation&&engine==player&&!disposed;}
     private void publish(){snapshot=new Snapshot(state,position,duration,buffered,message);listener.changed(snapshot);}
@@ -93,18 +112,18 @@ final class PlaybackController implements Closeable {
         this.state=state;this.message=message;publish();
     }
     int bufferEpisodes(){return bufferEpisodes;}
-    long bufferingMs(){return android.os.SystemClock.elapsedRealtime()-lastBufferStart;}
+    @Override public long bufferingMs(){return android.os.SystemClock.elapsedRealtime()-lastBufferStart;}
     double originalAverageMbps(){
         long bytes=file.optLong("size",0);
         return duration>0&&bytes>0&&Json.text(file,"_cloudVariant").isEmpty()?bytes*8.0/(duration*1000.0):0;
     }
-    long estimatedBufferAheadMs(){return (long)(cacheMs*Math.max(0,Math.min(buffered,100))/100);}
+    @Override public long estimatedBufferAheadMs(){return (long)(cacheMs*Math.max(0,Math.min(buffered,100))/100);}
     private void rememberDownload(){
         StreamMetrics.Snapshot stream=streamSnapshot();
         if(stream!=null&&stream.received>=1024*1024&&stream.downloadMbps()>0)
             measuredMbps=measuredMbps==0?stream.downloadMbps():measuredMbps*.75+stream.downloadMbps()*.25;
     }
-    double measuredMbps(){
+    @Override public double measuredMbps(){
         StreamMetrics.Snapshot stream=streamSnapshot();
         return stream!=null&&stream.received>=1024*1024&&stream.downloadMbps()>0
             ?stream.downloadMbps():measuredMbps;
@@ -128,7 +147,7 @@ final class PlaybackController implements Closeable {
         if(player!=null)player.setVideoScale(scale);
     }
     long rebufferMs(){return bufferedAfterStart+(bufferBegan==0?0:android.os.SystemClock.elapsedRealtime()-bufferBegan);}
-    StreamMetrics.Snapshot streamSnapshot(){
+    @Override public StreamMetrics.Snapshot streamSnapshot(){
         if(davSession!=null)return davSession.metrics.snapshot();
         if(hlsRelay!=null)return hlsRelay.metrics().snapshot();
         return relay==null?null:relay.metrics().snapshot();
@@ -145,7 +164,7 @@ final class PlaybackController implements Closeable {
         }
     }
 
-    String streamDiagnostics(){
+    @Override public String streamDiagnostics(){
         boolean cloud=!Json.text(file,"_cloudVariant").isEmpty();
         String route=cloud?"云端 HLS":Json.text(file,"source").equals("quark")?"夸克原画":"外部 WebDAV";
         StringBuilder text=new StringBuilder(route).append(" · ").append(stateLabel(state));
@@ -182,7 +201,7 @@ final class PlaybackController implements Closeable {
                 }finally{media.release();}
             }
         }
-        text.append('\n');
+        text.append("\n卡顿判断 · ").append(health().label).append('\n');
         StreamMetrics.Snapshot stream=streamSnapshot();
         if(stream==null)return text.append("尚无取流统计。").toString();
         text.append(String.format(java.util.Locale.ROOT,
@@ -245,13 +264,13 @@ final class PlaybackController implements Closeable {
             if(restoreAt<0&&!restoreFailed)listener.progress(position,duration);
         }
     }
-    private final Runnable timer=new Runnable(){@Override public void run(){if(player==null||disposed)return;sample();if(state==State.PLAYING)rememberDownload();if(wantPaused&&loaded&&!restoreFailed&&restoreAt<0&&state!=State.PAUSED&&state!=State.ENDED&&state!=State.ERROR)pauseWhenRestored();publish();if(++ticks%5==0)save();main.postDelayed(this,1000);}};
+    private final Runnable timer=new Runnable(){@Override public void run(){if(player==null||disposed)return;sample();observeHealth();if(state==State.PLAYING)rememberDownload();if(wantPaused&&loaded&&!restoreFailed&&restoreAt<0&&state!=State.PAUSED&&state!=State.ENDED&&state!=State.ERROR)pauseWhenRestored();publish();if(++ticks%5==0)save();main.postDelayed(this,1000);}};
 
     void start(VLCVideoLayout video,long resume,boolean paused){
         if(disposed)return;stop();this.video=video;position=Math.max(0,resume);restoreAt=position>0?position:-1;duration=0;wantPaused=paused;mutedForRestore=paused||restoreAt>=0;
         resumeFirstFramesAt=-1;resumeFallback=false;loaded=false;restoreApplied=false;buffered=0;loginAttempts=0;ticks=0;subtitleChecked=false;
         final long startAt=position;
-        playbackStarted=false;bufferBegan=0;bufferedAfterStart=0;bufferEpisodes=0;
+        health.reset();playbackStarted=false;bufferBegan=0;bufferedAfterStart=0;bufferEpisodes=0;
         final int session=++generation;network=new NetworkScope();final NetworkScope attempt=network;state(State.CONNECTING,"");
         try{
             connecting=connector.submit(()->{
@@ -476,13 +495,13 @@ final class PlaybackController implements Closeable {
         reconnect();
     }
 
-    void reconnect(){if(video==null||disposed)return;save();long resume=state==State.ENDED?0:position;boolean paused=state!=State.ENDED&&wantPaused;start(video,resume,paused);}
+    @Override public void reconnect(){if(video==null||disposed)return;save();long resume=state==State.ENDED?0:position;boolean paused=state!=State.ENDED&&wantPaused;start(video,resume,paused);}
     private void pauseWhenRestored(){
         if(restoreFailed)return;
         if(!loaded||!restoreApplied||restoreAt>=0){state(State.BUFFERING,"正在恢复暂停位置…");return;}
         if(player!=null)player.pause();
     }
-    void toggle(){
+    @Override public void toggle(){
         if(player==null){if(state==State.CONNECTING){wantPaused=!wantPaused;message=wantPaused?"连接后保持暂停":"";publish();}else reconnect();return;}wantPaused=!wantPaused;
         if(!loaded)return;
         if(restoreFailed){if(!wantPaused)reconnect();return;}
@@ -492,7 +511,7 @@ final class PlaybackController implements Closeable {
             player.play();if(restoreAt<0&&player.isPlaying())state(State.PLAYING,"");
         }
     }
-    void setPaused(boolean paused){if(state==State.ERROR||state==State.STOPPED){wantPaused=paused;if(!paused)reconnect();return;}if(wantPaused!=paused)toggle();}
+    @Override public void setPaused(boolean paused){if(state==State.ERROR||state==State.STOPPED){wantPaused=paused;if(!paused)reconnect();return;}if(wantPaused!=paused)toggle();}
     float playbackRate(){return playbackRate;}
     boolean setPlaybackRate(float rate){
         if(player==null||!loaded||Float.isNaN(rate)||Float.isInfinite(rate)||rate<0.5f||rate>2f)return false;
@@ -505,11 +524,11 @@ final class PlaybackController implements Closeable {
         sample();
         return seekTo(position+delta);
     }
-    boolean seekTo(long target){
+    @Override public boolean seekTo(long target){
         if(player==null||restoreFailed||restoreAt>=0||!player.isSeekable())return false;
         target=Math.max(0,target);
         if(duration>0)target=Math.min(target,Math.max(0,duration-1000));
-        player.setTime(target);
+        health.reset();player.setTime(target);
         return true;
     }
     private void localLogin(MediaSources.Lease endpoint,int session,MediaPlayer engine,Media media){
@@ -539,6 +558,6 @@ final class PlaybackController implements Closeable {
         if(player!=null){player.setEventListener(null);player.stop();player.detachViews();player.release();player=null;}
         if(vlc!=null){vlc.release();vlc=null;}loaded=false;pausedRestore=null;restoreFailed=false;
     }
-    void stop(){save();release();state(State.STOPPED,"");}
+    @Override public void stop(){save();release();state(State.STOPPED,"");}
     @Override public void close(){if(disposed)return;stop();disposed=true;connector.shutdownNow();if(subtitleFile!=null){subtitleFile.delete();subtitleFile=null;}}
 }

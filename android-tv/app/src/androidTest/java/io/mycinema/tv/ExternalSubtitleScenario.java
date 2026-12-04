@@ -22,7 +22,7 @@ import org.videolan.libvlc.MediaPlayer;
 final class ExternalSubtitleScenario {
     private final Instrumentation test;
     private final Context context;
-    private final Field controller;
+    private final Field controller, session;
     private PlayerActivity activity;
 
     ExternalSubtitleScenario(Instrumentation test) throws Exception {
@@ -30,6 +30,8 @@ final class ExternalSubtitleScenario {
         context=test.getTargetContext();
         controller=PlayerActivity.class.getDeclaredField("controller");
         controller.setAccessible(true);
+        session=PlayerActivity.class.getDeclaredField("session");
+        session.setAccessible(true);
     }
 
     interface Condition {boolean check() throws Exception;}
@@ -75,6 +77,16 @@ final class ExternalSubtitleScenario {
         PlaybackTrackPreferences settings=new PlaybackTrackPreferences(context,"","test",ignored->{});
         settings.configure(false,PlaybackTracks.Slot.AUDIO,PlaybackTracks.Preference.language("zh"));
         settings.configure(false,PlaybackTracks.Slot.PRIMARY,PlaybackTracks.Preference.language("en"));
+        PlaybackTrackPreferences first=new PlaybackTrackPreferences(context,"test-series","test-episode-1",ignored->{});
+        first.configure(true,PlaybackTracks.Slot.PRIMARY,PlaybackTracks.Preference.language("zh"));
+        first.remember(PlaybackTracks.Slot.PRIMARY,PlaybackTracks.OFF);
+        PlaybackTrackPreferences reopened=new PlaybackTrackPreferences(context,"test-series","test-episode-1",ignored->{});
+        PlaybackTrackPreferences next=new PlaybackTrackPreferences(context,"test-series","test-episode-2",ignored->{});
+        PlaybackTrackPreferences other=new PlaybackTrackPreferences(context,"other-series","other-episode",ignored->{});
+        require(reopened.choices(PlaybackTracks.Slot.PRIMARY).get(0).kind==PlaybackTracks.Preference.Kind.OFF
+            &&"zh".equals(next.choices(PlaybackTracks.Slot.PRIMARY).get(0).language)
+            &&"en".equals(other.choices(PlaybackTracks.Slot.PRIMARY).get(0).language),
+            "the remembered episode choice, series setting and global setting stay scoped");
         launch(video);
         await(()->engine()!=null&&engine().isPlaying()&&engine().getAudioTrack()==chineseAudio
             &&engine().getSpuTrack()>=0&&noCopies(),"LibVLC restores preferred audio and embedded subtitles instead of loading the default sidecar");
@@ -82,9 +94,19 @@ final class ExternalSubtitleScenario {
 
         settings.configure(false,PlaybackTracks.Slot.SECONDARY,PlaybackTracks.Preference.language("zh"));
         launch(video);
-        await(()->"My Cinema controlled playback test".equals(MPVLib.getPropertyString("sub-text"))
-            &&"副字幕测试 / SECONDARY EMBEDDED TEST".equals(MPVLib.getPropertyString("secondary-sub-text"))
-            &&"2".equals(MPVLib.getPropertyString("aid")),"mpv restores both languages and the requested audio when opening the same resource");
+        await(()->{
+            boolean[] selected=new boolean[1];
+            test.runOnMainSync(()->{
+                PlaybackSession current;
+                try{current=(PlaybackSession)session.get(activity);}
+                catch(IllegalAccessException failure){throw new AssertionError(failure);}
+                if(!(current instanceof MpvPlayback)||current.snapshot().state!=PlaybackController.State.PLAYING)return;
+                selected[0]="My Cinema controlled playback test".equals(MPVLib.getPropertyString("sub-text"))
+                    &&"副字幕测试 / SECONDARY EMBEDDED TEST".equals(MPVLib.getPropertyString("secondary-sub-text"))
+                    &&"2".equals(MPVLib.getPropertyString("aid"));
+            });
+            return selected[0];
+        },"mpv restores both languages and the requested audio when opening the same resource");
         finish();
         Json.put(report,"trackLanguagePreferencesVerified",true);
     }

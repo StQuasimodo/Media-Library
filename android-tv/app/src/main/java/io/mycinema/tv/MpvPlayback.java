@@ -81,7 +81,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                 lease=relay.endpoint();
                 stream=relay.metrics();
             }else if("quark".equals(Json.text(file,"source"))){
-                PlaybackRelay.Session session=CinemaApplication.dav(this).openPlayback(file,scope);
+                PlaybackRelay.Session session=CinemaApplication.dav(activity).openPlayback(file,scope);
                 scope.own(session);
                 if(resume>0)session.restoring();
                 original=session;

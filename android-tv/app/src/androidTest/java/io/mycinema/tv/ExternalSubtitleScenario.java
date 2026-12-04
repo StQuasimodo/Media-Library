@@ -182,8 +182,11 @@ final class ExternalSubtitleScenario {
             MediaSources.Entry video=null;
             for(MediaSources.Entry file:directory)if(file.video())video=file;
             require(video!=null,"controlled season video is present");
-            new DetailPlaybackScenario(test).run(video);
+            control("autoplay=on");
+            try{new DetailPlaybackScenario(test).run(video);}
+            finally{control("autoplay=off");}
             Json.put(report,"detailPlaybackControlsVerified",true);
+            Json.put(report,"nextEpisodeCountdownVerified",true);
             launch(video);
             await(()->engine()!=null&&engine().isPlaying()&&engine().getSpuTrack()>=0
                 && painted(239,83,183,"q04-auto-subtitle.png"),"matched ASS text is drawn");

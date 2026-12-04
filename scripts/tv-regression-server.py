@@ -167,6 +167,9 @@ def serve(root, log):
                 if state.get('subtitles') and len(fids)==1 and fids[0] in SUBTITLE_FILES:
                     self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/'+fids[0]}]})
                     return
+                if state.get('autoplay') and fids == ['movie-file-second']:
+                    self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/movie.mp4'}]})
+                    return
                 if state['mode'].startswith('scan_') and fids == ['scan-matrix']:
                     self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/movie.mp4'}]})
                     return
@@ -446,6 +449,7 @@ def serve(root, log):
                     with lock:
                         state['mode'] = mode
                         if 'subtitles' in query:state['subtitles']=query['subtitles']==['on']
+                        if 'autoplay' in query:state['autoplay']=query['autoplay']==['on']
                         state['fault']=fault
                         state['drops']=0
                         state['expiredLease']=state['downloads'] if fault=='expire_concurrent' else -1
@@ -486,6 +490,8 @@ def serve(root, log):
                         elif parent=='tv-root':rows=[{'fid':'season2','file_name':'第2季 #目录','file':False}]
                         elif parent=='season2':
                             rows=[{'fid':'movie-file','file_name':QUARK_VIDEO_NAME,'file':True,'size':(root/'sample.mp4').stat().st_size}]
+                            if state.get('autoplay'):
+                                rows.append({'fid':'movie-file-second','file_name':'Breaking.Bad.S02E02-720p.mkv','file':True,'size':(root/'sample.mp4').stat().st_size})
                             if state.get('subtitles'):
                                 rows.extend({'fid':fid,'file_name':name,'file':True,'size':len(data)}
                                             for fid,(name,data) in SUBTITLE_FILES.items() if fid!='subtitle-external')

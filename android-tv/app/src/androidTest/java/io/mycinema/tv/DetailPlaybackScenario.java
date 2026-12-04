@@ -3,6 +3,7 @@ package io.mycinema.tv;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.SystemClock;
@@ -212,6 +213,7 @@ final class DetailPlaybackScenario {
                 selectPlayer(video.key(),"");
                 await(()->controller()!=null&&controller().engine()!=null&&controller().engine().isPlaying(),
                     "episode card starts actual playback");
+                verifyNextEpisode(catalog,video.key());
                 closePlayer();
                 await(()->focused().equals("第 1 集"),"player exit restores the exact episode");
             }finally{
@@ -222,6 +224,53 @@ final class DetailPlaybackScenario {
                 library.remove(currentSeason);
                 library.remove(otherSeason);
             }
+        }
+    }
+
+    private void seekToCredits(PlaybackController current)throws Exception{
+        await(()->current.seekable()&&current.snapshot().duration>10_000,"episode is seekable");
+        test.runOnMainSync(()->check(current.seekTo(current.snapshot().duration-2000),"seek near real end of episode"));
+        await(()->current.snapshot().state==PlaybackController.State.ENDED,"episode reaches real end of file");
+    }
+
+    private void verifyNextEpisode(MediaCatalog catalog,String firstKey)throws Exception{
+        SharedPreferences settings=player.getPreferences(Context.MODE_PRIVATE);
+        boolean stored=settings.contains("autoNextEpisode"),previous=settings.getBoolean("autoNextEpisode",false);
+        settings.edit().remove("autoNextEpisode").commit();
+        try{
+            PlaybackController first=controller();
+            key(KeyEvent.KEYCODE_MENU);
+            await(()->visible("播放选项"),"playback options open");
+            for(int row=0;row<13;row++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(()->visible("开启 · 播完倒计时 8 秒")&&visible("关闭"),"autoplay is available from the remote");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(()->settings.getBoolean("autoNextEpisode",false)&&player.hasWindowFocus(),"viewer opts in");
+
+            seekToCredits(first);
+            await(()->visible("下一集 · 第 2 集")&&visible("取消连播"),"real EOF opens a cancellable countdown");
+            screenshot("next-episode-countdown");
+            key(KeyEvent.KEYCODE_BACK);
+            await(()->player.hasWindowFocus()&&!visible("取消连播"),"remote Back dismisses the countdown");
+            Thread.sleep(8200);
+            check(controller()==first&&first.snapshot().state==PlaybackController.State.ENDED&&catalog.position(firstKey)==0,
+                "cancelled countdown stays on the finished episode and preserves completion");
+
+            test.runOnMainSync(first::reconnect);
+            await(()->first.engine()!=null&&first.engine().isPlaying(),"finished episode can be replayed");
+            seekToCredits(first);
+            await(()->visible("下一集 · 第 2 集"),"replay offers the next episode again");
+            await(()->controller()!=null&&controller()!=first&&controller().engine()!=null
+                &&controller().engine().isPlaying()&&visible("第 2 集"),"countdown opens the next real resource in the same player");
+            PlaybackController second=controller();
+            seekToCredits(second);
+            test.waitForIdleSync();
+            check(!visible("取消连播")&&controller()==second,"a gap before episode 10 stops autoplay");
+        }finally{
+            SharedPreferences.Editor edit=settings.edit();
+            if(stored)edit.putBoolean("autoNextEpisode",previous);else edit.remove("autoNextEpisode");
+            edit.commit();
         }
     }
 

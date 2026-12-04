@@ -35,6 +35,8 @@ public final class PlayerActivity extends Activity {
     private static final int FULLSCREEN_LAYOUT=View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         |View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+    private static final String AUTO_NEXT="autoNextEpisode";
+    private static final int NEXT_EPISODE_SECONDS=8;
     static final String OPEN_PANEL="openPlaybackPanel", OPEN_AUDIO="audio", OPEN_SUBTITLES="subtitles", OPEN_SECONDARY="secondary";
     private String pendingPanel="";
     private boolean returnPaused,centerCaptured,draggingTimeline,cloudSaveFailed,active;
@@ -67,6 +69,8 @@ public final class PlayerActivity extends Activity {
     private PlaybackController.State previousState;
     private int focusBeforeHide;
     private NetworkScope qualityScope;
+    private AlertDialog nextEpisodeDialog;
+    private Runnable nextEpisodeTick;
     private final ExecutorService qualityWorker=Executors.newSingleThreadExecutor();
     private List<QuarkCloudVersions.Version> cachedVersions;
     private long versionsAt;
@@ -132,6 +136,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void closeSession(){
+        dismissNextEpisode();
         if(session!=null)session.close();
         session=null;
         controller=null;
@@ -478,6 +483,10 @@ public final class PlayerActivity extends Activity {
         if(status==null||session==null)return;
         if(previousState!=state.state){
             previousState=state.state;
+            if(state.state==PlaybackController.State.ENDED){
+                PlaybackSession ended=session;
+                remote.post(()->showNextEpisode(ended));
+            }else dismissNextEpisode();
             if(state.state==PlaybackController.State.PLAYING)scheduleHide();
             else if(state.state!=PlaybackController.State.STOPPED){
                 remote.removeCallbacks(hideControls);setOverlay(true);
@@ -607,6 +616,63 @@ public final class PlayerActivity extends Activity {
         if(next!=currentResource)openMedia(next.key,"",-1,false,0);
     }
 
+    private boolean autoNextEnabled(){return getPreferences(0).getBoolean(AUTO_NEXT,false);}
+
+    private void autoNextOptions(){
+        int selected=autoNextEnabled()?1:0;
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("自动连播")
+            .setSingleChoiceItems(new String[]{"关闭","开启 · 播完倒计时 "+NEXT_EPISODE_SECONDS+" 秒"},selected,(choice,index)->{
+                getPreferences(0).edit().putBoolean(AUTO_NEXT,index==1).apply();
+                choice.dismiss();
+            }).setNegativeButton("返回",null).create();
+        dialog.setOnShowListener(ignored->RemoteUi.listFocus(dialog,selected));
+        dialog.show();
+    }
+
+    private void showNextEpisode(PlaybackSession ended){
+        if(!active||isFinishing()||ended!=session||ended.snapshot().state!=PlaybackController.State.ENDED
+            ||!hasWindowFocus()||qualityScope!=null||nextEpisodeDialog!=null||detail==null||!autoNextEnabled())return;
+        DetailPlayback.Episode next=detail.nextContinuousEpisode(currentResource);
+        if(next==null)return;
+        String title="下一集 · "+next.label(detail.season<0);
+        long deadline=SystemClock.elapsedRealtime()+NEXT_EPISODE_SECONDS*1000L;
+        Runnable play=()->{
+            if(nextEpisodeDialog==null)return;
+            dismissNextEpisode();
+            if(active&&!isFinishing()&&session==ended&&ended.snapshot().state==PlaybackController.State.ENDED)openEpisode(next);
+        };
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle(title)
+            .setMessage(nextEpisodeMessage(NEXT_EPISODE_SECONDS))
+            .setNegativeButton("取消连播",null)
+            .setPositiveButton("立即播放",(ignored,index)->play.run()).create();
+        nextEpisodeDialog=dialog;
+        nextEpisodeTick=new Runnable(){
+            @Override public void run(){
+                if(nextEpisodeDialog!=dialog)return;
+                if(!dialog.getWindow().getDecorView().hasWindowFocus()){
+                    dismissNextEpisode();return;
+                }
+                long remaining=deadline-SystemClock.elapsedRealtime();
+                if(remaining<=0){play.run();return;}
+                dialog.setMessage(nextEpisodeMessage((remaining+999)/1000));
+                remote.postDelayed(this,Math.min(1000,remaining));
+            }
+        };
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        dialog.setOnDismissListener(ignored->{if(nextEpisodeDialog==dialog)dismissNextEpisode();});
+        dialog.show();
+        remote.postDelayed(nextEpisodeTick,1000);
+    }
+
+    private static String nextEpisodeMessage(long seconds){return seconds+" 秒后播放下一集";}
+
+    private void dismissNextEpisode(){
+        if(nextEpisodeTick!=null){remote.removeCallbacks(nextEpisodeTick);nextEpisodeTick=null;}
+        AlertDialog dialog=nextEpisodeDialog;
+        nextEpisodeDialog=null;
+        if(dialog!=null&&dialog.isShowing())dialog.dismiss();
+    }
+
     private void chooseQuality(){
         if(!isQuark()){showVersions(java.util.Collections.emptyList(),null,"");return;}
         if(cachedVersions!=null&&SystemClock.elapsedRealtime()-versionsAt<120_000){
@@ -677,7 +743,7 @@ public final class PlayerActivity extends Activity {
     private void tracks(){
         if(mpv!=null){
             RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放"},
+                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放","自动连播"},
                     (dialog,index)->{
                         if(mpv==null)return;
                         switch(index){
@@ -689,6 +755,7 @@ public final class PlayerActivity extends Activity {
                             case 5: retry();break;
                             case 6: switchEngine(false);break;
                             case 7: finish();break;
+                            case 8: autoNextOptions();break;
                         }
                     }).setNegativeButton("返回",null),0);
             return;
@@ -696,7 +763,7 @@ public final class PlayerActivity extends Activity {
         if(controller==null)return;
         if(controller.engine()==null){showStreamDiagnostics();return;}
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放"},
+            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放","自动连播"},
                 (dialog,index)->{
                     if(index<2)selectTracks(index==0);
                     else if(index==2)chooseExternalSubtitle();
@@ -709,7 +776,8 @@ public final class PlayerActivity extends Activity {
                     else if(index==9)displayOptions();
                     else if(index==10)decoderOptions();
                     else if(index==11)retry();
-                    else finish();
+                    else if(index==12)finish();
+                    else autoNextOptions();
                 })
             .setNegativeButton("返回",null),0);
     }

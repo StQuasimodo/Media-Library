@@ -129,10 +129,12 @@ final class DualSubtitleScenario {
             waitFor(()->"MY CINEMA AUTOMATIC".equals(MPVLib.getPropertyString("sub-text")),"automatic primary sidecar");
             tap("画质与版本");
             waitFor(()->visible("夸克原画")&&visible("画质与版本"),"shared source selector");
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            tap("返回");
+            waitFor(()->!visible("夸克原画"),"quality selector dismissed");
             tap("音轨");
             waitFor(()->visible("音轨 1"),"shared audio action sees mpv tracks");
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            tap("返回");
+            waitFor(()->!visible("音轨 1"),"audio selector dismissed");
             String embedded="My Cinema controlled playback test", second="副字幕测试 / SECONDARY EMBEDDED TEST";
             pick(0,"内嵌 1",false);pick(1,"内嵌 2",false);pair(embedded,second,0);
             pick(1,"附加B.srt",true);pair(embedded,"SECONDARY SIDECAR TEST",1);

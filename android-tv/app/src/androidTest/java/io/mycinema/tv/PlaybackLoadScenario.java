@@ -275,7 +275,8 @@ final class PlaybackLoadScenario {
             closePlayer();
             org.json.JSONArray starts=new org.json.JSONArray();
             Json.put(report,"resumeByPosition",starts);
-            for(long target:new long[]{0,7_000,14_000,21_000})starts.put(measureResumeAtOpen(target,false));
+            // The 28-second fixture restarts from zero within the last 15 seconds.
+            for(long target:new long[]{0,4_000,8_000,12_000})starts.put(measureResumeAtOpen(target,false));
             measureResumeAtOpen(12_000,true);
             writeReport();
 
@@ -332,9 +333,11 @@ final class PlaybackLoadScenario {
             Json.put(report,"result","passed");
             result.putString("result","passed");
         }catch(Throwable failure){
+            String reason=failure instanceof AssertionError?failure.getMessage():failure.getClass().getSimpleName();
             Json.put(report,"result","failed");
-            Json.put(report,"failure",failure instanceof AssertionError?failure.getMessage():failure.getClass().getSimpleName());
+            Json.put(report,"failure",reason);
             result.putString("result","failed");
+            result.putString("error",reason);
         }finally{
             closePlayer();
             if(anchor!=null)test.runOnMainSync(anchor::finish);

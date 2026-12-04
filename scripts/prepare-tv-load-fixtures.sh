@@ -18,6 +18,14 @@ ffmpeg -hide_banner -loglevel error -y -filter_threads 2 \
   -x265-params 'pools=2:frame-threads=2:hrd=1:strict-cbr=1:filler=1:log-level=error' \
   -c:a aac -b:a 128k -movflags +faststart -tag:v hvc1 "$root/load-4k.mp4"
 
+# Hold the 4K geometry and frame rate constant while lowering the stream rate and bit depth.
+ffmpeg -hide_banner -loglevel error -y -filter_threads 2 \
+  -f lavfi -i 'testsrc2=size=3840x2160:rate=24' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+  -t 17 -c:v libx265 -preset ultrafast -pix_fmt yuv420p \
+  -b:v 14M -minrate 14M -maxrate 14M -bufsize 14M \
+  -x265-params 'pools=2:frame-threads=2:hrd=1:strict-cbr=1:filler=1:log-level=error' \
+  -c:a aac -b:a 128k -movflags +faststart -tag:v hvc1 "$root/load-4k-light.mp4"
+
 # Same geometry and approximate rate as the moderate 1080p AVC control.
 ffmpeg -hide_banner -loglevel error -y -filter_threads 2 \
   -f lavfi -i 'testsrc2=size=1920x1080:rate=30' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
@@ -37,7 +45,7 @@ for fixture in load-720 load-1080-moderate; do
     -c:a aac -b:a 128k -movflags +faststart "$root/$fixture.mp4"
 done
 
-for fixture in load-720 load-1080-moderate load-1080 load-1080-hevc load-4k; do
+for fixture in load-720 load-1080-moderate load-1080 load-1080-hevc load-4k load-4k-light; do
   ffprobe -v error -show_entries format=duration,bit_rate,size:stream=codec_name,profile,width,height,pix_fmt,avg_frame_rate \
     -of json "$root/$fixture.mp4" > "$out/$fixture-fixture.json"
 done
@@ -51,16 +59,19 @@ for file, width, codec, fps, min_bitrate in [
     ('load-1080', 1920, 'h264', '30/1', 20_000_000),
     ('load-1080-hevc', 1920, 'hevc', '30/1', 7_000_000),
     ('load-4k', 3840, 'hevc', '24/1', 35_000_000),
+    ('load-4k-light', 3840, 'hevc', '24/1', 12_000_000),
 ]:
     sample = json.loads(Path(f'.harness/tv-playback/{file}-fixture.json').read_text())
     video = sample['streams'][0]
     assert video['width'] == width and video['codec_name'] == codec and video['avg_frame_rate'] == fps, sample
-    if file == 'load-1080-hevc':
+    if file in ('load-1080-hevc', 'load-4k-light'):
         assert video['pix_fmt'] == 'yuv420p' and video['profile'] == 'Main', sample
     if file == 'load-4k':
         assert video['pix_fmt'] == 'yuv420p10le' and video['profile'] == 'Main 10', sample
     bitrate = int(sample['format']['bit_rate'])
     assert bitrate >= min_bitrate, sample
+    if file == 'load-4k-light':
+        assert bitrate < 16_000_000, sample
     if file in ('load-720', 'load-1080-moderate', 'load-1080-hevc'):
         assert bitrate < 9_000_000, sample
 PY

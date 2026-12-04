@@ -558,6 +558,6 @@ final class PlaybackController implements PlaybackSession {
         if(player!=null){player.setEventListener(null);player.stop();player.detachViews();player.release();player=null;}
         if(vlc!=null){vlc.release();vlc=null;}loaded=false;pausedRestore=null;restoreFailed=false;
     }
-    @Override public void stop(){save();release();state(State.STOPPED,"");}
+    void stop(){save();release();state(State.STOPPED,"");}
     @Override public void close(){if(disposed)return;stop();disposed=true;connector.shutdownNow();if(subtitleFile!=null){subtitleFile.delete();subtitleFile=null;}}
 }

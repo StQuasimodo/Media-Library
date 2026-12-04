@@ -42,7 +42,7 @@ SUBTITLE_FILES = {
     'subtitle-second-b': ('附加B.srt', b'1\n00:00:00,000 --> 00:02:55,000\nSECONDARY SIDECAR TEST\n'),
     'subtitle-external': (DAV_VIDEO_NAME[:-4]+'.srt', b'1\n00:00:00,000 --> 00:02:55,000\nEXTERNAL WEBDAV SUBTITLE\n'),
 }
-LOAD_FILES = {'load-1080-moderate': 'load-1080-moderate.mp4', 'load-720': 'load-720.mp4', 'load-1080': 'load-1080.mp4', 'load-4k': 'load-4k.mp4', 'load-1080-hevc': 'load-1080-hevc.mp4'}
+LOAD_FILES = {'load-1080-moderate': 'load-1080-moderate.mp4', 'load-720': 'load-720.mp4', 'load-1080': 'load-1080.mp4', 'load-4k': 'load-4k.mp4', 'load-4k-light': 'load-4k-light.mp4', 'load-1080-hevc': 'load-1080-hevc.mp4'}
 
 
 def png(color, width=160, height=240):
@@ -354,13 +354,13 @@ def serve(root, log):
                 start=int(match[1]);end=min(int(match[2]) if match[2] else end,end)
                 if start>end:
                     self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.send_header('Content-Length','0');self.end_headers();return
-            if load_source and name=='load-1080.mp4' and fault=='resume_early_delay':
+            if load_source and name=='load-1080.mp4' and fault in ('resume_early_delay','resume_trace'):
                 with lock:
                     if len(state['resumeRanges'])<32:
                         state['resumeRanges'].append([start,end])
                 # The MP4 header is accessible, but opening sequentially past the first
                 # 4 MiB stalls. The 12-second seek target lies past 20 MiB.
-                if 4*1024*1024<=start<20*1024*1024:
+                if fault=='resume_early_delay' and 4*1024*1024<=start<20*1024*1024:
                     time.sleep(8)
             shared_link = load_source and state['mode'] == 'load_shared_link'
             if load_source and state['mode'] in ('load_delayed','load_outage') and start>=4*1024*1024:
@@ -428,7 +428,7 @@ def serve(root, log):
                     state['cloudMode']=cloud
                     mode = query.get('mode', [state['mode']])[0]
                     fault=query.get('fault',['none'])[0]
-                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400','resume_early_delay']:
+                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400','resume_early_delay','resume_trace']:
                         self.reply({'error': 'invalid fixture mode'}, 400)
                         return
                     target=None

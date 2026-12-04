@@ -17,6 +17,5 @@ interface PlaybackSession extends Closeable {
     StreamMetrics.Snapshot streamSnapshot();
     String streamDiagnostics();
     PlaybackHealth.Cause health();
-    void stop();
     @Override void close();
 }

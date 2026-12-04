@@ -31,8 +31,9 @@ final class PlaybackHealth {
         lastShown=shown;
         lastLost=lost;
         Cause next=Cause.UNKNOWN;
-        if(buffering && waitMs>=4000 && upstreamWait>=1500
-                && (download==0 || bitrate>0 && download<bitrate*.8)) {
+        boolean stalledRequest=upstreamWait>=1500 && download==0;
+        boolean insufficientSupply=bitrate>0 && download>0 && download<bitrate*.8;
+        if(buffering && waitMs>=4000 && (stalledRequest || insufficientSupply)) {
             next=Cause.UPSTREAM;
         }else if(playing && shownDelta>=0 && lostDelta>=3 && lostDelta*5>=shownDelta+lostDelta
                 && (bufferedAhead>=1500 || bitrate>0 && download>=bitrate*1.15 && upstreamWait<1000)) {

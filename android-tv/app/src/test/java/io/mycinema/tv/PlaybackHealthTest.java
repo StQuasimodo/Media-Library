@@ -4,14 +4,16 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public class PlaybackHealthTest {
-    @Test public void upstreamMustBeActivelyWaiting(){
+    @Test public void upstreamRequiresActiveBufferingAndEvidence(){
         PlaybackHealth health=new PlaybackHealth();
-        for(int i=0;i<3;i++)health.sample(true,false,6000,2,24,0,0,0,0);
+        for(int i=0;i<3;i++)health.sample(true,false,6000,0,24,0,0,0,0);
         assertEquals(PlaybackHealth.Cause.UNKNOWN,health.cause());
-        for(int i=0;i<2;i++)health.sample(true,false,7500,2,24,2000,0,0,0);
+        for(int i=0;i<2;i++)health.sample(true,false,7500,0,24,2000,0,0,0);
         assertEquals(PlaybackHealth.Cause.UPSTREAM,health.cause());
         health.sample(false,false,7500,0,24,3000,0,0,0);
         assertEquals(PlaybackHealth.Cause.UNKNOWN,health.cause());
+        for(int i=0;i<2;i++)health.sample(true,false,7500,8,24,0,0,0,0);
+        assertEquals(PlaybackHealth.Cause.UPSTREAM,health.cause());
     }
 
     @Test public void videoRequiresNewFrameLossAndSupply(){

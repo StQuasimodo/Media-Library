@@ -201,6 +201,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                 !ready||buffering&&!wantPaused?PlaybackController.State.BUFFERING:
                 wantPaused?PlaybackController.State.PAUSED:PlaybackController.State.PLAYING;
             if(++polls%4==0)observeHealth(state);
+            if(ended&&ready)wantPaused=true;
             publish(state,"");
             if(ended&&ready){listener.progress(0,duration);return;}
             if(polls%20==0)save();
@@ -238,6 +239,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         if(!paused&&snapshot.state==PlaybackController.State.ENDED){
             seekNative(0);
             health.reset();
+            ui.removeCallbacks(tick);
             ui.post(tick);
         }
     }
@@ -251,10 +253,12 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         if(!seekable())return false;
         health.reset();
         seekNative(Math.max(0,Math.min(target,duration-1000)));
-        if(snapshot.state==PlaybackController.State.ENDED)ui.post(tick);
+        if(snapshot.state==PlaybackController.State.ENDED){
+            ui.removeCallbacks(tick);
+            ui.post(tick);
+        }
         return true;
     }
-    boolean ready(){return ready;}
     @Override public long estimatedBufferAheadMs(){return cacheAhead;}
     @Override public long bufferingMs(){return SystemClock.elapsedRealtime()-waitingSince;}
     @Override public StreamMetrics.Snapshot streamSnapshot(){return metrics==null?null:metrics.snapshot();}
@@ -429,7 +433,6 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         }
         surface=null;
     }
-    @Override public void stop(){close();}
     @Override public void close(){
         if(closed)return;
         closed=true;

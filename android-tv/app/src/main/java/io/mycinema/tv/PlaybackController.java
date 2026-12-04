@@ -20,6 +20,9 @@ import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
 import org.videolan.libvlc.interfaces.IMedia;
 
+import static io.mycinema.tv.PlaybackTracks.Slot;
+import static io.mycinema.tv.PlaybackTracks.Track;
+
 /** Owns a single decoder session. The Activity renders state and handles remote focus only. */
 final class PlaybackController implements PlaybackSession {
     enum State {STOPPED,CONNECTING,BUFFERING,PLAYING,PAUSED,ENDED,ERROR}
@@ -58,6 +61,7 @@ final class PlaybackController implements PlaybackSession {
     private String subtitleId="";
     private boolean subtitleChecked, preferExternal=true, subtitlesOff;
     private SubtitleResumeOptions subtitleResumeOptions;
+    private PlaybackTrackPreferences trackPreferences;
     private LibVLC vlc;private volatile MediaPlayer player;private VLCVideoLayout video;
     private PausedRestore pausedRestore;
     private int generation,ticks,loginAttempts;private long position,duration,restoreAt=-1;
@@ -136,6 +140,7 @@ final class PlaybackController implements PlaybackSession {
         softwarePreference=software;
         scale=display;
     }
+    void configureTracks(PlaybackTrackPreferences preferences){trackPreferences=preferences;}
     void selectDecoder(boolean software){
         if(softwarePreference==software&&!softwareFallback)return;
         softwarePreference=software;
@@ -360,12 +365,72 @@ final class PlaybackController implements PlaybackSession {
     private void startSubtitles(MediaPlayer engine) {
         if (subtitleChecked) return;
         subtitleChecked = true;
+        applyAudioPreference(engine);
         if (subtitlesOff) {
             engine.setSpuTrack(-1);
-        } else if (preferExternal) {
-            if (subtitleFile != null) attachSubtitle(engine, subtitleFile);
-            else loadSubtitle(null, null);
+            return;
         }
+        if (preferExternal && subtitleFile != null) {
+            attachSubtitle(engine, subtitleFile);
+            return;
+        }
+        List<PlaybackTracks.Preference> preferences = preferences(Slot.PRIMARY);
+        Track preferred = preferences.isEmpty() ? null
+            : PlaybackTracks.choose(preferences, nativeTracks(engine, Slot.PRIMARY), true, -1, "");
+        if (preferred != null && preferred != PlaybackTracks.READ_SIDECARS) {
+            if (engine.setSpuTrack(preferred.id)) trackPreferences.reportChoice(Slot.PRIMARY, preferences, preferred);
+            else trackPreferences.showFallback(Slot.PRIMARY);
+        } else if (preferExternal || preferred == PlaybackTracks.READ_SIDECARS) loadSubtitle(null, null);
+    }
+
+    private List<PlaybackTracks.Preference> preferences(Slot slot) {
+        return trackPreferences == null ? java.util.Collections.emptyList() : trackPreferences.choices(slot);
+    }
+
+    private static List<Track> nativeTracks(MediaPlayer engine, Slot slot) {
+        boolean audio = slot == Slot.AUDIO;
+        MediaPlayer.TrackDescription[] descriptions = audio ? engine.getAudioTracks() : engine.getSpuTracks();
+        List<Track> result = new ArrayList<>();
+        if (descriptions == null) return result;
+        java.util.Map<Integer, IMedia.Track> metadata = new java.util.HashMap<>();
+        IMedia media = engine.getMedia();
+        if (media != null) try {
+            for (int index = 0; index < media.getTrackCount(); index++) {
+                IMedia.Track row = media.getTrack(index);
+                if (audio ? row instanceof IMedia.AudioTrack : row instanceof IMedia.SubtitleTrack) metadata.put(row.id, row);
+            }
+        } finally {
+            media.release();
+        }
+        for (MediaPlayer.TrackDescription description : descriptions) {
+            IMedia.Track row = metadata.get(description.id);
+            String title = row == null ? description.name : row.description;
+            result.add(new Track(description.id, row == null ? "" : row.language, title, ""));
+        }
+        return result;
+    }
+
+    private void applyAudioPreference(MediaPlayer engine) {
+        List<PlaybackTracks.Preference> choices = preferences(Slot.AUDIO);
+        if (choices.isEmpty()) return;
+        Track selected = PlaybackTracks.choose(choices, nativeTracks(engine, Slot.AUDIO), false, -1, "");
+        if (selected != null && engine.getAudioTrack() != selected.id && !engine.setAudioTrack(selected.id)) {
+            trackPreferences.showFallback(Slot.AUDIO);
+        } else trackPreferences.reportChoice(Slot.AUDIO, choices, selected);
+    }
+
+    private void rememberTrack(MediaPlayer engine, Slot slot, int id) {
+        if (trackPreferences == null) return;
+        for (Track track : nativeTracks(engine, slot)) {
+            if (track.id != id) continue;
+            trackPreferences.remember(slot, track);
+            return;
+        }
+    }
+
+    void selectAudioTrack(int id) {
+        MediaPlayer engine = player;
+        if (engine != null && engine.setAudioTrack(id)) rememberTrack(engine, Slot.AUDIO, id);
     }
 
     private NetworkScope beginSubtitleTask(boolean automatic) {
@@ -418,7 +483,8 @@ final class PlaybackController implements PlaybackSession {
         cancelSubtitleTask();
         preferExternal = false;
         subtitlesOff = id == -1;
-        if (player != null) player.setSpuTrack(id);
+        MediaPlayer engine = player;
+        if (engine != null && engine.setSpuTrack(id)) rememberTrack(engine, Slot.PRIMARY, id);
     }
 
     private boolean attachSubtitle(MediaPlayer engine, File subtitle) {
@@ -439,19 +505,36 @@ final class PlaybackController implements PlaybackSession {
         if (!automatic && subtitleFile != null && subtitleId.equals(chosen.id)) {
             preferExternal = true;
             subtitlesOff = false;
+            rememberSidecar(chosen);
             reconnectForSubtitle(engine);
             message.show("已选择外挂字幕。");
             return;
         }
+        List<PlaybackTracks.Preference> preferences = automatic ? preferences(Slot.PRIMARY) : java.util.Collections.emptyList();
+        List<Track> tracks = preferences.isEmpty() ? new ArrayList<>() : nativeTracks(engine, Slot.PRIMARY);
+        boolean useAutomaticMatch = preferExternal;
         NetworkScope scope = beginSubtitleTask(automatic);
         subtitleTask = connector.submit(() -> {
             try (NetworkScope owned = scope) {
                 MediaSources sources = new MediaSources(context).withScope(scope);
-                MediaSources.Entry entry = automatic
-                    ? SubtitleFiles.automatic(Json.text(file, "name"), SubtitleFiles.list(sources, file))
-                    : chosen;
+                List<MediaSources.Entry> entries = automatic ? SubtitleFiles.list(sources, file) : java.util.Collections.emptyList();
+                String videoName = Json.text(file, "name");
+                if (!preferences.isEmpty()) SubtitleFiles.addTracks(tracks, videoName, entries);
+                Track preferred = PlaybackTracks.choose(preferences, tracks, false, -1, "");
+                if (preferred != null && preferred.fileKey.isEmpty()) {
+                    main.post(() -> {
+                        if (!finishSubtitleTask(scope, engine)) return;
+                        if (engine.setSpuTrack(preferred.id)) trackPreferences.reportChoice(Slot.PRIMARY, preferences, preferred);
+                        else trackPreferences.showFallback(Slot.PRIMARY);
+                    });
+                    return;
+                }
+                MediaSources.Entry entry = !automatic ? chosen : preferred != null ? SubtitleFiles.byKey(entries, preferred.fileKey)
+                    : useAutomaticMatch ? SubtitleFiles.automatic(videoName, entries) : null;
                 if (entry == null) {
-                    main.post(() -> finishSubtitleTask(scope, engine));
+                    main.post(() -> {
+                        if (finishSubtitleTask(scope, engine) && !preferences.isEmpty()) trackPreferences.showFallback(Slot.PRIMARY);
+                    });
                     return;
                 }
                 File copy = SubtitleFiles.fetch(context, sources, entry, scope);
@@ -460,24 +543,34 @@ final class PlaybackController implements PlaybackSession {
                         copy.delete();
                         return;
                     }
-                    applySubtitle(engine, copy, entry.id, message);
+                    boolean applied=applySubtitle(engine, copy, entry.id, message);
+                    if (applied && !automatic) rememberSidecar(entry);
+                    if (automatic && !preferences.isEmpty()) trackPreferences.reportChoice(Slot.PRIMARY, preferences, applied?preferred:null);
                 });
             } catch (Exception failure) {
                 main.post(() -> {
-                    if (finishSubtitleTask(scope, engine) && message != null) {
-                        message.show("未能加载字幕，请检查文件格式、大小或连接后重试。");
+                    if (!finishSubtitleTask(scope, engine)) return;
+                    if (message != null) message.show("未能加载字幕，请检查文件格式、大小或连接后重试。");
+                    else if (!preferences.isEmpty()) {
+                        Track fallback=PlaybackTracks.choose(preferences,nativeTracks(engine,Slot.PRIMARY),false,-1,"");
+                        if(fallback!=null)engine.setSpuTrack(fallback.id);
+                        trackPreferences.showFallback(Slot.PRIMARY);
                     }
                 });
             }
         });
     }
 
-    private void applySubtitle(MediaPlayer engine, File copy, String id, SubtitleMessage message) {
+    private void rememberSidecar(MediaSources.Entry entry) {
+        if (trackPreferences != null) trackPreferences.remember(Slot.PRIMARY, Track.sidecar("", entry.name, entry.key()));
+    }
+
+    private boolean applySubtitle(MediaPlayer engine, File copy, String id, SubtitleMessage message) {
         File previous = subtitleFile;
         if (previous == null && !attachSubtitle(engine, copy)) {
             copy.delete();
             if (message != null) message.show("播放器未能打开该字幕。");
-            return;
+            return false;
         }
         subtitleFile = copy;
         subtitleId = id;
@@ -489,6 +582,7 @@ final class PlaybackController implements PlaybackSession {
             previous.delete();
         }
         if (message != null) message.show("已选择外挂字幕。");
+        return true;
     }
 
     private void reconnectForSubtitle(MediaPlayer engine) {

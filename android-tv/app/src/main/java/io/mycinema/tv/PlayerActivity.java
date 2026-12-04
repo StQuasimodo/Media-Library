@@ -46,6 +46,8 @@ public final class PlayerActivity extends Activity {
     private MpvPlayback mpv;
     private SurfaceView mpvVideo;
     private boolean mpvMode;
+    private Boolean engineOverride;
+    private PlaybackTrackPreferences trackPreferences;
     private long cloudBitrate;
     private VLCVideoLayout video;
     private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
@@ -82,7 +84,7 @@ public final class PlayerActivity extends Activity {
         super.onCreate(state);
         String requested=state==null?getIntent().getStringExtra(OPEN_PANEL):state.getString(OPEN_PANEL);
         if(OPEN_AUDIO.equals(requested)||OPEN_SUBTITLES.equals(requested)||OPEN_SECONDARY.equals(requested))pendingPanel=requested;
-        mpvMode=state!=null&&state.getBoolean("mpvMode");
+        if(state!=null&&state.containsKey("engineOverride"))engineOverride=state.getBoolean("engineOverride");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
         catalog=new MediaCatalog(this);
@@ -120,6 +122,7 @@ public final class PlayerActivity extends Activity {
         }
         resume=carry>=0?carry:storedPosition();
         loadContext(key);
+        mpvMode=engineOverride!=null?engineOverride:trackPreferences.wantsSecondary();
         if(active)startSession(paused);
         return true;
     }
@@ -154,7 +157,7 @@ public final class PlayerActivity extends Activity {
             videoHost.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         }
         if(mpvMode){
-            mpv=new MpvPlayback(this,file,mpvVideo,resume,paused,settings.getBoolean("software",false),listener);
+            mpv=new MpvPlayback(this,file,mpvVideo,resume,paused,settings.getBoolean("software",false),trackPreferences,listener);
             session=mpv;
             render(session.snapshot());
             mpv.start();
@@ -166,6 +169,7 @@ public final class PlayerActivity extends Activity {
         controller=new PlaybackController(this,file,listener);
         session=controller;
         controller.configure(settings.getBoolean("software",false),mode);
+        controller.configureTracks(trackPreferences);
         controller.start(video,resume,paused);
     }
 
@@ -176,6 +180,7 @@ public final class PlayerActivity extends Activity {
 
     private void loadContext(String key){
         detail=null;currentResource=null;
+        String series="",episodeKey="file/"+key;
         JSONObject info=file.optJSONObject("info");
         String name=Json.text(info,"title"),episode="";
         if(info!=null&&info.optBoolean("episodeKnown"))
@@ -188,7 +193,13 @@ public final class PlayerActivity extends Activity {
             for(DetailPlayback.Resource candidate:detail.files)if(candidate.key.equals(key))currentResource=candidate;
             DetailPlayback.Episode selected=detail.episode(currentResource);
             if(selected!=null)episode=selected.label(true).replace(" · ","  /  ");
+            if("tv".equals(Json.text(item.film,"mediaType"))){
+                String group=item.seriesKey();
+                series=group.matches("tmdb:tv:[0-9]+")?group:"work/"+item.id();
+                if(selected!=null&&selected.season>=0)episodeKey=series+"/"+selected.key();
+            }
         }catch(IllegalArgumentException removed){/* The source can play without a current collection record. */}
+        trackPreferences=new PlaybackTrackPreferences(this,series,episodeKey,this::subtitleNotice);
         title.setText(name.isEmpty()?Json.text(file,"name"):name);
         String route=!cloudVariant.isEmpty()?"夸克云端 HLS":isQuark()?"夸克原画":"WebDAV";
         sourceLine.setText(episode.isEmpty()?route:episode+"   •   "+route);
@@ -353,7 +364,7 @@ public final class PlayerActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle saved){
         super.onSaveInstanceState(saved);
         saved.putString(OPEN_PANEL,pendingPanel);
-        saved.putBoolean("mpvMode",mpvMode);
+        if(engineOverride!=null)saved.putBoolean("engineOverride",engineOverride);
         saved.putBoolean("paused",session!=null?session.paused():returnPaused);
         saved.putLong("cloudBitrate",cloudBitrate);
         saved.putString("mediaKey",Json.text(file,"key"));saved.putString("cloudVariant",cloudVariant);
@@ -391,19 +402,66 @@ public final class PlayerActivity extends Activity {
 
     private void showSubtitleOptions(){
         if(mpv!=null){
+            MpvPlayback current=mpv;
+            List<String> options=new ArrayList<>(java.util.Arrays.asList("主字幕","副字幕","返回常规播放","字幕和音轨偏好"));
+            String secondaryToggle=current.secondaryToggleLabel();
+            if(!secondaryToggle.isEmpty())options.add(secondaryToggle);
             RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
-                .setItems(new String[]{"主字幕","副字幕","返回常规播放"},(dialog,index)->{
+                .setItems(options.toArray(new String[0]),(dialog,index)->{
+                    if(current!=mpv)return;
                     if(index==2)switchEngine(false);
-                    else if(mpv!=null)mpv.choose(index);
+                    else if(index==3)showTrackPreferences();
+                    else if(index==4)current.toggleSecondary();
+                    else current.choose(index);
                 }).setNegativeButton("返回",null),0);
             return;
         }
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
-            .setItems(new String[]{"选择内嵌字幕","选择同目录外挂字幕","副字幕"},(dialog,index)->{
+            .setItems(new String[]{"选择内嵌字幕","选择同目录外挂字幕","副字幕","字幕和音轨偏好"},(dialog,index)->{
                 if(index==0)selectTracks(false);
                 if(index==1)chooseExternalSubtitle();
                 if(index==2)switchEngine(true);
+                if(index==3)showTrackPreferences();
             }).setNegativeButton("返回",null),0);
+    }
+
+    private void showTrackPreferences(){
+        if(!trackPreferences.hasSeries()){showTrackPreferenceSlots(false);return;}
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕和音轨偏好")
+            .setItems(new String[]{"本剧偏好","全局偏好"},(dialog,index)->showTrackPreferenceSlots(index==0))
+            .setNegativeButton("返回",null),0);
+    }
+
+    private void showTrackPreferenceSlots(boolean perSeries){
+        PlaybackTracks.Slot[] slots=PlaybackTracks.Slot.values();
+        String[] labels=new String[slots.length];
+        for(int index=0;index<slots.length;index++)labels[index]=slots[index].label;
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(perSeries?"本剧偏好":"全局偏好")
+            .setItems(labels,(dialog,index)->showLanguagePreference(perSeries,slots[index]))
+            .setNegativeButton("返回",null),0);
+    }
+
+    private void showLanguagePreference(boolean perSeries,PlaybackTracks.Slot slot){
+        PlaybackTrackPreferences preferences=trackPreferences;
+        String[] languages={"","zh-hans","zh-hant","zh","en","ja","ko","fr","de","es","pt","ru","it","off"};
+        String[] labels={perSeries?"沿用全局偏好":"默认","简体中文","繁體中文","中文（不限字形）","英语","日语","韩语","法语","德语","西班牙语","葡萄牙语","俄语","意大利语","关闭"};
+        if(slot==PlaybackTracks.Slot.AUDIO)labels=java.util.Arrays.copyOf(labels,labels.length-1);
+        PlaybackTracks.Preference current=preferences.configured(perSeries,slot);
+        int selected=0;
+        for(int i=1;current!=null&&i<labels.length;i++){
+            if(languages[i].equals(current.language)||"off".equals(languages[i])&&current.kind==PlaybackTracks.Preference.Kind.OFF)selected=i;
+        }
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(slot.label+"语言")
+            .setSingleChoiceItems(labels,selected,(dialog,index)->{
+                dialog.dismiss();
+                if(preferences!=trackPreferences||session==null)return;
+                String language=languages[index];
+                PlaybackTracks.Preference choice=language.isEmpty()?null:"off".equals(language)
+                    ?PlaybackTracks.Preference.OFF:PlaybackTracks.Preference.language(language);
+                preferences.configure(perSeries,slot,choice);
+                if(slot==PlaybackTracks.Slot.SECONDARY)engineOverride=null;
+                reopenCurrent();
+            }).setNegativeButton("返回",null),selected);
     }
     private void retry(){if(session!=null)session.reconnect();}
     private void render(PlaybackController.Snapshot state){
@@ -672,7 +730,7 @@ public final class PlayerActivity extends Activity {
     private void switchEngine(boolean useMpv){
         if(session==null||mpvMode==useMpv)return;
         pendingPanel=useMpv?OPEN_SECONDARY:"";
-        mpvMode=useMpv;
+        engineOverride=useMpv;
         reopenCurrent();
     }
 
@@ -688,8 +746,10 @@ public final class PlayerActivity extends Activity {
     }
     private void chooseExternalSubtitle(){
         subtitleNotice("正在读取同目录字幕…");
-        controller.listSubtitles(entries->{
-            if(isFinishing())return;
+        PlaybackController current=controller;
+        if(current==null)return;
+        current.listSubtitles(entries->{
+            if(isFinishing()||controller!=current)return;
             if(entries.isEmpty()){
                 subtitleNotice("同目录未找到 SRT、ASS 或 SSA 字幕。");
                 return;
@@ -698,8 +758,9 @@ public final class PlayerActivity extends Activity {
             for(int i=0;i<labels.length;i++)labels[i]=entries.get(i).name;
             RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选择同目录字幕")
                 .setItems(labels,(dialog,index)->{
+                    if(controller!=current)return;
                     subtitleNotice("正在加载字幕…");
-                    controller.loadSubtitle(entries.get(index),this::subtitleNotice);
+                    current.loadSubtitle(entries.get(index),this::subtitleNotice);
                 }).setNegativeButton("返回",null),0);
         },this::subtitleNotice);
     }
@@ -798,8 +859,8 @@ public final class PlayerActivity extends Activity {
         }
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle(audio?"音轨":"字幕")
             .setItems(labels,(dialog,n)->{
-                if(controller.engine()==player){
-                    if(audio)player.setAudioTrack(tracks[n].id);
+                if(controller!=null&&controller.engine()==player){
+                    if(audio)controller.selectAudioTrack(tracks[n].id);
                     else controller.selectSubtitleTrack(tracks[n].id);
                 }
             }).setNegativeButton("返回",null),selected);

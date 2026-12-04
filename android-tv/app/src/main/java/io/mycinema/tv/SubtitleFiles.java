@@ -78,6 +78,21 @@ final class SubtitleFiles {
         return ambiguous ? null : best;
     }
 
+    static void addTracks(List<PlaybackTracks.Track> tracks, String videoName, List<MediaSources.Entry> entries) {
+        String prefix = stem(videoName) + ".";
+        for (MediaSources.Entry entry : entries) {
+            if (entry.size > MAX_BYTES) continue;
+            String subtitle = stem(entry.name);
+            String language = subtitle.startsWith(prefix) ? subtitle.substring(prefix.length()) : "";
+            tracks.add(PlaybackTracks.Track.sidecar(language, entry.name, entry.key()));
+        }
+    }
+
+    static MediaSources.Entry byKey(List<MediaSources.Entry> entries, String key) {
+        for (MediaSources.Entry entry : entries) if (key.equals(entry.key())) return entry;
+        return null;
+    }
+
     private static File directory(Context context) {
         return new File(context.getCacheDir(), "playback-subtitles");
     }

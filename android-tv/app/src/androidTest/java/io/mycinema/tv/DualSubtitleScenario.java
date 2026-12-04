@@ -132,7 +132,7 @@ final class DualSubtitleScenario {
                 return time!=null&&Math.abs(time*1000-pausedAt)<2000
                     &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"));
             },"preserves position and pause during engine change");
-            waitFor(()->"MY CINEMA AUTOMATIC".equals(MPVLib.getPropertyString("sub-text")),"automatic primary sidecar");
+            waitFor(()->"MY CINEMA MANUAL".equals(MPVLib.getPropertyString("sub-text")),"remembers the manual sidecar across engines");
             tap("画质与版本");
             waitFor(()->visible("云端 HLS"),"shared source selector");
             tap("返回");
@@ -151,6 +151,15 @@ final class DualSubtitleScenario {
             waitFor(()->Math.abs(MPVLib.getPropertyDouble("time-pos")-beforeSeek-10)<1.0,"seek while paused");
             waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
                 &&second.equals(MPVLib.getPropertyString("secondary-sub-text")),"both tracks after seek");
+            sendPlayerKey(KeyEvent.KEYCODE_DPAD_UP);
+            tap("字幕");
+            tap("隐藏副字幕");
+            waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
+                &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"quick hide preserves the primary subtitle");
+            waitFor(activity::hasWindowFocus,"subtitle menu returns focus to the player");
+            tap("字幕");
+            tap("恢复副字幕");
+            waitFor(()->second.equals(MPVLib.getPropertyString("secondary-sub-text")),"quick restore reselects the same secondary track");
             pick(1,"关闭",false);
             waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
                 &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"independent disable");

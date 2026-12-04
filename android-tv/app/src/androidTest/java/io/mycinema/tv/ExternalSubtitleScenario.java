@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import is.xyz.mpv.MPVLib;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
@@ -61,11 +62,31 @@ final class ExternalSubtitleScenario {
         activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class)
             .putExtra("mediaKey",video.key()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
-    private void finish() {
+    private void finish() throws Exception {
         if(activity==null)return;
-        test.runOnMainSync(activity::finish);
-        test.waitForIdleSync();
+        PlayerActivity closing=activity;
+        test.runOnMainSync(closing::finish);
+        await(closing::isDestroyed,"previous player releases its decoder and subtitle copies");
         activity=null;
+    }
+
+    private void verifyTrackPreferences(MediaSources.Entry video,int chineseAudio,JSONObject report)throws Exception{
+        context.getSharedPreferences(PlaybackTrackPreferences.STORE,Context.MODE_PRIVATE).edit().clear().apply();
+        PlaybackTrackPreferences settings=new PlaybackTrackPreferences(context,"","test",ignored->{});
+        settings.configure(false,PlaybackTracks.Slot.AUDIO,PlaybackTracks.Preference.language("zh"));
+        settings.configure(false,PlaybackTracks.Slot.PRIMARY,PlaybackTracks.Preference.language("en"));
+        launch(video);
+        await(()->engine()!=null&&engine().isPlaying()&&engine().getAudioTrack()==chineseAudio
+            &&engine().getSpuTrack()>=0&&noCopies(),"LibVLC restores preferred audio and embedded subtitles instead of loading the default sidecar");
+        finish();
+
+        settings.configure(false,PlaybackTracks.Slot.SECONDARY,PlaybackTracks.Preference.language("zh"));
+        launch(video);
+        await(()->"My Cinema controlled playback test".equals(MPVLib.getPropertyString("sub-text"))
+            &&"副字幕测试 / SECONDARY EMBEDDED TEST".equals(MPVLib.getPropertyString("secondary-sub-text"))
+            &&"2".equals(MPVLib.getPropertyString("aid")),"mpv restores both languages and the requested audio when opening the same resource");
+        finish();
+        Json.put(report,"trackLanguagePreferencesVerified",true);
     }
     private boolean styledDialog(String label,String screenshot) throws Exception {
         AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
@@ -188,8 +209,10 @@ final class ExternalSubtitleScenario {
             Json.put(report,"styledPlaybackDialogsAndDpadVerified",true);
             Json.put(report,"externalDavSrtTrackVerified",true);
             Json.put(report,"subtitleCopiesRemovedOnExit",true);
+            verifyTrackPreferences(video,alternateAudio,report);
         }finally{
             finish();
+            context.getSharedPreferences(PlaybackTrackPreferences.STORE,Context.MODE_PRIVATE).edit().clear().apply();
             manager.stop();
             control("mode=normal&subtitles=off");
         }

@@ -21,6 +21,9 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static io.mycinema.tv.PlaybackTracks.Slot;
+import static io.mycinema.tv.PlaybackTracks.Track;
+
 /** mpv backend for the shared player and its independently selectable subtitle slots. */
 final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private final PlayerActivity activity;
@@ -28,6 +31,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private final String variant;
     private final SurfaceView video;
     private final PlaybackController.Listener listener;
+    private final PlaybackTrackPreferences trackPreferences;
     private final Handler ui=new Handler();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final NetworkScope scope=new NetworkScope();
@@ -46,10 +50,11 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private boolean closed, created, initialized, attached, ready, restoreAttempted;
     private long position,duration,cacheAhead,waitingSince,loadedAt;
     private double observedMbps;
+    private int hiddenSecondary=-1;
     private PlaybackController.Snapshot snapshot;
 
     MpvPlayback(PlayerActivity activity,JSONObject file,SurfaceView video,long resume,boolean paused,
-                boolean software,PlaybackController.Listener listener){
+                boolean software,PlaybackTrackPreferences trackPreferences,PlaybackController.Listener listener){
         this.activity=activity;
         this.file=file;
         this.video=video;
@@ -57,6 +62,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         this.wantPaused=paused;
         this.software=software;
         this.listener=listener;
+        this.trackPreferences=trackPreferences;
         variant=Json.text(file,"_cloudVariant");
         publish(PlaybackController.State.CONNECTING,"");
     }
@@ -188,7 +194,8 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                 if(resume==0||Math.abs(time*1000-resume)<=2000){
                     ready=true;
                     if(davSession!=null)davSession.resumed();
-                    if(selectionEpoch[0]==0)matchPrimarySidecar();
+                    restoreAudio();
+                    restoreSubtitle(0);
                 }else if(!restoreAttempted&&seekableNative()){
                     restoreAttempted=true;
                     seekNative(resume);
@@ -310,14 +317,13 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         }
         RemoteUi.showList(new AlertDialog.Builder(activity).setTitle("音轨")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
-                if(!closed&&initialized)MPVLib.setPropertyString("aid",ids.get(index).toString());
+                if(!closed&&initialized)selectAudio(ids.get(index),true);
             })
             .setNegativeButton("返回",null),selected);
     }
 
     void choose(int slot){
         if(!ready)return;
-        selectionEpoch[slot]++;
         List<String> labels=new ArrayList<>(); List<Integer> ids=new ArrayList<>();
         labels.add("关闭");ids.add(-1);
         Integer count=MPVLib.getPropertyInt("track-list/count");
@@ -338,16 +344,79 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         RemoteUi.showList(new AlertDialog.Builder(activity).setTitle(slot==0?"选择主字幕":"选择副字幕")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
                 if(index==ids.size())listSidecars(slot);
-                else select(slot,ids.get(index));
+                else select(slot,ids.get(index),true);
             }).setNegativeButton("返回",null),selected);
     }
-    private void select(int slot,int id){
+    private static Slot subtitleSlot(int slot){return slot==0?Slot.PRIMARY:Slot.SECONDARY;}
+
+    private List<Track> nativeTracks(String type){
+        List<Track> tracks=new ArrayList<>();
+        Integer count=MPVLib.getPropertyInt("track-list/count");
+        for(int index=0;count!=null&&index<count;index++){
+            String path="track-list/"+index+"/";
+            if(!type.equals(MPVLib.getPropertyString(path+"type")))continue;
+            Integer id=MPVLib.getPropertyInt(path+"id");
+            if(id==null)continue;
+            String key="";
+            if("sub".equals(type))for(Map.Entry<String,Integer> sidecar:externalTracks.entrySet()){
+                if(id.equals(sidecar.getValue())){key=sidecar.getKey();break;}
+            }
+            tracks.add(new Track(id,MPVLib.getPropertyString(path+"lang"),MPVLib.getPropertyString(path+"title"),key));
+        }
+        return tracks;
+    }
+
+    private void rememberTrack(Slot slot,int id){
+        if(id==-1){trackPreferences.remember(slot,PlaybackTracks.OFF);return;}
+        for(Track track:nativeTracks(slot==Slot.AUDIO?"audio":"sub"))if(track.id==id){
+            trackPreferences.remember(slot,track);
+            return;
+        }
+    }
+
+    private void selectAudio(int id,boolean manual){
+        MPVLib.setPropertyString("aid",id<0?"no":Integer.toString(id));
+        if(manual)rememberTrack(Slot.AUDIO,id);
+    }
+
+    private void restoreAudio(){
+        List<PlaybackTracks.Preference> choices=trackPreferences.choices(Slot.AUDIO);
+        if(choices.isEmpty())return;
+        Track selected=PlaybackTracks.choose(choices,nativeTracks("audio"),false,-1,"");
+        if(selected!=null)selectAudio(selected.id,false);
+        trackPreferences.reportChoice(Slot.AUDIO,choices,selected);
+    }
+
+    private int selectedSubtitle(int slot){
+        String value=MPVLib.getPropertyString(properties[slot]);
+        if(value==null||"no".equals(value)||"auto".equals(value))return -1;
+        try{return Integer.parseInt(value);}catch(NumberFormatException unavailable){return -1;}
+    }
+
+    String secondaryToggleLabel(){
+        if(!ready)return "";
+        if(selectedSubtitle(1)>0)return "隐藏副字幕";
+        return hiddenSecondary>0?"恢复副字幕":"";
+    }
+
+    void toggleSecondary(){
+        if(closed||!ready)return;
+        int active=selectedSubtitle(1);
+        if(active>0){hiddenSecondary=active;select(1,-1,false);}
+        else if(hiddenSecondary>0)select(1,hiddenSecondary,false);
+    }
+
+    private void select(int slot,int id,boolean manual){
         if(closed)return;
         selectionEpoch[slot]++;
-        if(id>0 && Integer.toString(id).equals(MPVLib.getPropertyString(properties[1-slot]))){
+        if(id>0 && id==selectedSubtitle(1-slot)){
             notice("这条轨道已用于另一条字幕。");return;
         }
         MPVLib.command(new String[]{"set",properties[slot],id<0?"no":Integer.toString(id)});
+        if(manual){
+            if(slot==1)hiddenSecondary=-1;
+            rememberTrack(subtitleSlot(slot),id);
+        }
         // On API 22 a paused Surface can retain its previous subtitle layer until a new frame.
         if(Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"))
             &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("seekable"))){
@@ -355,16 +424,54 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         }
     }
 
-    private void matchPrimarySidecar(){
+    private void restoreSubtitle(int slot){
+        if(slot>=properties.length||closed)return;
+        Slot preferenceSlot=subtitleSlot(slot);
+        if(selectionEpoch[slot]>0){restoreSubtitle(slot+1);return;}
+        List<PlaybackTracks.Preference> choices=trackPreferences.choices(preferenceSlot);
+        if(slot==1&&choices.isEmpty())return;
+        List<Track> tracks=choices.isEmpty()?new ArrayList<>():nativeTracks("sub");
+        int other=selectedSubtitle(1-slot);
+        String otherKey="";
+        for(Track track:tracks)if(track.id==other){otherKey=track.fileKey;break;}
+        Track selected=PlaybackTracks.choose(choices,tracks,true,other,otherKey);
+        if(selected!=null&&selected!=PlaybackTracks.READ_SIDECARS){
+            select(slot,selected.id,false);
+            trackPreferences.reportChoice(preferenceSlot,choices,selected);
+            restoreSubtitle(slot+1);
+            return;
+        }
+        if(slot==1&&selected==null){trackPreferences.showFallback(preferenceSlot);return;}
+        String excludeFile=otherKey;
         worker.execute(()->{
             try{
                 MediaSources sources=new MediaSources(activity).withScope(scope);
                 List<MediaSources.Entry> files=SubtitleFiles.list(sources,file);
-                MediaSources.Entry match=SubtitleFiles.automatic(Json.text(file,"name"),files);
-                if(match!=null)ui.post(()->{
-                    if(!closed && selectionEpoch[0]==0)load(0,match);
+                String videoName=Json.text(file,"name");
+                if(!choices.isEmpty())SubtitleFiles.addTracks(tracks,videoName,files);
+                Track preferred=PlaybackTracks.choose(choices,tracks,false,other,excludeFile);
+                MediaSources.Entry match=preferred!=null?SubtitleFiles.byKey(files,preferred.fileKey)
+                    : slot==0?SubtitleFiles.automatic(videoName,files):null;
+                ui.post(()->{
+                    if(closed)return;
+                    if(selectionEpoch[slot]==0){
+                        trackPreferences.reportChoice(preferenceSlot,choices,preferred);
+                        if(match!=null){load(slot,match,false,()->restoreSubtitle(slot+1));return;}
+                        if(preferred!=null)select(slot,preferred.id,false);
+                    }
+                    restoreSubtitle(slot+1);
                 });
-            }catch(Exception ignored){/* Manual selection remains available. */}
+            }catch(Exception failure){
+                ui.post(()->{
+                    if(closed)return;
+                    if(selectionEpoch[slot]==0&&!choices.isEmpty()){
+                        Track fallback=PlaybackTracks.choose(choices,nativeTracks("sub"),false,selectedSubtitle(1-slot),excludeFile);
+                        if(fallback!=null)select(slot,fallback.id,false);
+                        trackPreferences.showFallback(preferenceSlot);
+                    }
+                    restoreSubtitle(slot+1);
+                });
+            }
         });
     }
 
@@ -379,22 +486,22 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                     String[] labels=new String[files.size()];
                     for(int i=0;i<labels.length;i++)labels[i]=files.get(i).name;
                     RemoteUi.showList(new AlertDialog.Builder(activity).setTitle(slot==0?"主字幕 · 同目录":"副字幕 · 同目录")
-                        .setItems(labels,(d,index)->load(slot,files.get(index))).setNegativeButton("返回",null),0);
+                        .setItems(labels,(d,index)->load(slot,files.get(index),true,()->{})).setNegativeButton("返回",null),0);
                 });
             }catch(Exception e){notice("无法读取字幕目录。");}
         });
     }
     private final int[] selectionEpoch=new int[2];
-    private void load(int slot,MediaSources.Entry entry){
+    private void load(int slot,MediaSources.Entry entry,boolean manual,Runnable finished){
         if(closed)return;
         int epoch=++selectionEpoch[slot];
-        Integer known=externalTracks.get(entry.id);
-        if(known!=null){select(slot,known);return;}
+        Integer known=externalTracks.get(entry.key());
+        if(known!=null){select(slot,known,manual);finished.run();return;}
         worker.execute(()->{
             try{
                 File copy=SubtitleFiles.fetch(activity,new MediaSources(activity).withScope(scope),entry,scope);
                 ui.post(()->{
-                    if(closed||selectionEpoch[slot]!=epoch){copy.delete();return;}
+                    if(closed||selectionEpoch[slot]!=epoch){copy.delete();finished.run();return;}
                     copies.add(copy);
                     String other=MPVLib.getPropertyString(properties[1-slot]);
                     MPVLib.command(new String[]{"sub-add",copy.getAbsolutePath(),"auto",entry.name});
@@ -404,12 +511,16 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                         String prefix="track-list/"+i+"/";
                         if(copy.getAbsolutePath().equals(MPVLib.getPropertyString(prefix+"external-filename"))){
                             Integer id=MPVLib.getPropertyInt(prefix+"id");
-                            if(id!=null){externalTracks.put(entry.id,id);select(slot,id);return;}
+                            if(id!=null){externalTracks.put(entry.key(),id);select(slot,id,manual);finished.run();return;}
                         }
                     }
                     notice("无法加载所选字幕。");
+                    finished.run();
                 });
-            }catch(Exception failure){notice("无法读取所选字幕。");}
+            }catch(Exception failure){
+                notice("无法读取所选字幕。");
+                ui.post(finished);
+            }
         });
     }
 

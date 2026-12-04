@@ -133,12 +133,54 @@ final class CloudHlsScenario {
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
         await(()->controller()!=raw&&relay()!=null&&player()!=null&&player().isPlaying()
             &&frames()>0&&player().getTime()>=rawPosition-1500,"choose HLS from original without leaving the player");
+        verifyDualModeVersionSwitch(report);
         PlayerActivity owner=activity;
         test.runOnMainSync(owner::finish);
         await(owner::isDestroyed,"version switch persists within playback lifecycle");
         activity=null;
         try(MediaCatalog catalog=new MediaCatalog(context)){catalog.progress(key,original,180000);}
         Json.put(report,"playerQualitySwitchVerified",true);
+    }
+    private PlaybackSession session()throws Exception{
+        java.lang.reflect.Field field=PlayerActivity.class.getDeclaredField("session");
+        field.setAccessible(true);
+        return (PlaybackSession)field.get(activity);
+    }
+    private void verifyDualModeVersionSwitch(JSONObject report)throws Exception{
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+        await(()->controller().snapshot().state==PlaybackController.State.PAUSED,"pause HLS before enabling dual subtitles");
+        long pausedAt=controller().snapshot().position;
+        test.runOnMainSync(()->activity.findViewById(R.id.player_subtitles).performClick());
+        await(()->clickLabel("副字幕"),"enable dual subtitles on the HLS version");
+        await(()->menuText("选择副字幕"),"mpv loads the HLS track list");
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        PlaybackSession mpv=session();
+        check(mpv instanceof MpvPlayback&&mpv.snapshot().state==PlaybackController.State.PAUSED
+            &&Math.abs(mpv.snapshot().position-pausedAt)<2000,"mpv keeps paused HLS position");
+        test.runOnMainSync(()->activity.findViewById(R.id.player_quality).performClick());
+        await(()->menuVisible("画质与版本"),"open quality selector from mpv");
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->session()!=mpv&&session() instanceof MpvPlayback&&session().snapshot().state==PlaybackController.State.PAUSED
+            &&Math.abs(session().snapshot().position-pausedAt)<2000,"mpv switches from HLS to original at the same paused position");
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+        await(()->session().snapshot().state==PlaybackController.State.PLAYING&&session().snapshot().position>pausedAt+500,
+            "original clock advances after remote resume in mpv");
+        Json.put(report,"dualModeQualitySwitchVerified",true);
+    }
+    private boolean menuText(String text){
+        android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+        return root!=null&&!root.findAccessibilityNodeInfosByText(text).isEmpty();
+    }
+    private boolean clickLabel(String text){
+        android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+        if(root==null)return false;
+        for(android.view.accessibility.AccessibilityNodeInfo hit:root.findAccessibilityNodeInfosByText(text)){
+            if(!text.contentEquals(hit.getText()==null?"":hit.getText()))continue;
+            for(android.view.accessibility.AccessibilityNodeInfo target=hit;target!=null;target=target.getParent())
+                if(target.isClickable()&&target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return true;
+        }
+        return false;
     }
     private boolean menuVisible(String text){
         android.view.accessibility.AccessibilityNodeInfo nodes=test.getUiAutomation().getRootInActiveWindow();

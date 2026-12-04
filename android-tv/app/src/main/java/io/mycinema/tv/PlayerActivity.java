@@ -104,6 +104,7 @@ public final class PlayerActivity extends Activity {
             catch(Exception failure){subtitleNotice("无法保存云端播放进度，请检查存储空间。");return false;}
         }
         closeSession();
+        if(qualityScope!=null){qualityScope.close();qualityScope=null;}
         boolean sameFile=file!=null&&key.equals(Json.text(file,"key"));
         if(!sameFile)cachedVersions=null;
         remote.removeCallbacks(commitPreview);
@@ -595,7 +596,6 @@ public final class PlayerActivity extends Activity {
     private void changeVersion(String key,String selector,long bitrate){
         if(key.equals(Json.text(file,"key"))&&selector.equals(cloudVariant))return;
         PlaybackController.Snapshot snapshot=session.snapshot();
-        if(qualityScope!=null){qualityScope.close();qualityScope=null;}
         boolean paused=session.paused();
         openMedia(key,selector,snapshot.position,paused,bitrate);
     }
@@ -855,7 +855,10 @@ public final class PlayerActivity extends Activity {
             if(event.getRepeatCount()==0)adjacentEpisode(code==KeyEvent.KEYCODE_MEDIA_NEXT?1:-1);
             return true;
         }
-        if(code==KeyEvent.KEYCODE_MENU){if(event.getRepeatCount()==0)tracks();return true;}
+        if(code==KeyEvent.KEYCODE_MENU){
+            if(event.getRepeatCount()==0){showControls();tracks();}
+            return true;
+        }
         return super.onKeyDown(code,event);
     }
     @Override public void onBackPressed(){

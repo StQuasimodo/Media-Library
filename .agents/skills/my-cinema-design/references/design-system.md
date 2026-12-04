@@ -24,7 +24,7 @@ Android TV uses the lighter profile in [tokens.json](tokens.json). It specifies 
 
 - Discrete actions provide hover, pressed, selected, disabled and focus treatments where applicable. The title, image box and row hit target stay stationary while art can lift 3 px and scale around 1.015.
 - Time desktop interaction at roughly 140 ms for press, 185 ms for poster focus, 300 ms for moving navigation selection, and 360 ms for the backdrop handoff. Start transitions at the current presented value. Use opacity and transforms, and preserve the previous decoded artwork until its replacement is ready.
-- On Android TV the focused remote target remains visually stronger than the playback state or selected option. Direction keys explore. OK confirms. Back closes the nearest popup and restores its source. Budget 150–280 ms for short focus and artwork changes, with zero or minimal motion under system preferences.
+- On Android TV the focused remote target remains visually stronger than the playback state or selected option. Direction keys explore. OK confirms. Back closes the nearest popup and restores its source. Use 280 ms for focus feedback, 320 ms for section selection and rail scrolling, 340 ms for surface fades, 400 ms for scene crossfades and up to 460 ms for artwork. Apply focus immediately and honor reduced-motion preferences.
 - Keep keyboard exploration and visible status independent of color, hover and animation. Preserve the resting frame and instant feedback in reduced-motion mode.
 
 ## Sources

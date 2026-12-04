@@ -13,20 +13,21 @@ final class StreamMetrics {
     private final long[] downloadBytes = new long[RATE_SECONDS];
     private final long[] longest = new long[Step.values().length];
     private final List<Request> active = new ArrayList<>();
-    private long received, forwarded, responses, retries;
+    private long received, forwarded, responses, retries, lastDownloadNanos;
 
     static final class Snapshot {
-        final long received, forwarded, responses, retries, recentBytes, recentDownloadBytes;
+        final long received, forwarded, responses, retries, recentBytes, recentDownloadBytes, downloadIdleMs;
         private final long[] waits, blocked;
 
         Snapshot(long received, long forwarded, long responses, long retries, long recentBytes,
-                 long recentDownloadBytes, long[] waits, long[] blocked) {
+                 long recentDownloadBytes, long downloadIdleMs, long[] waits, long[] blocked) {
             this.received = received;
             this.forwarded = forwarded;
             this.responses = responses;
             this.retries = retries;
             this.recentBytes = recentBytes;
             this.recentDownloadBytes = recentDownloadBytes;
+            this.downloadIdleMs = downloadIdleMs;
             this.waits = waits;
             this.blocked = blocked;
         }
@@ -63,7 +64,7 @@ final class StreamMetrics {
                         rateBytes[bucket] = 0;
                         downloadBytes[bucket] = 0;
                     }
-                    if(current==Step.READ){received+=count;downloadBytes[bucket]+=count;}
+                    if(current==Step.READ){received+=count;downloadBytes[bucket]+=count;lastDownloadNanos=now;}
                     else{forwarded+=count;rateBytes[bucket]+=count;}
                 }
                 current = null;
@@ -102,6 +103,7 @@ final class StreamMetrics {
             long age = second - rateSeconds[i];
             if(age>=0&&age<RATE_SECONDS){recent+=rateBytes[i];downloads+=downloadBytes[i];}
         }
-        return new Snapshot(received, forwarded, responses, retries, recent, downloads, waits, blocked);
+        long downloadIdleMs=received==0?Long.MAX_VALUE:TimeUnit.NANOSECONDS.toMillis(now-lastDownloadNanos);
+        return new Snapshot(received, forwarded, responses, retries, recent, downloads, downloadIdleMs, waits, blocked);
     }
 }

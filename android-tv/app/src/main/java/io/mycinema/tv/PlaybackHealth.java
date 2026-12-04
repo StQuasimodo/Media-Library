@@ -25,13 +25,13 @@ final class PlaybackHealth {
     }
 
     void sample(boolean buffering, boolean playing, long waitMs, double download, double bitrate,
-                long upstreamWait, long bufferedAhead, long shown, long lost) {
+                long upstreamWait, long downloadIdleMs, long bufferedAhead, long shown, long lost) {
         long shownDelta=lastShown<0?-1:shown-lastShown;
         long lostDelta=lastLost<0?-1:lost-lastLost;
         lastShown=shown;
         lastLost=lost;
         Cause next=Cause.UNKNOWN;
-        boolean stalledRequest=upstreamWait>=1500 && download==0;
+        boolean stalledRequest=upstreamWait>=1500 && downloadIdleMs>=1500;
         boolean insufficientSupply=bitrate>0 && download>0 && download<bitrate*.8;
         if(buffering && waitMs>=4000 && (stalledRequest || insufficientSupply)) {
             next=Cause.UPSTREAM;

@@ -50,8 +50,12 @@ final class DualSubtitleScenario {
         }
         return false;
     }
+    private void sendPlayerKey(int key)throws Exception{
+        waitFor(activity::hasWindowFocus,"player regains focus after the dialog");
+        test.sendKeyDownUpSync(key);
+    }
     private void pick(int slot,String label,boolean external)throws Exception{
-        test.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU);
+        sendPlayerKey(KeyEvent.KEYCODE_MENU);
         tap(slot==0?"主字幕":"副字幕");
         if(external)tap("选择同目录外挂字幕");
         tap(label);
@@ -64,7 +68,7 @@ final class DualSubtitleScenario {
     private void pair(String primary,String secondary,int index)throws Exception{
         waitFor(()->primary.equals(MPVLib.getPropertyString("sub-text"))
             &&secondary.equals(MPVLib.getPropertyString("secondary-sub-text")),"pair "+index);
-        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        sendPlayerKey(KeyEvent.KEYCODE_BACK);
         waitFor(()->rendered(true,true),"both subtitle overlays for pair "+index);
         for(int slot=0;slot<2;slot++){
             String visibility=slot==0?"sub-visibility":"secondary-sub-visibility";
@@ -148,11 +152,11 @@ final class DualSubtitleScenario {
             pick(1,"关闭",false);
             waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
                 &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"independent disable");
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            sendPlayerKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             waitFor(()->MPVLib.getPropertyDouble("time-pos")>pausedAt+11,"remote resume");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);
             long position=(long)(MPVLib.getPropertyDouble("time-pos")*1000);
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU);
+            sendPlayerKey(KeyEvent.KEYCODE_MENU);
             tap("返回常规播放");
             return position;
         }catch(Exception|AssertionError error){

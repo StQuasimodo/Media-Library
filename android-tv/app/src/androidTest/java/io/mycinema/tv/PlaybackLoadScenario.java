@@ -97,16 +97,17 @@ final class PlaybackLoadScenario {
         activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class)
             .putExtra("mediaKey",selected.key()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         FrameSample current=sample();
+        java.util.EnumSet<PlaybackHealth.Cause> causes=java.util.EnumSet.of(current.health);
         while(current.pictures==0&&!current.state.equals("ERROR")
             &&SystemClock.elapsedRealtime()-opened<((mode.equals("load_outage")||mode.equals("load_shared_link"))?25000:FIRST_FRAME_LIMIT_MS)){
             Thread.sleep(200);
             current=sample();
+            causes.add(current.health);
         }
         boolean started=current.pictures>0;
         long start=SystemClock.elapsedRealtime(),firstFrameMs=started?start-opened:-1;
         FrameSample baseline=current;
         long lastNewFrame=start,longestGap=0;
-        java.util.EnumSet<PlaybackHealth.Cause> causes=java.util.EnumSet.of(current.health);
         while(started&&!current.state.equals("ERROR")&&SystemClock.elapsedRealtime()-start<OBSERVE_MS){
             Thread.sleep(200);
             FrameSample next=sample();

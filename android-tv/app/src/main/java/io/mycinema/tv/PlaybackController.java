@@ -91,7 +91,8 @@ final class PlaybackController implements PlaybackSession {
         }finally{media.release();}
         // VLC caching percentage is a target completion estimate rather than measured bytes ahead.
         health.sample(state==State.BUFFERING,state==State.PLAYING&&!wantPaused,bufferingMs(),
-            stream==null?0:stream.downloadMbps(),bitrate,PlaybackHealth.upstreamWait(stream),0,shown,lost);
+            stream==null?0:stream.downloadMbps(),bitrate,PlaybackHealth.upstreamWait(stream),
+            stream==null?0:stream.downloadIdleMs,0,shown,lost);
     }
     private volatile Snapshot snapshot=new Snapshot(State.STOPPED,0,0,0,"");
 

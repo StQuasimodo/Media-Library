@@ -219,7 +219,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         Double fps=MPVLib.getPropertyDouble("container-fps");
         long expected=fps==null?-1:Math.round(position*fps/1000);
         health.sample(state==PlaybackController.State.BUFFERING,state==PlaybackController.State.PLAYING,
-            bufferingMs(),download,bitrate,PlaybackHealth.upstreamWait(stream),cacheAhead,
+            bufferingMs(),download,bitrate,PlaybackHealth.upstreamWait(stream),stream==null?0:stream.downloadIdleMs,cacheAhead,
             expected<0||dropped==null?-1:Math.max(0,expected-dropped),dropped==null?-1:dropped);
     }
 

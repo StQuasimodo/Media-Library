@@ -144,7 +144,14 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             option("demuxer-max-bytes","33554432");option("demuxer-max-back-bytes","4194304");
             option("vo","gpu");option("gpu-context","android");option("opengl-es","yes");
             option("ao","audiotrack");option("hwdec",software?"no":"auto");option("idle","yes");option("keep-open","yes");
-            option("sub-auto","no");option("access-references","no");
+            option("sub-auto","no");
+            if(variant.isEmpty())option("access-references","no");
+            else{
+                // CloudHlsRelay rewrites every reference to an opaque, authenticated loopback route.
+                option("access-references","yes");
+                option("demuxer-lavf-format","hls");
+                option("demuxer-lavf-o","protocol_whitelist=[http,tcp,crypto],allowed_extensions=[bin,m3u8],allowed_segment_extensions=bin,extension_picky=0");
+            }
             String auth=endpoint.headers.get("Authorization");
             if(auth!=null)option("http-header-fields","Authorization: "+auth);
             if(resume>0)option("start",Double.toString(resume/1000.0));

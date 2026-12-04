@@ -51,6 +51,12 @@ final class CloudHlsScenario {
             relay.prepare(scope);endpoint=relay.endpoint();
             try(Response response=request(endpoint,"GET",endpoint.url.toString(),null,false)){check(response.code()==401,"unauthenticated HLS root rejected");}
             String master=manifest(endpoint,endpoint.url.toString()),child=firstUri(master);check(child.startsWith("http://127.0.0.1:"),"local HLS variant route");String media=manifest(endpoint,child);
+            try(Response response=request(endpoint,"GET",child,"bytes=0-",true)){
+                check(response.code()==200&&media.equals(response.body().string()),"FFmpeg playlist probe receives the complete local manifest");
+            }
+            try(Response response=request(endpoint,"GET",child,"bytes=2-10",true)){
+                check(response.code()==416,"partial playlist requests are rejected");
+            }
             Matcher map=Pattern.compile("#EXT-X-MAP:.*URI=\"([^\"]+)\"").matcher(media);check(map.find(),"fMP4 initialization segment rewritten");String init=map.group(1);byte[] before=range(endpoint,init);
             try(Response response=request(endpoint,"HEAD",init,null,true)){check(response.code()==200&&response.body().bytes().length==0&&Long.parseLong(response.header("Content-Length"))>=128,"cloud child HEAD reports full size");}
             int cacheQueries=fixture(null).optInt("cloudQueries"),count=0;String segment=firstUri(media);
@@ -231,7 +237,7 @@ final class CloudHlsScenario {
             check(fixture(null).optInt("cloudHeaderErrors")==0,"all decoder child requests retain correct credential boundary");
             Json.put(report,"cloudPlaybackVerified",true);Json.put(report,"cloudHlsSeekPauseResume",true);Json.put(report,"cloudOriginalProgressPreserved",true);Json.put(report,"cloudHlsSavedTrialPositionMs",saved);Json.put(report,"cloudHlsPhysicalTvVerified",false);Json.put(report,"cloudHlsRealAccountVerified",false);Json.put(report,"cloudHlsPhase","complete");
         }catch(Throwable failure){
-            try{if(activity!=null&&controller()!=null){Json.put(report,"cloudHlsFailureState",controller().snapshot().state.toString());if(player()!=null){Json.put(report,"cloudHlsFailureNativeMs",player().getTime());Json.put(report,"cloudHlsFailureDisplayedPictures",frames());}}}catch(Throwable ignored){}
+            try{if(activity!=null&&session()!=null){Json.put(report,"cloudHlsFailureState",session().snapshot().state.toString());if(player()!=null){Json.put(report,"cloudHlsFailureNativeMs",player().getTime());Json.put(report,"cloudHlsFailureDisplayedPictures",frames());}}}catch(Throwable ignored){}
             throw failure;
         }finally{if(activity!=null){test.runOnMainSync(activity::finish);test.waitForIdleSync();activity=null;}fixture("none");}
     }

@@ -49,7 +49,9 @@ final class CloudHlsRelay implements Closeable {
                 if(!start[1].startsWith(prefix)){reply(output,404,new byte[0],head);return;}String route=start[1].substring(prefix.length());if(!route.matches("[0-9a-z]+\\.(?:m3u8|bin)")){reply(output,404,new byte[0],head);return;}
                 String range=value(headers,"range","");
                 if(session.playlist(route)){
-                    if(!range.isEmpty()){reply(output,416,new byte[0],head);return;}byte[] body=session.manifest(route,scope);wrote=true;reply(output,200,body,head);
+                    // FFmpeg probes playlist URLs with bytes=0- before reading the full manifest.
+                    if(!range.isEmpty()&&!range.equals("bytes=0-")){reply(output,416,new byte[0],head);return;}
+                    byte[] body=session.manifest(route,scope);wrote=true;reply(output,200,body,head);
                 }else{JSONObject target=new JSONObject();Json.put(target,"source","quark");Json.put(target,"_cloudHls",true);Json.put(target,"fileId",route);wrote=true;transfer.serve(target,range,head,output,scope);}
             }catch(Exception failure){if(!scope.cancelled()&&!closed&&!wrote){error="云端HLS版本不可用或发生变化，请重连或返回原文件。";try{reply(output,502,new byte[0],false);}catch(IOException ignored){}}}
         }catch(IOException ignored){}finally{synchronized(requests){requests.remove(scope);}synchronized(sockets){sockets.remove(socket);}}

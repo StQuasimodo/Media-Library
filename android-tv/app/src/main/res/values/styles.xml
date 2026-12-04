@@ -13,6 +13,7 @@
     </style>
 
     <style name="CinemaAlertDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowBackground">@drawable/dialog_surface</item>
         <item name="android:colorBackground">#171A21</item>
         <item name="android:backgroundDimAmount">0.62</item>
@@ -29,6 +30,29 @@
         <item name="android:buttonBarPositiveButtonStyle">@style/CinemaDialogAction.Primary</item>
         <item name="android:buttonBarNegativeButtonStyle">@style/CinemaDialogAction</item>
         <item name="android:buttonBarNeutralButtonStyle">@style/CinemaDialogAction</item>
+    </style>
+
+    <style name="CinemaAlertDialog.Fade">
+        <item name="android:windowAnimationStyle">@style/CinemaWindowFade</item>
+    </style>
+
+    <style name="CinemaWindowFade">
+        <item name="android:windowEnterAnimation">@anim/cinema_fade_in</item>
+        <item name="android:windowExitAnimation">@anim/cinema_fade_out</item>
+    </style>
+
+    <style name="CinemaActivityFade">
+        <item name="android:activityOpenEnterAnimation">@anim/cinema_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/cinema_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/cinema_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/cinema_fade_out</item>
+    </style>
+
+    <style name="CinemaActivityInstant">
+        <item name="android:activityOpenEnterAnimation">@anim/cinema_instant</item>
+        <item name="android:activityOpenExitAnimation">@anim/cinema_instant</item>
+        <item name="android:activityCloseEnterAnimation">@anim/cinema_instant</item>
+        <item name="android:activityCloseExitAnimation">@anim/cinema_instant</item>
     </style>
 
     <style name="CinemaDialogTitle">

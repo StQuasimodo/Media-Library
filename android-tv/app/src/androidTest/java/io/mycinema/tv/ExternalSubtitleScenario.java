@@ -211,6 +211,8 @@ final class ExternalSubtitleScenario {
                 "manual ASS text replaces matching subtitle at the same playback position");
             SubtitleTiming timing=new SubtitleTiming(context,video.key(),"");
             timing.save(true,100);
+            SubtitleAppearance appearance=new SubtitleAppearance(context,video.key(),"");
+            appearance.save(SubtitleAppearance.Setting.SECONDARY_POSITION,13);
             long returnPosition=new DualSubtitleScenario(test,activity).run((PlaybackController)controller.get(activity));
             await(()->engine()!=null&&!engine().isPlaying()&&engine().getTime()>0&&Math.abs(engine().getTime()-returnPosition)<2000,
                 "return preserves the pause and position in the same player");
@@ -222,6 +224,14 @@ final class ExternalSubtitleScenario {
                 &&otherVersion.delay(false)==0&&otherVersion.delay(true)==0&&otherResource.delay(false)==0,
                 "subtitle timing remains scoped to the original resource and version");
             Json.put(report,"independentSubtitleTimingVerified",true);
+            SubtitleAppearance scoped=new SubtitleAppearance(context,video.key(),"");
+            SubtitleAppearance otherAppearance=new SubtitleAppearance(context,video.key(),"appearance-test-variant");
+            require(scoped.value(SubtitleAppearance.Setting.PRIMARY_POSITION)==85
+                &&scoped.value(SubtitleAppearance.Setting.SECONDARY_POSITION)==18
+                &&scoped.value(SubtitleAppearance.Setting.TEXT_SIZE)==130&&scoped.preservesAss()
+                &&otherAppearance.value(SubtitleAppearance.Setting.TEXT_SIZE)==100&&!otherAppearance.preservesAss(),
+                "subtitle appearance remains scoped to the original resource and version");
+            Json.put(report,"subtitleAppearanceVerified",true);
             finish();
             await(this::noCopies,"Quark subtitle copies are removed on exit");
             Json.put(report,"dualSubtitleFourCombinationsVerified",true);

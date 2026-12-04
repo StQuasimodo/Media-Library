@@ -109,6 +109,92 @@ final class DualSubtitleScenario {
         },"timing adjustments preserve the paused playhead");
     }
 
+    private boolean appearance(double primary,double secondary,double size){
+        return matches("sub-pos",primary)&&matches("secondary-sub-pos",secondary)&&matches("sub-scale",size);
+    }
+
+    private boolean matches(String property,double value){
+        Double actual=MPVLib.getPropertyDouble(property);
+        return actual!=null&&Math.abs(actual-value)<.001;
+    }
+
+    private void openAppearance()throws Exception{
+        waitFor(activity::hasWindowFocus,"subtitle display menu returns focus to the player");
+        tap("字幕");
+        tap("字幕显示",true);
+    }
+
+    private void verifySubtitleAppearance()throws Exception{
+        waitFor(()->appearance(90,13,1)&&rendered(true,true),"saved secondary position loads on startup");
+        float[] before=subtitleBands(null);
+        double position=MPVLib.getPropertyDouble("time-pos");
+        sendPlayerKey(KeyEvent.KEYCODE_DPAD_UP);
+        openAppearance();
+        tap("主字幕位置");
+        tap("上移 5%");
+        waitFor(()->appearance(85,13,1),"only primary position changes");
+        tap("恢复默认");
+        waitFor(()->appearance(90,13,1),"reset affects only the edited position");
+        tap("上移 5%");
+        tap("完成");
+        openAppearance();
+        tap("副字幕位置");
+        tap("下移 5%");
+        waitFor(()->appearance(85,18,1),"only secondary position changes");
+        tap("完成");
+        openAppearance();
+        tap("文字字号（双轨）");
+        tap("放大 10%");
+        tap("放大 10%");
+        tap("放大 10%");
+        waitFor(()->visible("文字字号（双轨） · 130%")&&appearance(85,18,1.3),"both tracks use the saved text scale");
+        tap("完成");
+        openAppearance();
+        tap("ASS 样式");
+        tap("保留 ASS 原样式");
+        waitFor(()->"no".equals(MPVLib.getPropertyString("sub-ass-override"))
+            &&"no".equals(MPVLib.getPropertyString("secondary-sub-ass-override")),"both ASS tracks preserve their original styles");
+        sendPlayerKey(KeyEvent.KEYCODE_BACK);
+        waitFor(()->{
+            float[] after=subtitleBands("subtitle-appearance.png");
+            Double time=MPVLib.getPropertyDouble("time-pos");
+            return after!=null&&before!=null&&after[0]<before[0]-6&&after[1]>before[1]+6
+                &&after[2]>before[2]&&after[3]>before[3]
+                &&time!=null&&Math.abs(time-position)<.5&&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"));
+        },"both SRT captions visibly move and grow while paused");
+    }
+
+    private float[] subtitleBands(String screenshot)throws Exception{
+        Bitmap image=test.getUiAutomation().takeScreenshot();
+        if(image==null)return null;
+        try{
+            int h=image.getHeight();
+            float[] primary=whitePixels(image,h/2,h*9/10),secondary=whitePixels(image,0,h/4);
+            if(primary[1]<80||secondary[1]<80)return null;
+            if(screenshot!=null){
+                try(FileOutputStream output=new FileOutputStream(new File(activity.getFilesDir(),screenshot))){
+                    if(!image.compress(Bitmap.CompressFormat.PNG,100,output))throw new AssertionError("write subtitle appearance screenshot");
+                }
+            }
+            return new float[]{primary[0],secondary[0],primary[1],secondary[1]};
+        }finally{image.recycle();}
+    }
+
+    private static float[] whitePixels(Bitmap image,int top,int bottom){
+        int width=image.getWidth(),count=0,totalY=0;
+        int[] row=new int[width];
+        for(int y=top;y<bottom;y+=2){
+            image.getPixels(row,0,width,0,y,width,1);
+            for(int x=width/6;x<width*5/6;x+=2){
+                int color=row[x];
+                if(((color>>16)&255)>=224&&((color>>8)&255)>=224&&(color&255)>=224){
+                    count++;totalY+=y;
+                }
+            }
+        }
+        return new float[]{count==0?0:(float)totalY/count,count};
+    }
+
     private void pair(String primary,String secondary,int index)throws Exception{
         waitFor(()->primary.equals(MPVLib.getPropertyString("sub-text"))
             &&secondary.equals(MPVLib.getPropertyString("secondary-sub-text")),"pair "+index);
@@ -191,6 +277,7 @@ final class DualSubtitleScenario {
             pick(0,"附加A.srt",true);pair("PRIMARY SIDECAR TEST","SECONDARY SIDECAR TEST",2);
             pick(1,"内嵌 2",false);pair("PRIMARY SIDECAR TEST",second,3);
             verifySubtitleTiming();
+            verifySubtitleAppearance();
             double beforeSeek=MPVLib.getPropertyDouble("time-pos");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             waitFor(()->Math.abs(MPVLib.getPropertyDouble("time-pos")-beforeSeek-10)<1.0,"seek while paused");

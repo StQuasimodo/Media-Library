@@ -1,6 +1,5 @@
 package io.mycinema.tv;
 
-import android.app.AlertDialog;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.widget.Toast;
@@ -33,6 +32,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private final PlaybackController.Listener listener;
     private final PlaybackTrackPreferences trackPreferences;
     private final SubtitleTiming subtitleTiming;
+    private final SubtitleAppearance subtitleAppearance;
     private final Handler ui=new Handler();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final NetworkScope scope=new NetworkScope();
@@ -55,7 +55,8 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private PlaybackController.Snapshot snapshot;
 
     MpvPlayback(PlayerActivity activity,JSONObject file,SurfaceView video,long resume,boolean paused,
-                boolean software,PlaybackTrackPreferences trackPreferences,SubtitleTiming subtitleTiming,PlaybackController.Listener listener){
+                boolean software,PlaybackTrackPreferences trackPreferences,SubtitleTiming subtitleTiming,
+                SubtitleAppearance subtitleAppearance,PlaybackController.Listener listener){
         this.activity=activity;
         this.file=file;
         this.video=video;
@@ -65,6 +66,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         this.listener=listener;
         this.trackPreferences=trackPreferences;
         this.subtitleTiming=subtitleTiming;
+        this.subtitleAppearance=subtitleAppearance;
         variant=Json.text(file,"_cloudVariant");
         publish(PlaybackController.State.CONNECTING,"");
     }
@@ -164,7 +166,13 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             if(auth!=null)option("http-header-fields","Authorization: "+auth);
             if(resume>0)option("start",Double.toString(resume/1000.0));
             if(wantPaused)option("pause","yes");
-            option("sub-pos","90");option("secondary-sub-pos","8");
+            for(SubtitleAppearance.Setting setting:SubtitleAppearance.Setting.values()){
+                option(setting.property,Double.toString(setting.nativeValue(subtitleAppearance.value(setting))));
+            }
+            if(subtitleAppearance.preservesAss()){
+                option("sub-ass-override","no");
+                option("secondary-sub-ass-override","no");
+            }
             int primaryDelay=subtitleTiming.delay(false),secondaryDelay=subtitleTiming.delay(true);
             if(primaryDelay!=0)option(subtitleDelayProperty(false),Double.toString(primaryDelay/1000.0));
             if(secondaryDelay!=0)option(subtitleDelayProperty(true),Double.toString(secondaryDelay/1000.0));
@@ -320,7 +328,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             notice("此资源没有可选音轨。");
             return;
         }
-        RemoteUi.showList(new AlertDialog.Builder(activity).setTitle("音轨")
+        RemoteUi.showList(RemoteUi.dialog(activity).setTitle("音轨")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
                 if(!closed&&initialized)selectAudio(ids.get(index),true);
             })
@@ -346,7 +354,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             if(id.toString().equals(active))selected=ids.size()-1;
         }
         labels.add("选择同目录外挂字幕");
-        RemoteUi.showList(new AlertDialog.Builder(activity).setTitle(slot==0?"选择主字幕":"选择副字幕")
+        RemoteUi.showList(RemoteUi.dialog(activity).setTitle(slot==0?"选择主字幕":"选择副字幕")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
                 if(index==ids.size())listSidecars(slot);
                 else select(slot,ids.get(index),true);
@@ -438,6 +446,35 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         return true;
     }
 
+    boolean setSubtitleAppearance(SubtitleAppearance.Setting setting,int value){
+        if(closed||!ready)return false;
+        double target=setting.nativeValue(value);
+        MPVLib.setPropertyDouble(setting.property,target);
+        Double actual=MPVLib.getPropertyDouble(setting.property);
+        if(actual==null||Math.abs(actual-target)>.001)return false;
+        subtitleAppearance.save(setting,value);
+        refreshPausedFrame();
+        return true;
+    }
+
+    boolean preserveAssStyle(boolean preserve){
+        if(closed||!ready)return false;
+        String primary="sub-ass-override",secondary="secondary-sub-ass-override";
+        String oldPrimary=MPVLib.getPropertyString(primary),oldSecondary=MPVLib.getPropertyString(secondary);
+        if(oldPrimary==null||oldSecondary==null)return false;
+        String nextPrimary=preserve?"no":"scale",nextSecondary=preserve?"no":"strip";
+        MPVLib.setPropertyString(primary,nextPrimary);
+        MPVLib.setPropertyString(secondary,nextSecondary);
+        if(!nextPrimary.equals(MPVLib.getPropertyString(primary))||!nextSecondary.equals(MPVLib.getPropertyString(secondary))){
+            MPVLib.setPropertyString(primary,oldPrimary);
+            MPVLib.setPropertyString(secondary,oldSecondary);
+            return false;
+        }
+        subtitleAppearance.setPreserveAss(preserve);
+        refreshPausedFrame();
+        return true;
+    }
+
     private void refreshPausedFrame(){
         // On API 22 a paused Surface can retain its previous subtitle layer until a new frame.
         if(Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"))
@@ -507,7 +544,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                     if(files.isEmpty()){notice("同目录没有可用字幕。");return;}
                     String[] labels=new String[files.size()];
                     for(int i=0;i<labels.length;i++)labels[i]=files.get(i).name;
-                    RemoteUi.showList(new AlertDialog.Builder(activity).setTitle(slot==0?"主字幕 · 同目录":"副字幕 · 同目录")
+                    RemoteUi.showList(RemoteUi.dialog(activity).setTitle(slot==0?"主字幕 · 同目录":"副字幕 · 同目录")
                         .setItems(labels,(d,index)->load(slot,files.get(index),true,()->{})).setNegativeButton("返回",null),0);
                 });
             }catch(Exception e){notice("无法读取字幕目录。");}

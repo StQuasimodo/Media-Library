@@ -51,7 +51,12 @@ final class BackdropView extends ImageView {
         if(fade!=null)requested=target==1f?next:current;
     }
 
-    void reset() {
+    void clearArtwork() {
+        setTag(null);
+        present(null);
+    }
+
+    private void reset() {
         setTag(null);
         requested = null;
         clearTransition();
@@ -80,7 +85,7 @@ final class BackdropView extends ImageView {
         ValueAnimator running = ValueAnimator.ofFloat(progress, destination);
         fade = running;
         running.setInterpolator(new DecelerateInterpolator(1.4f));
-        running.setDuration(Math.max(1, Math.round(280 * Math.abs(destination - progress))));
+        running.setDuration(Math.max(1, Math.round(UiMotion.ART_MS * Math.abs(destination - progress))));
         running.addUpdateListener(animation -> {
             progress = (Float) animation.getAnimatedValue();
             invalidate();

@@ -38,7 +38,7 @@ public final class QuarkScanActivity extends Activity {
     private interface Show<T>{void show(T answer);}
 
     @Override public void onCreate(Bundle saved){
-        super.onCreate(saved);
+        super.onCreate(saved);UiMotion.activityWindow(this);
         scanner=CinemaApplication.scanner(this);
         QuarkDavManager mount=CinemaApplication.dav(this);
         root=mount.rootId();
@@ -180,13 +180,13 @@ public final class QuarkScanActivity extends Activity {
                 labels.add(item.title()+" · "+item.files.size()+" 个资源"
                     +(approvals.containsKey(item.group.key)?" · 已选":candidate==null?"":" · 高置信度"));
             }
-            AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(review?"待确认匹配":"未匹配资源").setNegativeButton("返回",null);
+            AlertDialog.Builder dialog=RemoteUi.dialog(this).setTitle(review?"待确认匹配":"未匹配资源").setNegativeButton("返回",null);
             if(labels.isEmpty())dialog.setMessage("当前列表为空。");
             else dialog.setItems(labels.toArray(new String[0]),(view,index)->{
                 if(index<first)confirmSelected();
                 else pending(pending.get(index-first),0);
             });
-            if(review&&high)dialog.setNeutralButton("批量确认高置信度",(v,n)->new AlertDialog.Builder(this)
+            if(review&&high)dialog.setNeutralButton("批量确认高置信度",(v,n)->RemoteUi.dialog(this)
                 .setTitle("确认所有高置信度候选？").setNegativeButton("返回",null)
                 .setPositiveButton("确认并入库",(d,k)->run(scanner.confirmHigh())).show());
             RemoteUi.showList(dialog,0);
@@ -196,7 +196,7 @@ public final class QuarkScanActivity extends Activity {
     private void pending(Pending item,int index){
         QuarkScanStore.Group group=item.group;
         JSONObject choice=group.candidates.optJSONObject(index);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(item.title()).create();
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle(item.title()).create();
         ScrollView scroll=new ScrollView(this);
         LinearLayout panel=column();
         panel.setPadding(dp(22),0,dp(22),dp(12));
@@ -231,7 +231,7 @@ public final class QuarkScanActivity extends Activity {
                     JSONObject row=group.candidates.optJSONObject(i);
                     candidates[i]=Json.text(row,"title")+(row.optInt("year",0)>0?" · "+row.optInt("year"):"");
                 }
-                RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选择影视候选").setItems(candidates,(d,i)->pending(item,i))
+                RemoteUi.showList(RemoteUi.dialog(this).setTitle("选择影视候选").setItems(candidates,(d,i)->pending(item,i))
                     .setNegativeButton("返回",(d,n)->pending(item,index)),index);
             });
         }else panel.addView(text("未找到可靠候选，可搜索片名或关联已有收藏。",16));
@@ -247,7 +247,7 @@ public final class QuarkScanActivity extends Activity {
 
     private void confirmSelected(){
         List<QuarkScanner.Approval> selected=new ArrayList<>(approvals.values());
-        new AlertDialog.Builder(this).setTitle("确认 "+selected.size()+" 组已选候选？")
+        RemoteUi.dialog(this).setTitle("确认 "+selected.size()+" 组已选候选？")
             .setMessage("会按所选作品和季度入库并关联资源。")
             .setNegativeButton("返回",(d,n)->queue(true)).setPositiveButton("确认并入库",(d,n)->{
                 boolean started=scanner.confirmBatch(selected);
@@ -281,7 +281,7 @@ public final class QuarkScanActivity extends Activity {
                 seasons.add(number);labels.add(number==0?"特别篇":"第 "+number+" 季");
             }
             if(labels.isEmpty()){status.setText("此剧没有可确认的季度资料，请关联已有收藏。");return;}
-            RemoteUi.showList(new AlertDialog.Builder(this).setTitle("确认这批文件对应的季")
+            RemoteUi.showList(RemoteUi.dialog(this).setTitle("确认这批文件对应的季")
                 .setItems(labels.toArray(new String[0]),(d,n)->decide(group.key,type,id,seasons.get(n),batch))
                 .setNegativeButton("返回",null),0);
         });
@@ -290,7 +290,7 @@ public final class QuarkScanActivity extends Activity {
     private void manualSearch(QuarkScanStore.Group group){
         EditText query=new EditText(this);
         query.setSingleLine(true);query.setText(Json.text(group.hint,"title"));RemoteUi.input(query);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("手动搜索 TMDB").setView(query)
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("手动搜索 TMDB").setView(query)
             .setNegativeButton("取消",null).setPositiveButton("搜索",null).create();
         dialog.setOnShowListener(d->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -307,26 +307,26 @@ public final class QuarkScanActivity extends Activity {
             if(rows.isEmpty()){status.setText("收藏中暂时没有作品。");return;}
             String[] names=new String[rows.size()];
             for(int i=0;i<names.length;i++)names[i]=rows.get(i).title();
-            RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选择收藏作品")
+            RemoteUi.showList(RemoteUi.dialog(this).setTitle("选择收藏作品")
                 .setItems(names,(d,n)->run(scanner.link(group,rows.get(n).id()))).setNegativeButton("返回",null),0);
         });
     }
     private void ignoreMembers(List<QuarkScanStore.Member> members){
         String[] names=new String[members.size()];
         for(int i=0;i<names.length;i++)names[i]=Json.text(members.get(i).file,"name");
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选择要忽略的文件").setItems(names,(d,n)->run(scanner.ignore(members.get(n).id,true)))
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("选择要忽略的文件").setItems(names,(d,n)->run(scanner.ignore(members.get(n).id,true)))
             .setNegativeButton("返回",null),0);
     }
     private void ignored(){
         read(store->{List<QuarkScanStore.Member> rows=new ArrayList<>();
             for(QuarkScanStore.Member member:store.members(root,null))if(member.ignored())rows.add(member);return rows;
         },rows->{
-            AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle("已忽略资源").setNegativeButton("返回",null);
+            AlertDialog.Builder list=RemoteUi.dialog(this).setTitle("已忽略资源").setNegativeButton("返回",null);
             if(rows.isEmpty())list.setMessage("当前没有忽略的资源。");
             else{
                 String[] names=new String[rows.size()];
                 for(int i=0;i<names.length;i++)names[i]=Json.text(rows.get(i).file,"name");
-                list.setItems(names,(d,n)->new AlertDialog.Builder(this).setTitle("恢复此文件匹配？")
+                list.setItems(names,(d,n)->RemoteUi.dialog(this).setTitle("恢复此文件匹配？")
                     .setNegativeButton("返回",null).setPositiveButton("恢复",(view,k)->run(scanner.ignore(rows.get(n).id,false))).show());
             }
             RemoteUi.showList(list,0);
@@ -340,9 +340,9 @@ public final class QuarkScanActivity extends Activity {
                 labels[i]=date(row.optLong("at"))+"  ·  "+Json.text(row,"mode")+"  ·  "+Json.text(row,"result")
                     +"\n新增 "+row.optInt("new")+" · 变化 "+row.optInt("changed")+" · 移出 "+row.optInt("missing")+" · 解析 "+row.optInt("parsed");
             }
-            AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("扫描历史").setNegativeButton("返回",null);
+            AlertDialog.Builder dialog=RemoteUi.dialog(this).setTitle("扫描历史").setNegativeButton("返回",null);
             if(labels.length==0)dialog.setMessage("暂无扫描记录。");
-            else dialog.setItems(labels,(d,n)->new AlertDialog.Builder(this).setTitle(Json.text(rows.optJSONObject(n),"mode"))
+            else dialog.setItems(labels,(d,n)->RemoteUi.dialog(this).setTitle(Json.text(rows.optJSONObject(n),"mode"))
                 .setMessage(Json.text(rows.optJSONObject(n),"message")).setPositiveButton("返回",(v,k)->history()).show());
             RemoteUi.showList(dialog,0);
         });
@@ -351,12 +351,12 @@ public final class QuarkScanActivity extends Activity {
         String[] labels={"应用内自动增量扫描："+(scanner.enabled()?"开启":"关闭"),
             "扫描间隔："+scanner.interval()+" 分钟","高置信度自动入库："+(scanner.autoImport()?"开启":"关闭"),
             "匹配模式："+modeLabel(scanner.mode())};
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("自动扫描设置").setItems(labels,(d,n)->{
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("自动扫描设置").setItems(labels,(d,n)->{
             if(n==0){scanner.configure(!scanner.enabled(),scanner.autoImport(),scanner.interval());settings();}
             if(n==1){
                 int[] minutes={15,30,60,180,360};
                 String[] values={"15 分钟","30 分钟","1 小时","3 小时","6 小时"};
-                RemoteUi.showList(new AlertDialog.Builder(this).setTitle("扫描间隔").setItems(values,(v,i)->{
+                RemoteUi.showList(RemoteUi.dialog(this).setTitle("扫描间隔").setItems(values,(v,i)->{
                     scanner.configure(scanner.enabled(),scanner.autoImport(),minutes[i]);settings();
                 }).setNegativeButton("返回",(v,k)->settings()),2);
             }
@@ -364,7 +364,7 @@ public final class QuarkScanActivity extends Activity {
             if(n==3){
                 String[] modes={"cautious","smart","fast"};
                 String[] options={"谨慎 · 优先确认年份与目录","智能 · 综合年份和季号","快速 · 接受更多唯一片名"};
-                RemoteUi.showList(new AlertDialog.Builder(this).setTitle("匹配模式").setItems(options,(v,i)->{
+                RemoteUi.showList(RemoteUi.dialog(this).setTitle("匹配模式").setItems(options,(v,i)->{
                     scanner.mode(modes[i]);settings();
                 }).setNegativeButton("返回",(v,k)->settings()),java.util.Arrays.asList(modes).indexOf(scanner.mode()));
             }
@@ -375,7 +375,7 @@ public final class QuarkScanActivity extends Activity {
 
     private void matchHistory(){
         read(store->store.matchHistory(root),rows->{
-            AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("自动匹配历史").setNegativeButton("返回",null);
+            AlertDialog.Builder dialog=RemoteUi.dialog(this).setTitle("自动匹配历史").setNegativeButton("返回",null);
             if(rows.length()==0){dialog.setMessage("暂无自动匹配记录。");RemoteUi.showList(dialog,0);return;}
             String[] labels=new String[rows.length()];
             for(int i=0;i<labels.length;i++){
@@ -386,7 +386,7 @@ public final class QuarkScanActivity extends Activity {
             }
             dialog.setItems(labels,(v,index)->{
                 JSONObject row=rows.optJSONObject(index);
-                AlertDialog.Builder detail=new AlertDialog.Builder(this).setTitle(Json.text(row,"title"))
+                AlertDialog.Builder detail=RemoteUi.dialog(this).setTitle(Json.text(row,"title"))
                     .setMessage(Json.text(row,"reason")).setNegativeButton("返回",(d,n)->matchHistory());
                 if(!row.optBoolean("undone"))detail.setPositiveButton("撤销匹配",(d,n)->run(scanner.undo(row.optLong("id"))));
                 detail.show();

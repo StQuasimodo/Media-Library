@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
     interface Done<T>{void run(T value);}
 
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        super.onCreate(state);UiMotion.activityWindow(this);getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         immersive();
         library=new Library(this);updates=new TvUpdates(this);downloadedUpdate=updates.cached();artwork=new Artwork(this);secrets=new SecretStore(this);
         language=getPreferences(0).getString("language","zh-CN");
@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("screen",screen);out.putString("value",value);out.putString("focused",focusedFilm);out.putString("homeFocus",homeFocus);out.putString("focusedWork",focusedWork);out.putString("detailFilm",detailSelectedFilm);out.putString("detailResource",detailSelectedResource);out.putString("detailReturn",detailReturnFocus);}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)immersive();}
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
-    @Override protected void onDestroy(){cancelDetailMetadata();presentationJobs.shutdownNow();disposed=true;if(body!=null)body.animate().cancel();if(updates!=null)updates.close();jobs.shutdownNow();relationJobs.shutdownNow();if(artwork!=null)artwork.close();if(library!=null)library.close();super.onDestroy();}
+    @Override protected void onDestroy(){cancelDetailMetadata();presentationJobs.shutdownNow();disposed=true;if(updates!=null)updates.close();jobs.shutdownNow();relationJobs.shutdownNow();if(artwork!=null)artwork.close();if(library!=null)library.close();super.onDestroy();}
     @Override public void onBackPressed(){
         if(!history.isEmpty()){
             Page page=history.pop();focusedFilm=page.film;focusedWork=page.work;focusedFolder=page.folder;
@@ -204,13 +204,14 @@ public final class MainActivity extends Activity {
         cancelDetailMetadata();
         String priorFocus=RemoteUi.focusKey(getCurrentFocus(),body);if(!priorFocus.isEmpty())focusMemory.put(screen+":"+value,priorFocus);
         boolean changed=!screen.equals(route)||!value.equals(id);
-        body.animate().cancel();body.setAlpha(1);body.setTranslationY(0);
-        screen=route;value=id;generation++;body.removeAllViews();
+        screen=route;value=id;generation++;
+        UiMotion.Scene transition=UiMotion.scene(body);
+        boolean animate=transition.begin(changed);
         backdrop.setTranslationY(0);backdrop.setScaleX(1);backdrop.setScaleY(1);
         blurredBackdrop.setTag(null);blurredBackdrop.setImageDrawable(null);blurredBackdrop.setAlpha(0);
         blurredBackdrop.setTranslationY(0);blurredBackdrop.setScaleX(1);blurredBackdrop.setScaleY(1);backdropDim.setAlpha(0);
         boolean wall=route.equals("library")||route.equals("folder")||route.equals("collection")||route.equals("work");
-        if(!route.equals("home")&&!route.equals("film")&&!wall)backdrop.reset();
+        if(!route.equals("home")&&!route.equals("film")&&!wall)backdrop.clearArtwork();
         else if(wall)backdrop.setTag(null);
         backdropShade.setBackground(stageShade(route,wall));
         int selected=route.equals("home")?R.id.nav_home:route.equals("collections")||route.equals("collection")?R.id.nav_collections:route.equals("watchlist")?R.id.nav_watchlist:route.equals("settings")?R.id.nav_settings:R.id.nav_library;
@@ -219,7 +220,7 @@ public final class MainActivity extends Activity {
         try{
             switch(route){case "home":home();break;case "watchlist":watchlist();break;case "library":case "collection":case "folder":case "work":wall();break;case "film":detail(id);break;case "collections":collections();break;case "settings":settings();break;case "search":search();break;case "seasons":seasons();break;case "candidate":candidate();break;default:top("home");}
         }catch(Exception error){LinearLayout content=page("暂时无法显示","");content.addView(text(message(error),18,SECONDARY));content.addView(button("返回首页",()->top("home")));}
-        if(changed)UiMotion.enter(body);
+        transition.end(animate);
         final int owner=generation;final String restore=searchJustCompleted&&route.equals("search")?"first-result":focusMemory.get(route+":"+id);searchJustCompleted=false;body.post(()->{if(generation==owner&&!resourceJump&&restore!=null&&!body.isInTouchMode()){View target=RemoteUi.keyed(body,restore);if(target!=null)target.requestFocus();}});
         if(route.equals("home")||route.equals("library"))scheduleRelatedSeries();
     }
@@ -340,7 +341,7 @@ public final class MainActivity extends Activity {
             card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,-2));
         }
         PosterHolder holder=(PosterHolder)card.getTag();
-        holder.art.animate().cancel();holder.art.setScaleX(1);holder.art.setScaleY(1);
+        holder.art.animate().cancel();holder.art.setAlpha(1);holder.art.setScaleX(1);holder.art.setScaleY(1);
         String name=group==null?item.title():group.title;
         holder.title.setText(name);holder.placeholder.setText(name);
         holder.facts.setText(meta(item));
@@ -354,7 +355,7 @@ public final class MainActivity extends Activity {
     private void home(){
         List<Library.Item> items=library.list("","","","","recent",0,false);
         if(items.isEmpty()){
-            backdrop.reset();
+            backdrop.clearArtwork();
             LinearLayout content=page("为你的电影，留一个安静的位置。","");
             content.addView(text("从一部想留下的作品开始，慢慢收集属于自己的电影时刻。",18,SECONDARY));
             Button start=button("添加第一部作品",()->push("search",""));CinemaUi.primary(start);
@@ -378,15 +379,9 @@ public final class MainActivity extends Activity {
         LinearLayout hero=column();hero.setGravity(Gravity.BOTTOM);
         hero.setPadding(0,0,0,dp(shortHome?6:14));
         int copyWidth=Math.min(585,getResources().getConfiguration().screenWidthDp-40);
-        TextView state=text("",14,PRIMARY),title=text("",shortHome?30:56,PRIMARY);
-        title.setId(R.id.hero_title);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        title.setMaxLines(shortHome?1:2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        TextView original=text("",16,SECONDARY),metadata=text("",16,0xffc0c8d5),overview=text("",16,PRIMARY);
-        overview.setMaxLines(shortHome?1:2);overview.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if(!shortHome)hero.addView(state);
-        hero.addView(title);
-        if(!shortHome)hero.addView(original);
-        hero.addView(metadata);hero.addView(overview);
+        FrameLayout copy=new FrameLayout(this);
+        hero.addView(copy,new LinearLayout.LayoutParams(-1,-2));
+        UiMotion.Scene copyTransition=UiMotion.scene(copy);
         int railWidth=Math.min(wallWidth(),dp(getResources().getConfiguration().screenWidthDp>=1000?810:680));
         HorizontalScrollView rail=new HorizontalScrollView(this);
         rail.setId(R.id.home_rail);rail.setClipToPadding(false);rail.setHorizontalScrollBarEnabled(false);
@@ -434,15 +429,29 @@ public final class MainActivity extends Activity {
         for(Library.Item item:recent)if(!Artwork.backgroundPath(item.film).isEmpty()){initial=item;break;}
         for(Library.Item item:recent)if(item.id().equals(homeFocus)){initial=item;break;}
         final Library.Item selected=initial;
+        String[] shown={null};
         Done<Library.Item> focus=item->{
-            homeFocus=item.id();title.setText(item.title());
+            if(item.id().equals(shown[0]))return;
+            boolean animate=copyTransition.begin(shown[0]!=null);
+            shown[0]=item.id();homeFocus=item.id();
+            LinearLayout words=column();
+            TextView state=text(statusLabel(item.status()),14,PRIMARY),title=text(item.title(),shortHome?30:56,PRIMARY);
+            title.setId(R.id.hero_title);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            title.setMaxLines(shortHome?1:2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            TextView original=text("",16,SECONDARY),metadata=text("",16,0xffc0c8d5),overview=text("",16,PRIMARY);
+            overview.setMaxLines(shortHome?1:2);overview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if(!shortHome)words.addView(state);
+            words.addView(title);
+            if(!shortHome)words.addView(original);
+            words.addView(metadata);words.addView(overview);
             String alt=Json.text(item.film,"originalTitle");
             original.setText(alt);original.setVisibility(alt.isEmpty()||alt.equals(item.title())?View.GONE:View.VISIBLE);
-            state.setText(statusLabel(item.status()));
             metadata.setText(filmFacts(item)+(shortHome?"  ·  "+statusLabel(item.status()):""));
             String synopsis=Json.text(item.film,"overview");
             overview.setText(synopsis.isEmpty()?Json.text(item.entry,"favoriteReason"):synopsis);
             overview.setVisibility(overview.length()==0?View.GONE:View.VISIBLE);
+            copy.addView(words,new FrameLayout.LayoutParams(-1,-2));
+            copyTransition.end(animate);
             ordinal.setText(String.format(java.util.Locale.ROOT,"%02d / %02d",recent.indexOf(item)+1,recent.size()));
             artwork.background(backdrop,item.film);
         };
@@ -736,18 +745,21 @@ public final class MainActivity extends Activity {
     private boolean showInfoDock(){return getPreferences(0).getBoolean("wallInfoDock",true);}
 
     private void fillWall(FrameLayout results,TextView count,List<Library.Item> items,FranchiseFolders groups,int mode,boolean animate,boolean seasonOrder){
-        results.removeAllViews();
+        UiMotion.Scene transition=UiMotion.scene(results);
+        boolean crossfade=transition.begin(animate);
+        FrameLayout presentation=new FrameLayout(this);
+        results.addView(presentation,new FrameLayout.LayoutParams(-1,-1));
         count.setText(items.size()+" 部");
         if(items.isEmpty()){
             backdrop.setTag(null);backdrop.present(null);
-            LinearLayout empty=column();results.addView(empty,new FrameLayout.LayoutParams(-1,-2));
+            LinearLayout empty=column();presentation.addView(empty,new FrameLayout.LayoutParams(-1,-2));
             empty.addView(text("没有符合条件的作品。",18,SECONDARY));
             empty.addView(button("清除筛选",()->{clearWallFilters();show(screen,value);}));
             empty.addView(button("手动添加",this::manual));
         }else if(mode==FOLDERS){
             List<FranchiseFolders.Folder> grouped=groups.groups(items);
             count.setText(grouped.size()+" 项");
-            folderWall(results,grouped,!animate);
+            folderWall(presentation,grouped,!animate);
         }else if(mode==WORKS){
             List<Library.Item> covers=new ArrayList<>();
             java.util.Map<String,WorkGroup> groupsByCover=new LinkedHashMap<>();
@@ -756,12 +768,9 @@ public final class MainActivity extends Activity {
                 if(group.seasons.size()>1)groupsByCover.put(group.cover.id(),group);
             }
             count.setText(covers.size()+" 部");
-            posterWall(results,covers,groupsByCover,!animate);
-        }else posterWall(results,seasonOrder?items:Library.groupSeries(items),Collections.emptyMap(),!animate);
-        results.animate().cancel();
-        results.setAlpha(animate&&UiMotion.enabled(this)?.90f:1f);
-        if(results.getAlpha()<1)results.animate().alpha(1).setDuration(220)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+            posterWall(presentation,covers,groupsByCover,!animate);
+        }else posterWall(presentation,seasonOrder?items:Library.groupSeries(items),Collections.emptyMap(),!animate);
+        transition.end(crossfade);
     }
 
     private GridView wallGrid(int columns){
@@ -802,7 +811,7 @@ public final class MainActivity extends Activity {
         grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> p,View view,int position,long id){
                 Library.Item item=items.get(position);
-                if(!grid.isAttachedToWindow())return;
+                if(!inBody(grid))return;
                 focusedFilm=item.id();
                 if(screen.equals("library")){
                     WorkGroup group=groups.get(item.id());focusedWork=group==null?"":group.key;
@@ -871,6 +880,7 @@ public final class MainActivity extends Activity {
         artwork.background(backdrop,folders.get(selection).items.get(0).film);
         grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> p,View view,int index,long id){
+                if(!inBody(grid))return;
                 FranchiseFolders.Folder folder=folders.get(index);focusedFolder=folder.key;
                 artwork.background(backdrop,folder.items.get(0).film);
             }
@@ -883,16 +893,21 @@ public final class MainActivity extends Activity {
         mountGrid(results,grid,selection,giveFocus);
     }
 
+    private boolean inBody(View view){
+        for(android.view.ViewParent at=view.getParent();at!=null;at=at.getParent())if(at==body)return true;
+        return false;
+    }
+
     private void mountGrid(FrameLayout results,GridView grid,int selection,boolean giveFocus){
         results.addView(grid,new FrameLayout.LayoutParams(-1,-1));
         grid.setSelection(selection);
         if(giveFocus&&!body.isInTouchMode())grid.post(()->{
-            if(!grid.isAttachedToWindow())return;
+            if(!inBody(grid))return;
             grid.requestFocus();grid.setSelection(selection);
         });
     }
     private void organizeFolders(){organizeFolders(true);}
-    private void organizeFolders(boolean grouped){List<Library.Item> items=library.list("","","","","recent");if(items.isEmpty()){toast("先添加作品。");return;}LinkedHashMap<String,List<Library.Item>> groups=new LinkedHashMap<>();for(Library.Item item:items){String key=grouped&&!item.seriesKey().isEmpty()?item.seriesKey():"film:"+item.id();if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(item);}List<List<Library.Item>> rows=new ArrayList<>(groups.values());String[] labels=new String[rows.size()];boolean[] selected=new boolean[rows.size()];for(int i=0;i<rows.size();i++){Library.Item item=rows.get(i).get(0);labels[i]=(grouped&&!item.seriesTitle().isEmpty()?FolderTitle.label(item.seriesTitle()):item.title())+" · "+rows.get(i).size()+" 部";}AlertDialog dialog=new AlertDialog.Builder(this).setTitle(grouped?"按系列选择 · 一次选中所有季":"逐部选择作品").setMultiChoiceItems(labels,selected,(d,n,on)->selected[n]=on).setNeutralButton(grouped?"逐部选择":"按系列选择",(d,n)->organizeFolders(!grouped)).setNegativeButton("取消",null).setPositiveButton("选择文件夹",(d,n)->{List<String> ids=new ArrayList<>();Library.Item first=null;for(int i=0;i<rows.size();i++)if(selected[i])for(Library.Item item:rows.get(i)){ids.add(item.id());if(first==null)first=item;}if(first==null){toast("请选择作品。");return;}folderDestination(ids,first,items);}).create();dialog.setOnShowListener(d->RemoteUi.listFocus(dialog,0));dialog.show();}
+    private void organizeFolders(boolean grouped){List<Library.Item> items=library.list("","","","","recent");if(items.isEmpty()){toast("先添加作品。");return;}LinkedHashMap<String,List<Library.Item>> groups=new LinkedHashMap<>();for(Library.Item item:items){String key=grouped&&!item.seriesKey().isEmpty()?item.seriesKey():"film:"+item.id();if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(item);}List<List<Library.Item>> rows=new ArrayList<>(groups.values());String[] labels=new String[rows.size()];boolean[] selected=new boolean[rows.size()];for(int i=0;i<rows.size();i++){Library.Item item=rows.get(i).get(0);labels[i]=(grouped&&!item.seriesTitle().isEmpty()?FolderTitle.label(item.seriesTitle()):item.title())+" · "+rows.get(i).size()+" 部";}AlertDialog dialog=RemoteUi.dialog(this).setTitle(grouped?"按系列选择 · 一次选中所有季":"逐部选择作品").setMultiChoiceItems(labels,selected,(d,n,on)->selected[n]=on).setNeutralButton(grouped?"逐部选择":"按系列选择",(d,n)->organizeFolders(!grouped)).setNegativeButton("取消",null).setPositiveButton("选择文件夹",(d,n)->{List<String> ids=new ArrayList<>();Library.Item first=null;for(int i=0;i<rows.size();i++)if(selected[i])for(Library.Item item:rows.get(i)){ids.add(item.id());if(first==null)first=item;}if(first==null){toast("请选择作品。");return;}folderDestination(ids,first,items);}).create();dialog.setOnShowListener(d->RemoteUi.listFocus(dialog,0));dialog.show();}
     private void folderDestination(List<String> ids,Library.Item first,List<Library.Item> items){String suggested=(first.seriesTitle().isEmpty()?first.title():first.seriesTitle());if(suggested.length()>90)suggested=suggested.substring(0,90);if(!suggested.endsWith("宇宙"))suggested+="宇宙";final String suggestion=suggested;List<String> names=new ArrayList<>(),titles=new ArrayList<>();names.add("直接创建："+suggestion);for(FranchiseFolders.Folder folder:new FranchiseFolders(this).groups(items))if(!folder.standalone&&!titles.contains(folder.title))titles.add(folder.title);for(String name:titles)names.add("放入："+FolderTitle.label(name));names.add("移出影视宇宙（保留原系列）");names.add("自定义文件夹名称");choose("选择文件夹 · 无需输入名称",names.toArray(new String[0]),n->{if(n==0)assignFolder(ids,suggestion,items);else if(n<=titles.size())assignFolder(ids,titles.get(n-1),items);else if(n==titles.size()+1){library.clearFranchise(ids);show(screen,value);}else input("文件夹名称",suggestion,title->assignFolder(ids,title,items));});}
     private void assignFolder(List<String> ids,String title,List<Library.Item> items){try{FranchiseFolders folders=new FranchiseFolders(this);library.assignFranchise(ids,folders.assignmentKey(title,items),title);show(screen,value);toast("已放入同一文件夹，原系列与个人记录保留。");}catch(Exception error){toast(message(error));}}
     private String collectionName(String id){for(JSONObject group:library.collections())if(Json.text(group,"id").equals(id))return Json.text(group,"name");return "专题";}
@@ -1163,7 +1178,7 @@ public final class MainActivity extends Activity {
                 DetailPlayback.Episode episode=playable.get(season.getKey()+":"+number);
                 labels.add(episode==null?label:label+"   播放");
                 if(episode!=null)actions.add(v->{controls.selectEpisode(episode);controls.openResource(controls.resource,"");});
-                else actions.add(description.isEmpty()?null:v->new AlertDialog.Builder(this).setTitle(label)
+                else actions.add(description.isEmpty()?null:v->RemoteUi.dialog(this).setTitle(label)
                         .setMessage(description).setPositiveButton("关闭",null).show());
             }
         }
@@ -1350,7 +1365,7 @@ public final class MainActivity extends Activity {
             List<DetailPlayback.Episode> episodes=playback.episodes;
             String[] labels=new String[episodes.size()];
             for(int i=0;i<labels.length;i++)labels[i]=episodes.get(i).label(playback.season<0);
-            RemoteUi.showList(new AlertDialog.Builder(MainActivity.this).setTitle("选集").setItems(labels,(dialog,index)->{
+            RemoteUi.showList(RemoteUi.dialog(MainActivity.this).setTitle("选集").setItems(labels,(dialog,index)->{
                 selectEpisode(episodes.get(index));
                 cards.get(index).requestFocus();
             }).setNegativeButton("返回",null),episodes.indexOf(playback.episode(resource)));
@@ -1361,7 +1376,7 @@ public final class MainActivity extends Activity {
             if(variants.size()<2)return;
             String[] labels=new String[variants.size()];
             for(int i=0;i<labels.length;i++)labels[i]=variants.get(i).versionLabel();
-            RemoteUi.showList(new AlertDialog.Builder(MainActivity.this).setTitle("选择播放版本").setItems(labels,(dialog,index)->{
+            RemoteUi.showList(RemoteUi.dialog(MainActivity.this).setTitle("选择播放版本").setItems(labels,(dialog,index)->{
                 resource=variants.get(index);
                 rememberResource();
                 updateSelection();
@@ -1375,7 +1390,7 @@ public final class MainActivity extends Activity {
                 int number=DetailPlayback.season(seasons.get(i));
                 labels[i]=number==0?"特别篇":"第 "+number+" 季";
             }
-            RemoteUi.showList(new AlertDialog.Builder(MainActivity.this).setTitle("选择季").setItems(labels,(dialog,index)->{
+            RemoteUi.showList(RemoteUi.dialog(MainActivity.this).setTitle("选择季").setItems(labels,(dialog,index)->{
                 String selected=seasons.get(index).id();
                 if(!selected.equals(film.id()))push("film",selected);
             }).setNegativeButton("返回",null),indexOfSeason());
@@ -1433,7 +1448,7 @@ public final class MainActivity extends Activity {
     private void artGallery(String id,String kind){Library.Item item=library.get(id);job("读取图片库…",()->tmdb().artwork(Json.text(item.film,"externalId"),Json.text(item.film,"mediaType")),rows->{
         List<JSONObject> choices=new ArrayList<>();List<String> names=new ArrayList<>();if(!kind.equals("still"))names.add("恢复自动选图");for(int j=0;j<rows.length();j++){JSONObject choice=rows.optJSONObject(j);if(choice!=null&&Json.text(choice,"kind").equals(kind)){choices.add(choice);names.add((kind.equals("poster")?"海报 ":kind.equals("backdrop")?"背景画面 ":"剧照 ")+choices.size());}}
         if(names.isEmpty()){toast("暂无可用剧照。");return;}choose(kind.equals("still")?"在线剧照":kind.equals("poster")?"选择海报":"选择背景画面",names.toArray(new String[0]),n->{if(!kind.equals("still")&&n==0){resetArtwork(id,kind);return;}JSONObject selected=choices.get(n-(kind.equals("still")?0:1));ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout panel=column();panel.addView(image,new LinearLayout.LayoutParams(-1,dp(390)));artwork.transientImage(image,Json.text(selected,"url"),960,540);
-            AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(names.get(n)).setView(panel).setNegativeButton("返回图库",(dialog,k)->artGallery(id,kind));
+            AlertDialog.Builder builder=RemoteUi.dialog(this).setTitle(names.get(n)).setView(panel).setNegativeButton("返回图库",(dialog,k)->artGallery(id,kind));
             if(!kind.equals("still"))builder.setPositiveButton("选用并锁定",(dialog,k)->job("保存选图…",()->artwork.storeManual(Json.text(selected,"url"),kind),path->{library.setArtwork(id,kind,path);show("film",id);toast("选图已锁定，刷新资料会保留。");}));
             AlertDialog dialog=builder.create();dialog.setOnDismissListener(d->{image.setTag(null);image.setImageDrawable(null);});dialog.show();
         });
@@ -1531,7 +1546,7 @@ public final class MainActivity extends Activity {
     private void editCollection(String id){JSONObject group=new JSONObject();for(JSONObject item:library.collections())if(Json.text(item,"id").equals(id))group=item;LinearLayout form=column();EditText name=field(form,"名称",Json.text(group,"name"),false),description=field(form,"介绍",Json.text(group,"description"),true);final AlertDialog[] editor={null};if(!id.isEmpty())form.addView(button("删除专题",()->confirm("删除专题？","专题里的作品会保留。",()->{library.removeCollection(id);if(editor[0]!=null)editor[0].dismiss();top("collections");})));
         editor[0]=formDialog(id.isEmpty()?"创建专题":"编辑专题",form,()->{library.saveCollection(id,name.getText().toString(),description.getText().toString());show(screen,value);});}
     private void memberships(String id){List<JSONObject> groups=library.collections();if(groups.isEmpty()){toast("请先在专题页面创建专题。");return;}String[] names=new String[groups.size()];boolean[] checked=new boolean[groups.size()];Set<String> selection=new HashSet<>(library.memberships(id));for(int i=0;i<groups.size();i++){names[i]=Json.text(groups.get(i),"name");checked[i]=selection.contains(Json.text(groups.get(i),"id"));}
-        new AlertDialog.Builder(this).setTitle("加入专题").setMultiChoiceItems(names,checked,(dialog,n,on)->{String key=Json.text(groups.get(n),"id");if(on)selection.add(key);else selection.remove(key);}).setPositiveButton("保存",(dialog,n)->{library.setMemberships(id,selection);show("film",id);}).setNegativeButton("取消",null).show();}
+        RemoteUi.dialog(this).setTitle("加入专题").setMultiChoiceItems(names,checked,(dialog,n,on)->{String key=Json.text(groups.get(n),"id");if(on)selection.add(key);else selection.remove(key);}).setPositiveButton("保存",(dialog,n)->{library.setMemberships(id,selection);show("film",id);}).setNegativeButton("取消",null).show();}
     private void resourceActions(String filmId,JSONObject resource){choose("资源记录",new String[]{"查看与编辑","打开分享页面","删除记录"},n->{if(n==0)editResource(filmId,resource);if(n==1){try{Uri uri=Uri.parse(Json.text(resource,"shareUrl"));if(!"https".equals(uri.getScheme())&&!"http".equals(uri.getScheme()))throw new IllegalArgumentException();startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception error){toast("电视上没有可用浏览器，或分享地址无效。");}}if(n==2)confirm("删除资源记录？","作品会保留。",()->{library.removeResource(Json.text(resource,"id"));show("film",filmId);});});}
     private void editResource(String filmId,JSONObject resource){LinearLayout form=column();String[] keys={"resourceName","shareUrl","accessCode","qualityLabel","versionLabel","subtitleLabel","audioLabel","notes"},labels={"资源名称","夸克分享链接","提取码","画质","版本 / 编码","字幕","音轨","备注"};EditText[] fields=new EditText[keys.length];for(int i=0;i<keys.length;i++)fields[i]=field(form,labels[i],Json.text(resource,keys[i]),i==7);formDialog("夸克资源记录",form,()->{JSONObject data=Json.copy(resource);for(int i=0;i<keys.length;i++)Json.put(data,keys[i],fields[i].getText().toString());library.saveResource(filmId,data);show("film",filmId);});}
     private void search(){
@@ -1583,7 +1598,7 @@ public final class MainActivity extends Activity {
             getPreferences(0).edit().putBoolean("compactWall",!compactWall()).apply();show("settings","");
         }));
         appearance.addView(button(UiMotion.reduced(this)?"动效：减少":"动效：完整",()->{
-            UiMotion.setReduced(this,!UiMotion.reduced(this));show("settings","");
+            UiMotion.setReduced(this,!UiMotion.reduced(this));UiMotion.activityWindow(this);show("settings","");
         }));
 
         LinearLayout data=settingsSection(content,"数据与备份");
@@ -1645,7 +1660,7 @@ public final class MainActivity extends Activity {
         if(android.os.Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,android.net.Uri.parse("package:"+getPackageName())));toast("允许本应用安装后请返回重试。");return;}
         job("备份并校验安装包…",()->{Intent install=updates.installer(file);TvBackup backup=new TvBackup(this);backup.writeLocal("before-update.json",backup.snapshot());return install;},intent->{try{startActivity(intent);}catch(Exception error){toast("无法打开系统安装器，请检查系统安装权限。");}});
     }
-    private void updateAvailable(JSONObject next){new AlertDialog.Builder(this).setTitle("发现新版本 "+Json.text(next,"version")).setMessage("下载完成后校验并交给系统安装器，原收藏与账号数据保留。\n"+(next.optJSONObject("asset")==null?"":next.optJSONObject("asset").optLong("bytes")/1024/1024+" MB")).setNegativeButton("稍后",null).setPositiveButton("下载更新",(dialog,n)->job("下载更新…",()->updates.download((done,total)->runOnUiThread(()->{if(!disposed)busy.setText("更新下载 "+done/1024/1024+" / "+total/1024/1024+" MB");})),file->{downloadedUpdate=file;new AlertDialog.Builder(this).setTitle("更新已验证").setMessage("开始系统安装？").setNegativeButton("稍后",null).setPositiveButton("安装",(d,k)->installDownloadedUpdate(file)).show();})).show();}
+    private void updateAvailable(JSONObject next){RemoteUi.dialog(this).setTitle("发现新版本 "+Json.text(next,"version")).setMessage("下载完成后校验并交给系统安装器，原收藏与账号数据保留。\n"+(next.optJSONObject("asset")==null?"":next.optJSONObject("asset").optLong("bytes")/1024/1024+" MB")).setNegativeButton("稍后",null).setPositiveButton("下载更新",(dialog,n)->job("下载更新…",()->updates.download((done,total)->runOnUiThread(()->{if(!disposed)busy.setText("更新下载 "+done/1024/1024+" / "+total/1024/1024+" MB");})),file->{downloadedUpdate=file;RemoteUi.dialog(this).setTitle("更新已验证").setMessage("开始系统安装？").setNegativeButton("稍后",null).setPositiveButton("安装",(d,k)->installDownloadedUpdate(file)).show();})).show();}
     private void configureKey(){LinearLayout form=column();EditText field=field(form,"TMDB API Key / Read Access Token","",false);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);form.addView(text("验证成功后由Android Keystore保护保存。",13,SECONDARY));formDialog("配置TMDB",form,()->{String key=field.getText().toString().trim();if(key.isEmpty())throw new IllegalArgumentException("请输入TMDB凭据。");job("验证TMDB…",()->{TmdbClient.verifyKey(key,language);secrets.save(key);return true;},done->{show("settings","");toast("TMDB配置已验证并安全保存。");});});}
     private void backupDocument(boolean export){
         if(disposed||isFinishing()||working){toast("请等待当前操作完成。");return;}
@@ -1671,8 +1686,8 @@ public final class MainActivity extends Activity {
     private void restoreLocal(String name){job("读取备份…",()->new TvBackup(this).readLocal(name),this::confirmRestore);}
     private void downloadBackups(){job("读取下载目录备份…",()->new TvBackup(this).downloadBackups(),files->{if(files.isEmpty()){toast("下载/MyCinema目录中没有可用备份，可用文件管理器将备份复制到这里。");return;}String[] labels=new String[files.size()];for(int i=0;i<files.size();i++)labels[i]=files.get(i).getName();choose("选择下载目录备份",labels,index->job("读取备份…",()->new TvBackup(this).readFile(files.get(index)),this::confirmRestore));});}
     private EditText field(LinearLayout form,String label,String initial,boolean multiple){form.addView(text(label,13,SECONDARY));EditText input=new EditText(this);input.setText(initial);input.setTextColor(PRIMARY);input.setTextSize(16);RemoteUi.input(input);input.setHint(label);input.setContentDescription(label+" · 确认键打开键盘");input.setSingleLine(!multiple);if(multiple)input.setMaxLines(3);form.addView(input,new LinearLayout.LayoutParams(-1,-2));return input;}
-    private AlertDialog formDialog(String title,LinearLayout form,Runnable save){ScrollView scroll=new ScrollView(this);scroll.setPadding(dp(20),0,dp(20),0);scroll.addView(form);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("保存",null).setNegativeButton("取消",null).create();dialog.setOnShowListener(ignored->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{save.run();dialog.dismiss();}catch(Exception error){toast(message(error));}});dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);});dialog.show();return dialog;}
-    private void confirm(String title,String description,Runnable action){AlertDialog prompt=new AlertDialog.Builder(this).setTitle(title).setMessage(description).setNegativeButton("取消",null).setPositiveButton("确认",(dialog,n)->{try{action.run();}catch(Exception error){toast(message(error));}}).create();prompt.setOnShowListener(d->prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());prompt.show();}
+    private AlertDialog formDialog(String title,LinearLayout form,Runnable save){ScrollView scroll=new ScrollView(this);scroll.setPadding(dp(20),0,dp(20),0);scroll.addView(form);AlertDialog dialog=RemoteUi.dialog(this).setTitle(title).setView(scroll).setPositiveButton("保存",null).setNegativeButton("取消",null).create();dialog.setOnShowListener(ignored->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{save.run();dialog.dismiss();}catch(Exception error){toast(message(error));}});dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);});dialog.show();return dialog;}
+    private void confirm(String title,String description,Runnable action){AlertDialog prompt=RemoteUi.dialog(this).setTitle(title).setMessage(description).setNegativeButton("取消",null).setPositiveButton("确认",(dialog,n)->{try{action.run();}catch(Exception error){toast(message(error));}}).create();prompt.setOnShowListener(d->prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());prompt.show();}
     private void input(String title,String initial,Done<String> done){LinearLayout form=column();EditText input=field(form,title,initial,false);formDialog(title,form,()->done.run(input.getText().toString()));}
-    private void choose(String title,String[] labels,Done<Integer> done){AlertDialog prompt=new AlertDialog.Builder(this).setTitle(title).setItems(labels,(dialog,n)->done.run(n)).setNegativeButton("取消",null).create();prompt.setOnShowListener(d->RemoteUi.listFocus(prompt,0));prompt.show();}
+    private void choose(String title,String[] labels,Done<Integer> done){AlertDialog prompt=RemoteUi.dialog(this).setTitle(title).setItems(labels,(dialog,n)->done.run(n)).setNegativeButton("取消",null).create();prompt.setOnShowListener(d->RemoteUi.listFocus(prompt,0));prompt.show();}
 }

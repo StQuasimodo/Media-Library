@@ -19,7 +19,7 @@ public final class QuarkLoginActivity extends Activity {
     private WebView web;private TextView status;private Button verify;private boolean disposed;
     private final ExecutorService jobs=Executors.newSingleThreadExecutor();
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(MainActivity.SPACE);
+        super.onCreate(state);UiMotion.activityWindow(this);LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(MainActivity.SPACE);
         status=new TextView(this);status.setTextColor(MainActivity.PRIMARY);status.setTextSize(17);status.setPadding(24,12,24,12);status.setText("夸克账号 · 请用手机扫描官方页面的二维码。完成后选择「检查并保存登录」。旧电视若无法显示页面，请返回，勿忽略证书错误。");layout.addView(status);
         LinearLayout buttons=new LinearLayout(this);verify=new Button(this);verify.setText("检查并保存登录");verify.setOnClickListener(v->verify());buttons.addView(verify);Button back=new Button(this);back.setText("返回");back.setOnClickListener(v->finish());buttons.addView(back);layout.addView(buttons);
         web=new WebView(this);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setUserAgentString(MediaSources.UA);settings.setSupportMultipleWindows(false);

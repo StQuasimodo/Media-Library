@@ -1,5 +1,8 @@
 package io.mycinema.tv;
 
+import android.animation.Keyframe;
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
 import android.content.Context;
 import android.graphics.Rect;
 import android.view.Gravity;
@@ -15,6 +18,7 @@ final class SegmentBar extends FrameLayout {
     private final View cursor;
     private Button selected;
     private boolean sized;
+    private ObjectAnimator animation;
 
     SegmentBar(Context context, int cursorId) {
         super(context);
@@ -44,7 +48,8 @@ final class SegmentBar extends FrameLayout {
     }
 
     private void move(boolean animate) {
-        cursor.setVisibility(selected == null ? INVISIBLE : VISIBLE);
+        if(animation!=null)animation.cancel();
+        UiMotion.visibility(cursor,selected!=null);
         if (selected == null || selected.getWidth() == 0) return;
 
         Rect target = new Rect();
@@ -59,11 +64,16 @@ final class SegmentBar extends FrameLayout {
             bounds.topMargin = y;
             cursor.setLayoutParams(bounds);
         }
-        cursor.animate().cancel();
         if (animate && sized && UiMotion.enabled(getContext())) {
-            cursor.animate().translationX(x).setDuration(220)
-                    .setInterpolator(new DecelerateInterpolator(1.4f)).start();
-        } else cursor.setTranslationX(x);
+            cursor.animate().cancel();
+            PropertyValuesHolder position=PropertyValuesHolder.ofFloat("translationX",cursor.getTranslationX(),x);
+            PropertyValuesHolder opacity=PropertyValuesHolder.ofKeyframe("alpha",
+                    Keyframe.ofFloat(0,cursor.getAlpha()),Keyframe.ofFloat(.5f,.76f),Keyframe.ofFloat(1,1));
+            animation=ObjectAnimator.ofPropertyValuesHolder(cursor,position,opacity);
+            animation.setDuration(UiMotion.SCROLL_MS);
+            animation.setInterpolator(new DecelerateInterpolator(1.4f));
+            animation.start();
+        }else cursor.setTranslationX(x);
         sized = true;
     }
 
@@ -73,6 +83,7 @@ final class SegmentBar extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        if(animation!=null)animation.cancel();
         cursor.animate().cancel();
         super.onDetachedFromWindow();
     }

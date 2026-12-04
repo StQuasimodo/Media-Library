@@ -49,6 +49,7 @@ public final class PlayerActivity extends Activity {
     private Boolean engineOverride;
     private PlaybackTrackPreferences trackPreferences;
     private SubtitleTiming subtitleTiming;
+    private SubtitleAppearance subtitleAppearance;
     private long cloudBitrate;
     private VLCVideoLayout video;
     private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
@@ -82,7 +83,7 @@ public final class PlayerActivity extends Activity {
     };
 
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);
+        super.onCreate(state);UiMotion.activityWindow(this);
         String requested=state==null?getIntent().getStringExtra(OPEN_PANEL):state.getString(OPEN_PANEL);
         if(OPEN_AUDIO.equals(requested)||OPEN_SUBTITLES.equals(requested)||OPEN_SECONDARY.equals(requested))pendingPanel=requested;
         if(state!=null&&state.containsKey("engineOverride"))engineOverride=state.getBoolean("engineOverride");
@@ -118,6 +119,7 @@ public final class PlayerActivity extends Activity {
         previewAt=-1;previousState=null;lastMeter=0;liveMbps=0;
         file=next;cloudVariant=selector;cloudBitrate=variantBitrate;
         subtitleTiming=new SubtitleTiming(this,key,selector);
+        subtitleAppearance=new SubtitleAppearance(this,key,selector);
         if(!selector.isEmpty()){
             Json.put(file,"_cloudVariant",selector);
             if(variantBitrate>0)Json.put(file,"_cloudBitrate",variantBitrate);
@@ -159,7 +161,8 @@ public final class PlayerActivity extends Activity {
             videoHost.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         }
         if(mpvMode){
-            mpv=new MpvPlayback(this,file,mpvVideo,resume,paused,settings.getBoolean("software",false),trackPreferences,subtitleTiming,listener);
+            mpv=new MpvPlayback(this,file,mpvVideo,resume,paused,settings.getBoolean("software",false),
+                trackPreferences,subtitleTiming,subtitleAppearance,listener);
             session=mpv;
             render(session.snapshot());
             mpv.start();
@@ -408,18 +411,21 @@ public final class PlayerActivity extends Activity {
             List<String> options=new ArrayList<>(java.util.Arrays.asList("主字幕","副字幕","返回常规播放","字幕和音轨偏好","字幕同步"));
             String secondaryToggle=current.secondaryToggleLabel();
             if(!secondaryToggle.isEmpty())options.add(secondaryToggle);
-            RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
+            int displayIndex=options.size();
+            options.add("字幕显示");
+            RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕")
                 .setItems(options.toArray(new String[0]),(dialog,index)->{
                     if(current!=mpv)return;
                     if(index==2)switchEngine(false);
                     else if(index==3)showTrackPreferences();
                     else if(index==4)showSubtitleTiming();
+                    else if(index==displayIndex)showSubtitleAppearance();
                     else if(index==5)current.toggleSecondary();
                     else current.choose(index);
                 }).setNegativeButton("返回",null),0);
             return;
         }
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕")
             .setItems(new String[]{"选择内嵌字幕","选择同目录外挂字幕","副字幕","字幕和音轨偏好","字幕同步"},(dialog,index)->{
                 if(index==0)selectTracks(false);
                 if(index==1)chooseExternalSubtitle();
@@ -431,7 +437,7 @@ public final class PlayerActivity extends Activity {
 
     private void showTrackPreferences(){
         if(!trackPreferences.hasSeries()){showTrackPreferenceSlots(false);return;}
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕和音轨偏好")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕和音轨偏好")
             .setItems(new String[]{"本剧偏好","全局偏好"},(dialog,index)->showTrackPreferenceSlots(index==0))
             .setNegativeButton("返回",null),0);
     }
@@ -440,7 +446,7 @@ public final class PlayerActivity extends Activity {
         PlaybackTracks.Slot[] slots=PlaybackTracks.Slot.values();
         String[] labels=new String[slots.length];
         for(int index=0;index<slots.length;index++)labels[index]=slots[index].label;
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(perSeries?"本剧偏好":"全局偏好")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle(perSeries?"本剧偏好":"全局偏好")
             .setItems(labels,(dialog,index)->showLanguagePreference(perSeries,slots[index]))
             .setNegativeButton("返回",null),0);
     }
@@ -455,7 +461,7 @@ public final class PlayerActivity extends Activity {
         for(int i=1;current!=null&&i<labels.length;i++){
             if(languages[i].equals(current.language)||"off".equals(languages[i])&&current.kind==PlaybackTracks.Preference.Kind.OFF)selected=i;
         }
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(slot.label+"语言")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle(slot.label+"语言")
             .setSingleChoiceItems(labels,selected,(dialog,index)->{
                 dialog.dismiss();
                 if(preferences!=trackPreferences||session==null)return;
@@ -490,7 +496,7 @@ public final class PlayerActivity extends Activity {
         if(!playLabel.contentEquals(toggle.getText()))toggle.setText(playLabel);
         boolean waiting=state.state==PlaybackController.State.CONNECTING||state.state==PlaybackController.State.BUFFERING;
         boolean failed=state.state==PlaybackController.State.ERROR;
-        recoveryPanel.setVisibility(waiting||failed?View.VISIBLE:View.GONE);
+        UiMotion.visibility(recoveryPanel,waiting||failed);
         if(waiting||failed){
             long now=SystemClock.elapsedRealtime();
             if(now-lastMeter>=500){
@@ -557,17 +563,17 @@ public final class PlayerActivity extends Activity {
         timeline.setProgress(ticks(previewAt,current.duration));writeTime(previewAt,current.duration);
         seekFeedback.setText(clock(previewAt)+"  /  "+clock(current.duration));
         if(!controlsVisible()){
-            seekFeedback.setVisibility(View.VISIBLE);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1000);
+            UiMotion.visibility(seekFeedback,true);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1000);
         }
         remote.removeCallbacks(hideControls);
         remote.removeCallbacks(commitPreview);remote.postDelayed(commitPreview,500);
     }
 
     private void showHint(String message){
-        status.setText(message);status.setVisibility(View.VISIBLE);
+        status.setText(message);UiMotion.visibility(status,true);
         remote.removeCallbacks(clearHint);remote.postDelayed(clearHint,2300);
     }
-    private final Runnable clearHint=()->{if(status!=null)status.setVisibility(View.GONE);};
+    private final Runnable clearHint=()->{if(status!=null)UiMotion.visibility(status,false);};
 
     private void episodes(){
         if(detail==null||detail.episodes.isEmpty()){showHint("此作品暂无可切换剧集");return;}
@@ -582,7 +588,7 @@ public final class PlayerActivity extends Activity {
             labels.add(ep.label(detail.season<0)+(ep==selected?"     正在播放":""));
             targets.add(ep);
         }
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选集")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("选集")
             .setItems(labels.toArray(new String[0]),(view,index)->openEpisode(targets.get(index)))
             .setNegativeButton("返回",null),offset+Math.max(0,activeIndex));
     }
@@ -658,7 +664,7 @@ public final class PlayerActivity extends Activity {
             }
         }
         if(!note.isEmpty())showHint(note);
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("画质与版本")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("画质与版本")
             .setItems(labels.toArray(new String[0]),(dialog,index)->choices.get(index).run()).setNegativeButton("返回",null),selected);
     }
 
@@ -670,7 +676,7 @@ public final class PlayerActivity extends Activity {
     }
     private void tracks(){
         if(mpv!=null){
-            RemoteUi.showList(new AlertDialog.Builder(this).setTitle("播放选项")
+            RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
                 .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放"},
                     (dialog,index)->{
                         if(mpv==null)return;
@@ -689,7 +695,7 @@ public final class PlayerActivity extends Activity {
         }
         if(controller==null)return;
         if(controller.engine()==null){showStreamDiagnostics();return;}
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("播放选项")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
             .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放"},
                 (dialog,index)->{
                     if(index<2)selectTracks(index==0);
@@ -714,7 +720,7 @@ public final class PlayerActivity extends Activity {
         String[] labels={"适合画面","裁切填满屏幕","拉伸填满","16:9","4:3","原始像素"};
         int selected=0;
         for(int i=0;i<modes.length;i++)if(modes[i]==controller.scale())selected=i;
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("画面比例")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("画面比例")
             .setSingleChoiceItems(labels,selected,(d,index)->{
                 controller.setScale(modes[index]);
                 getPreferences(0).edit().putString("display",modes[index].name()).apply();
@@ -724,7 +730,7 @@ public final class PlayerActivity extends Activity {
 
     private void decoderOptions(){
         int selected=getPreferences(0).getBoolean("software",false)?1:0;
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("解码设置")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("解码设置")
             .setSingleChoiceItems(new String[]{"自动，优先硬件解码","仅软件解码"},selected,(d,index)->{
                 d.dismiss();
                 getPreferences(0).edit().putBoolean("software",index==1).apply();
@@ -761,7 +767,7 @@ public final class PlayerActivity extends Activity {
             }
             String[] labels=new String[entries.size()];
             for(int i=0;i<labels.length;i++)labels[i]=entries.get(i).name;
-            RemoteUi.showList(new AlertDialog.Builder(this).setTitle("选择同目录字幕")
+            RemoteUi.showList(RemoteUi.dialog(this).setTitle("选择同目录字幕")
                 .setItems(labels,(dialog,index)->{
                     if(controller!=current)return;
                     subtitleNotice("正在加载字幕…");
@@ -775,7 +781,7 @@ public final class PlayerActivity extends Activity {
         final String[] labels={"0.5×","0.75×","正常 · 1×","1.25×","1.5×","2×"};
         int selected=2;for(int i=0;i<rates.length;i++)if(Math.abs(controller.playbackRate()-rates[i])<0.01f)selected=i;
         final PlaybackController current=controller;final MediaPlayer engine=current.engine();
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("播放速度").setSingleChoiceItems(labels,selected,(dialog,index)->{
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放速度").setSingleChoiceItems(labels,selected,(dialog,index)->{
             if(controller==current&&current.engine()==engine){if(!current.setPlaybackRate(rates[index]))showHint("当前媒体暂不支持该播放速度。");}
             dialog.dismiss();
         }).setNegativeButton("返回",null),selected);
@@ -783,10 +789,10 @@ public final class PlayerActivity extends Activity {
     private void playbackInfo(){
         MediaPlayer player=controller==null?null:controller.engine();if(player==null)return;
         String info=playbackInfoText(player);
-        new AlertDialog.Builder(this).setTitle("播放信息").setMessage(info).setPositiveButton("完成",null).show();
+        RemoteUi.dialog(this).setTitle("播放信息").setMessage(info).setPositiveButton("完成",null).show();
     }
     private void showStreamDiagnostics(){
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("取流诊断")
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("取流诊断")
             .setMessage(session.streamDiagnostics())
             .setNeutralButton("复制",(d,n)->{
                 android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -834,7 +840,7 @@ public final class PlayerActivity extends Activity {
     private void adjustAudioDelay(){
         MediaPlayer player=controller==null?null:controller.engine();if(player==null)return;
         long delay=player.getAudioDelay();
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,"音频同步：%+.1f 秒（正值为延后）",delay/1000000.0))
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle(String.format(Locale.ROOT,"音频同步：%+.1f 秒（正值为延后）",delay/1000000.0))
             .setItems(new String[]{"提前 0.5 秒","延后 0.5 秒","恢复默认"},(dialog,index)->{
                 MediaPlayer current=controller==null?null:controller.engine();if(current!=player)return;
                 long next=index==2?0:Math.max(-60000000L,Math.min(60000000L,delay+(index==0?-500000L:500000L)));
@@ -845,9 +851,59 @@ public final class PlayerActivity extends Activity {
 
     private void showSubtitleTiming(){
         if(mpv==null){adjustSubtitleDelay(false);return;}
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕同步")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕同步")
             .setItems(new String[]{"主字幕同步","副字幕同步"},(dialog,index)->adjustSubtitleDelay(index==1))
             .setNegativeButton("返回",null),0);
+    }
+
+    private void showSubtitleAppearance(){
+        MpvPlayback current=mpv;
+        SubtitleAppearance appearance=subtitleAppearance;
+        if(current==null||appearance==null)return;
+        SubtitleAppearance.Setting[] settings=SubtitleAppearance.Setting.values();
+        String[] labels=new String[settings.length+1];
+        for(int index=0;index<settings.length;index++)labels[index]=subtitleAppearanceLabel(appearance,settings[index]);
+        labels[settings.length]="ASS 样式 · "+(appearance.preservesAss()?"保留原样式":"播放器样式");
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕显示")
+            .setItems(labels,(dialog,index)->{
+                if(mpv!=current)return;
+                if(index<settings.length)adjustSubtitleAppearance(current,appearance,settings[index]);
+                else chooseAssStyle(current,appearance);
+            }).setNegativeButton("返回",null),0);
+    }
+
+    private static String subtitleAppearanceLabel(SubtitleAppearance appearance,SubtitleAppearance.Setting setting){
+        return setting.label+" · "+appearance.value(setting)+"%";
+    }
+
+    private void adjustSubtitleAppearance(MpvPlayback current,SubtitleAppearance appearance,SubtitleAppearance.Setting setting){
+        AlertDialog editor=RemoteUi.dialog(this).setTitle(subtitleAppearanceLabel(appearance,setting))
+            .setItems(new String[]{setting.decrease+" "+setting.step+"%",setting.increase+" "+setting.step+"%","恢复默认"},null)
+            .setNegativeButton("完成",null).create();
+        editor.setOnShowListener(ignored->{
+            RemoteUi.listFocus(editor,0);
+            editor.getListView().setOnItemClickListener((list,row,index,id)->{
+                if(mpv!=current){editor.dismiss();return;}
+                int value=appearance.value(setting);
+                int next=index==2?setting.defaultValue:setting.clamp(value+(index==0?-setting.step:setting.step));
+                if(next==value)return;
+                if(current.setSubtitleAppearance(setting,next))editor.setTitle(subtitleAppearanceLabel(appearance,setting));
+                else subtitleNotice("暂时无法调整字幕显示。请在媒体就绪后重试。");
+            });
+        });
+        editor.show();
+    }
+
+    private void chooseAssStyle(MpvPlayback current,SubtitleAppearance appearance){
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("ASS 样式")
+            .setSingleChoiceItems(new String[]{"播放器样式","保留 ASS 原样式"},appearance.preservesAss()?1:0,
+                (choice,index)->{
+                    choice.dismiss();
+                    if(mpv==current&&!current.preserveAssStyle(index==1))subtitleNotice("暂时无法切换 ASS 样式。");
+                })
+            .setNegativeButton("返回",null).create();
+        dialog.setOnShowListener(ignored->RemoteUi.listFocus(dialog,appearance.preservesAss()?1:0));
+        dialog.show();
     }
 
     private static String subtitleTimingTitle(boolean secondary,int delayMs){
@@ -861,7 +917,7 @@ public final class PlayerActivity extends Activity {
         SubtitleTiming timing=subtitleTiming;
         if(current==null||timing==null||secondary&&mpv==null)return;
         int[] steps={-500,-100,100,500};
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(subtitleTimingTitle(secondary,timing.delay(secondary)))
+        AlertDialog editor=RemoteUi.dialog(this).setTitle(subtitleTimingTitle(secondary,timing.delay(secondary)))
             .setItems(new String[]{"提前 0.5 秒","提前 0.1 秒","延后 0.1 秒","延后 0.5 秒","恢复默认"},null)
             .setNegativeButton("完成",null).create();
         editor.setOnShowListener(ignored->{
@@ -900,7 +956,7 @@ public final class PlayerActivity extends Activity {
             labels[i]=tracks[i].id==-1?(audio?"关闭音轨":"关闭字幕"):tracks[i].name;
             if(tracks[i].id==active)selected=i;
         }
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(audio?"音轨":"字幕")
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle(audio?"音轨":"字幕")
             .setItems(labels,(dialog,n)->{
                 if(controller!=null&&controller.engine()==player){
                     if(audio)controller.selectAudioTrack(tracks[n].id);
@@ -908,7 +964,7 @@ public final class PlayerActivity extends Activity {
                 }
             }).setNegativeButton("返回",null),selected);
     }
-    private final Runnable clearSeek=()->{if(seekFeedback!=null)seekFeedback.setVisibility(View.GONE);};
+    private final Runnable clearSeek=()->{if(seekFeedback!=null)UiMotion.visibility(seekFeedback,false);};
     private void scheduleHide(){
         remote.removeCallbacks(hideControls);
         if(overlay!=null&&session!=null&&session.snapshot().state==PlaybackController.State.PLAYING)
@@ -919,19 +975,11 @@ public final class PlayerActivity extends Activity {
     private void setOverlay(boolean visible){
         if(controlsOpen==visible)return;
         controlsOpen=visible;
-        overlay.animate().cancel();
-        if(visible){
-            if(overlay.getVisibility()!=View.VISIBLE)overlay.setAlpha(0);
-            overlay.setVisibility(View.VISIBLE);
-            if(UiMotion.enabled(this))overlay.animate().alpha(1).setDuration(160).start();
-            else overlay.setAlpha(1);
-        }else{
+        if(!visible){
             View current=getCurrentFocus();
             if(current!=null)focusBeforeHide=current.getId();
-            if(UiMotion.enabled(this))overlay.animate().alpha(0).setDuration(200)
-                .withEndAction(()->{if(!controlsOpen)overlay.setVisibility(View.GONE);}).start();
-            else{overlay.setAlpha(0);overlay.setVisibility(View.GONE);}
         }
+        UiMotion.visibility(overlay,visible);
     }
     private boolean controlsVisible(){return overlay!=null&&controlsOpen;}
     private void showControls(){
@@ -976,14 +1024,14 @@ public final class PlayerActivity extends Activity {
         if(controlsVisible()&&session!=null){
             remote.removeCallbacks(hideControls);setOverlay(false);return;
         }
-        AlertDialog prompt=new AlertDialog.Builder(this).setTitle("退出播放？").setMessage("进度会保存在电视本机。")
+        AlertDialog prompt=RemoteUi.dialog(this).setTitle("退出播放？").setMessage("进度会保存在电视本机。")
             .setNegativeButton("继续播放",null).setPositiveButton("退出",(dialog,n)->finish()).create();
         prompt.setOnShowListener(d->prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());prompt.show();
     }
     @Override protected void onStop(){
         active=false;remote.removeCallbacksAndMessages(null);centerCaptured=false;previewAt=-1;
         if(qualityScope!=null){qualityScope.close();qualityScope=null;}
-        if(seekFeedback!=null)seekFeedback.setVisibility(View.GONE);
+        if(seekFeedback!=null)UiMotion.visibility(seekFeedback,false);
         if(session!=null){returnPaused=session.paused();closeSession();}
         super.onStop();
     }

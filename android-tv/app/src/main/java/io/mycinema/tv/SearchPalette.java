@@ -39,7 +39,7 @@ final class SearchPalette {
         results.addView(empty,new FrameLayout.LayoutParams(-1,-1));
         list.setEmptyView(empty);
         panel.addView(results,new LinearLayout.LayoutParams(-1,RemoteUi.dp(activity,height)));
-        AlertDialog dialog=new AlertDialog.Builder(activity).setView(panel).create();
+        AlertDialog dialog=RemoteUi.dialog(activity).setView(panel).create();
         List<Library.Item> matches=new ArrayList<>();List<Integer> actions=new ArrayList<>();
         BaseAdapter adapter=new BaseAdapter(){
             @Override public int getCount(){return matches.size()+actions.size();}

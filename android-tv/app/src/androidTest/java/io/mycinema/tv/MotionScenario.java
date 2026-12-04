@@ -23,7 +23,8 @@ final class MotionScenario {
     private View view(int id){return activity.findViewById(id);}
     private View label(View v,String text){if(v instanceof TextView&&((TextView)v).getText().toString().equals(text))return v;if(v instanceof ViewGroup)for(int n=0;n<((ViewGroup)v).getChildCount();n++){View found=label(((ViewGroup)v).getChildAt(n),text);if(found!=null)return found;}return null;}
     private String text(View v){StringBuilder s=new StringBuilder();if(v instanceof TextView)s.append(((TextView)v).getText());if(v instanceof ViewGroup)for(int n=0;n<((ViewGroup)v).getChildCount();n++)s.append(text(((ViewGroup)v).getChildAt(n)));return s.toString();}
-    private float[] state(){final float[][] result={null};ui(()->result[0]=new float[]{view(R.id.scene_body).getAlpha(),view(R.id.nav_cursor).getTranslationX(),view(R.id.cinema_blurred_backdrop).getAlpha(),view(R.id.cinema_backdrop_dim).getAlpha(),view(R.id.cinema_backdrop).getTranslationY()});return result[0];}
+    private View sceneContent(int id){return ((ViewGroup)view(id)).getChildAt(0);}
+    private float[] state(){final float[][] result={null};ui(()->result[0]=new float[]{sceneContent(R.id.scene_body).getAlpha(),view(R.id.nav_cursor).getTranslationX(),view(R.id.cinema_blurred_backdrop).getAlpha(),view(R.id.cinema_backdrop_dim).getAlpha(),view(R.id.cinema_backdrop).getTranslationY()});return result[0];}
     private float navTarget(int id){final float[] x={0};ui(()->x[0]=view(id).getLeft());return x[0];}
     private void scale(float value)throws Exception{try(ParcelFileDescriptor fd=test.getUiAutomation().executeShellCommand("settings put global animator_duration_scale "+value);InputStream input=new ParcelFileDescriptor.AutoCloseInputStream(fd)){while(input.read()!=-1){}}java.lang.reflect.Method setter=ValueAnimator.class.getDeclaredMethod("setDurationScale",float.class);setter.setAccessible(true);setter.invoke(null,value);}
     private void shot(String name)throws Exception{Bitmap image=test.getUiAutomation().takeScreenshot();try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
@@ -61,7 +62,7 @@ final class MotionScenario {
             if(!reversed[0])Thread.sleep(8);
         }
         check(reversed[0],"background A–B–A reverses at the current pixels and drops superseded artwork");
-        Thread.sleep(360);
+        Thread.sleep(UiMotion.ART_MS+100);
         int[] result={0};ui(()->result[0]=sample(layer[0],surface));
         check(result[0]==Color.RED,"background settles on the latest request");
         ui(()->layer[0].present(null));
@@ -82,7 +83,8 @@ final class MotionScenario {
 
     private void segmentReversal()throws Exception{
         View wall=view(R.id.library_view_wall),folder=view(R.id.library_view_folders);
-        View cursor=view(R.id.library_view_cursor),results=view(R.id.library_results);
+        View cursor=view(R.id.library_view_cursor);
+        View previous=sceneContent(R.id.library_results);
         float start=cursor.getTranslationX(),end=folder.getLeft();
         ui(folder::performClick);
         boolean[] reversible={false};
@@ -90,16 +92,20 @@ final class MotionScenario {
             ui(()->{
                 float sampled=cursor.getTranslationX();
                 if(sampled>start+.5f&&sampled<end-.5f){
-                    float opacity=results.getAlpha();
+                    float opacity=cursor.getAlpha();
+                    boolean crossfade=previous.getAlpha()>0&&previous.getAlpha()<1
+                        &&sceneContent(R.id.library_results).getAlpha()<1;
                     wall.performClick();
-                    reversible[0]=cursor.getTranslationX()==sampled&&results.getAlpha()>=.89f&&opacity>=.89f;
+                    reversible[0]=cursor.getTranslationX()==sampled&&opacity<1&&cursor.getAlpha()==opacity&&crossfade;
                 }
             });
             if(!reversible[0])Thread.sleep(8);
         }
-        check(reversible[0],"wall switch reverses the same native cursor while the results stay visible");
-        Thread.sleep(350);
-        check(wall.isSelected()&&Math.abs(cursor.getTranslationX()-start)<1,"latest wall choice wins after a fast reversal");
+        check(reversible[0],"wall switch fades both results and reverses the cursor from its current position and opacity");
+        Thread.sleep(UiMotion.PAGE_MS+100);
+        check(wall.isSelected()&&Math.abs(cursor.getTranslationX()-start)<1&&cursor.getAlpha()==1
+            &&sceneContent(R.id.library_results).getAlpha()==1&&previous.getParent()==null,
+            "latest wall choice wins and removes its outgoing results");
     }
 
     List<String> run()throws Exception{
@@ -130,16 +136,23 @@ final class MotionScenario {
             });test.waitForIdleSync();
             final boolean[] overflow={false};for(int n=0;n<60;n++){ui(()->overflow[0]=rail[0].getWidth()>0&&rail[0].getChildAt(0).getWidth()>rail[0].getWidth()+800);if(overflow[0])break;Thread.sleep(16);}check(overflow[0],"focus scroll fixture is laid out with real horizontal overflow");
             ui(()->focusScroll[0].to(400));final int[] position={0};boolean middle=false;for(int n=0;n<45;n++){ui(()->position[0]=rail[0].getScrollX());if(position[0]>0&&position[0]<400){middle=true;break;}Thread.sleep(8);}check(middle,"focus rail has intermediate scroll positions");
-            final boolean[] continuous={false};ui(()->{int before=rail[0].getScrollX();focusScroll[0].to(800);continuous[0]=rail[0].getScrollX()==before;});check(continuous[0],"rapid DPAD retarget does not snap the rail");Thread.sleep(300);ui(()->position[0]=rail[0].getScrollX());check(position[0]==800,"focus rail settles on latest target");
+            final boolean[] continuous={false};ui(()->{int before=rail[0].getScrollX();focusScroll[0].to(800);continuous[0]=rail[0].getScrollX()==before;});check(continuous[0],"rapid DPAD retarget does not snap the rail");Thread.sleep(UiMotion.SCROLL_MS+100);ui(()->position[0]=rail[0].getScrollX());check(position[0]==800,"focus rail settles on latest target");
             scale(0);ui(()->focusScroll[0].to(200));ui(()->position[0]=rail[0].getScrollX());check(position[0]==200,"reduced-motion rail scroll is immediate");scale(1);
             ui(()->{focusScroll[0].to(900);((ViewGroup)rail[0].getParent()).removeView(rail[0]);position[0]=rail[0].getScrollX();});Thread.sleep(260);ui(()->continuous[0]=rail[0].getScrollX()==position[0]);check(continuous[0],"detached rail stops its animation");
             final java.util.concurrent.atomic.AtomicInteger layouts=new java.util.concurrent.atomic.AtomicInteger();ui(()->((View)view(R.id.nav_cursor).getParent()).addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->layouts.incrementAndGet()));Thread.sleep(200);check(layouts.get()<3,"idle navigation does not request continuous layouts");
             backdropReversal();
+            View home=sceneContent(R.id.scene_body);
             float start=state()[1];ui(()->view(R.id.nav_library).performClick());boolean pageMiddle=false,navMiddle=false;float target=navTarget(R.id.nav_library);
-            for(int n=0;n<45;n++){float[] s=state();pageMiddle|=s[0]>0&&s[0]<.99f;navMiddle|=s[1]>start+.5f&&s[1]<target-.5f;if(pageMiddle&&navMiddle)break;Thread.sleep(8);}
-            check(pageMiddle,"native scene entry has intermediate opacity");check(navMiddle,"persistent navigation pill moves through intermediate positions");Thread.sleep(400);check(Math.abs(state()[1]-target)<1&&state()[0]>.99f,"navigation and page settle on selected library");
-            ui(()->{view(R.id.nav_collections).performClick();view(R.id.nav_watchlist).performClick();});Thread.sleep(450);check(Math.abs(state()[1]-navTarget(R.id.nav_watchlist))<1,"rapid navigation settles on newest destination");
-            ui(()->view(R.id.nav_library).performClick());test.waitForIdleSync();Thread.sleep(400);
+            for(int n=0;n<45;n++){float[] s=state();pageMiddle|=s[0]>0&&s[0]<.99f&&home.getAlpha()>.01f&&home.getAlpha()<.99f;navMiddle|=s[1]>start+.5f&&s[1]<target-.5f;if(pageMiddle&&navMiddle)break;Thread.sleep(8);}
+            check(pageMiddle,"old and new scenes have intermediate opacity at the same time");
+            check(navMiddle,"persistent navigation pill moves through intermediate positions");
+            Thread.sleep(UiMotion.PAGE_MS+100);
+            check(Math.abs(state()[1]-target)<1&&state()[0]>.99f&&home.getParent()==null,"navigation settles and removes the outgoing home");
+            View libraryPage=sceneContent(R.id.scene_body);
+            ui(()->{view(R.id.nav_collections).performClick();view(R.id.nav_watchlist).performClick();});Thread.sleep(UiMotion.PAGE_MS+100);
+            check(Math.abs(state()[1]-navTarget(R.id.nav_watchlist))<1&&state()[0]==1&&libraryPage.getParent()==null,
+                "rapid navigation settles on newest destination and removes the previous page");
+            ui(()->view(R.id.nav_library).performClick());test.waitForIdleSync();Thread.sleep(UiMotion.PAGE_MS+100);
             segmentReversal();
             final String filmId=id;final int[] index={-1};ui(()->{GridView grid=(GridView)view(R.id.library_grid);for(int n=0;n<grid.getAdapter().getCount();n++)if(((Library.Item)grid.getAdapter().getItem(n)).id().equals(filmId))index[0]=n;if(index[0]>=0)grid.performItemClick(grid.getChildAt(Math.max(0,index[0]-grid.getFirstVisiblePosition())),index[0],index[0]);});check(index[0]>=0,"fixture opened through native library grid");test.waitForIdleSync();Thread.sleep(500);
             final boolean[] ready={false};for(int n=0;n<50;n++){ui(()->ready[0]=((ImageView)view(R.id.cinema_blurred_backdrop)).getDrawable()!=null);if(ready[0])break;Thread.sleep(40);}check(ready[0],"sharp and blurred backgrounds decode on API22");

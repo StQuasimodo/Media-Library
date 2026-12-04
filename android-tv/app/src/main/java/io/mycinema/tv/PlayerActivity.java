@@ -48,6 +48,7 @@ public final class PlayerActivity extends Activity {
     private boolean mpvMode;
     private Boolean engineOverride;
     private PlaybackTrackPreferences trackPreferences;
+    private SubtitleTiming subtitleTiming;
     private long cloudBitrate;
     private VLCVideoLayout video;
     private TextView title,sourceLine,status,seekFeedback,playbackTime,timeRemaining,bufferHeading,bufferDetails;
@@ -116,6 +117,7 @@ public final class PlayerActivity extends Activity {
         remote.removeCallbacks(commitPreview);
         previewAt=-1;previousState=null;lastMeter=0;liveMbps=0;
         file=next;cloudVariant=selector;cloudBitrate=variantBitrate;
+        subtitleTiming=new SubtitleTiming(this,key,selector);
         if(!selector.isEmpty()){
             Json.put(file,"_cloudVariant",selector);
             if(variantBitrate>0)Json.put(file,"_cloudBitrate",variantBitrate);
@@ -157,7 +159,7 @@ public final class PlayerActivity extends Activity {
             videoHost.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         }
         if(mpvMode){
-            mpv=new MpvPlayback(this,file,mpvVideo,resume,paused,settings.getBoolean("software",false),trackPreferences,listener);
+            mpv=new MpvPlayback(this,file,mpvVideo,resume,paused,settings.getBoolean("software",false),trackPreferences,subtitleTiming,listener);
             session=mpv;
             render(session.snapshot());
             mpv.start();
@@ -169,7 +171,7 @@ public final class PlayerActivity extends Activity {
         controller=new PlaybackController(this,file,listener);
         session=controller;
         controller.configure(settings.getBoolean("software",false),mode);
-        controller.configureTracks(trackPreferences);
+        controller.configureTracks(trackPreferences,subtitleTiming);
         controller.start(video,resume,paused);
     }
 
@@ -403,7 +405,7 @@ public final class PlayerActivity extends Activity {
     private void showSubtitleOptions(){
         if(mpv!=null){
             MpvPlayback current=mpv;
-            List<String> options=new ArrayList<>(java.util.Arrays.asList("主字幕","副字幕","返回常规播放","字幕和音轨偏好"));
+            List<String> options=new ArrayList<>(java.util.Arrays.asList("主字幕","副字幕","返回常规播放","字幕和音轨偏好","字幕同步"));
             String secondaryToggle=current.secondaryToggleLabel();
             if(!secondaryToggle.isEmpty())options.add(secondaryToggle);
             RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
@@ -411,17 +413,19 @@ public final class PlayerActivity extends Activity {
                     if(current!=mpv)return;
                     if(index==2)switchEngine(false);
                     else if(index==3)showTrackPreferences();
-                    else if(index==4)current.toggleSecondary();
+                    else if(index==4)showSubtitleTiming();
+                    else if(index==5)current.toggleSecondary();
                     else current.choose(index);
                 }).setNegativeButton("返回",null),0);
             return;
         }
         RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕")
-            .setItems(new String[]{"选择内嵌字幕","选择同目录外挂字幕","副字幕","字幕和音轨偏好"},(dialog,index)->{
+            .setItems(new String[]{"选择内嵌字幕","选择同目录外挂字幕","副字幕","字幕和音轨偏好","字幕同步"},(dialog,index)->{
                 if(index==0)selectTracks(false);
                 if(index==1)chooseExternalSubtitle();
                 if(index==2)switchEngine(true);
                 if(index==3)showTrackPreferences();
+                if(index==4)showSubtitleTiming();
             }).setNegativeButton("返回",null),0);
     }
 
@@ -690,7 +694,8 @@ public final class PlayerActivity extends Activity {
                 (dialog,index)->{
                     if(index<2)selectTracks(index==0);
                     else if(index==2)chooseExternalSubtitle();
-                    else if(index<5)adjustDelay(index==3);
+                    else if(index==3)adjustAudioDelay();
+                    else if(index==4)showSubtitleTiming();
                     else if(index==5)selectSpeed();
                     else if(index==6)playbackInfo();
                     else if(index==7)showStreamDiagnostics();
@@ -826,17 +831,55 @@ public final class PlayerActivity extends Activity {
         info.append("实际硬解 / 软解：当前无法确认。\n码率为媒体报告值，可能不可用；音频列表包含所有轨道。");
         return info.toString();
     }
-    private void adjustDelay(boolean audio){
+    private void adjustAudioDelay(){
         MediaPlayer player=controller==null?null:controller.engine();if(player==null)return;
-        long delay=audio?player.getAudioDelay():player.getSpuDelay();
-        String label=audio?"音频":"字幕";
-        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,"%s同步：%+.1f 秒（正值为延后）",label,delay/1000000.0))
+        long delay=player.getAudioDelay();
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,"音频同步：%+.1f 秒（正值为延后）",delay/1000000.0))
             .setItems(new String[]{"提前 0.5 秒","延后 0.5 秒","恢复默认"},(dialog,index)->{
                 MediaPlayer current=controller==null?null:controller.engine();if(current!=player)return;
                 long next=index==2?0:Math.max(-60000000L,Math.min(60000000L,delay+(index==0?-500000L:500000L)));
-                boolean ok=audio?player.setAudioDelay(next):player.setSpuDelay(next);
-                if(ok)adjustDelay(audio);else showHint("无法调整"+label+"同步，请确认媒体正在播放。");
+                if(player.setAudioDelay(next))adjustAudioDelay();
+                else showHint("无法调整音频同步，请确认媒体正在播放。");
             }).setNegativeButton("完成",null),0);
+    }
+
+    private void showSubtitleTiming(){
+        if(mpv==null){adjustSubtitleDelay(false);return;}
+        RemoteUi.showList(new AlertDialog.Builder(this).setTitle("字幕同步")
+            .setItems(new String[]{"主字幕同步","副字幕同步"},(dialog,index)->adjustSubtitleDelay(index==1))
+            .setNegativeButton("返回",null),0);
+    }
+
+    private static String subtitleTimingTitle(boolean secondary,int delayMs){
+        String slot=secondary?"副字幕同步":"主字幕同步";
+        if(delayMs==0)return slot+" · 默认";
+        return String.format(Locale.ROOT,"%s · %s %.1f 秒",slot,delayMs<0?"提前":"延后",Math.abs(delayMs)/1000.0);
+    }
+
+    private void adjustSubtitleDelay(boolean secondary){
+        PlaybackSession current=session;
+        SubtitleTiming timing=subtitleTiming;
+        if(current==null||timing==null||secondary&&mpv==null)return;
+        int[] steps={-500,-100,100,500};
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(subtitleTimingTitle(secondary,timing.delay(secondary)))
+            .setItems(new String[]{"提前 0.5 秒","提前 0.1 秒","延后 0.1 秒","延后 0.5 秒","恢复默认"},null)
+            .setNegativeButton("完成",null).create();
+        editor.setOnShowListener(ignored->{
+            RemoteUi.listFocus(editor,2);
+            editor.getListView().setOnItemClickListener((list,row,index,id)->{
+                if(session!=current||subtitleTiming!=timing){editor.dismiss();return;}
+                int delay=timing.delay(secondary);
+                int next=index==steps.length?0:SubtitleTiming.clamp(delay+steps[index]);
+                if(next==delay)return;
+                if(!current.setSubtitleDelay(secondary,next)){
+                    subtitleNotice("暂时无法调整字幕同步。请在媒体就绪后重试。");
+                    return;
+                }
+                timing.save(secondary,next);
+                editor.setTitle(subtitleTimingTitle(secondary,next));
+            });
+        });
+        editor.show();
     }
     private void selectTracks(boolean audio){
         if(mpv!=null){

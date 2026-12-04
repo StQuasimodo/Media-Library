@@ -32,6 +32,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private final SurfaceView video;
     private final PlaybackController.Listener listener;
     private final PlaybackTrackPreferences trackPreferences;
+    private final SubtitleTiming subtitleTiming;
     private final Handler ui=new Handler();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final NetworkScope scope=new NetworkScope();
@@ -54,7 +55,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     private PlaybackController.Snapshot snapshot;
 
     MpvPlayback(PlayerActivity activity,JSONObject file,SurfaceView video,long resume,boolean paused,
-                boolean software,PlaybackTrackPreferences trackPreferences,PlaybackController.Listener listener){
+                boolean software,PlaybackTrackPreferences trackPreferences,SubtitleTiming subtitleTiming,PlaybackController.Listener listener){
         this.activity=activity;
         this.file=file;
         this.video=video;
@@ -63,6 +64,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         this.software=software;
         this.listener=listener;
         this.trackPreferences=trackPreferences;
+        this.subtitleTiming=subtitleTiming;
         variant=Json.text(file,"_cloudVariant");
         publish(PlaybackController.State.CONNECTING,"");
     }
@@ -163,6 +165,9 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             if(resume>0)option("start",Double.toString(resume/1000.0));
             if(wantPaused)option("pause","yes");
             option("sub-pos","90");option("secondary-sub-pos","8");
+            int primaryDelay=subtitleTiming.delay(false),secondaryDelay=subtitleTiming.delay(true);
+            if(primaryDelay!=0)option(subtitleDelayProperty(false),Double.toString(primaryDelay/1000.0));
+            if(secondaryDelay!=0)option(subtitleDelayProperty(true),Double.toString(secondaryDelay/1000.0));
             MPVLib.init();
             initialized=true;
             attachVideo();
@@ -417,6 +422,23 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             if(slot==1)hiddenSecondary=-1;
             rememberTrack(subtitleSlot(slot),id);
         }
+        refreshPausedFrame();
+    }
+
+    private static String subtitleDelayProperty(boolean secondary){return secondary?"secondary-sub-delay":"sub-delay";}
+
+    @Override public boolean setSubtitleDelay(boolean secondary,int delayMs){
+        if(closed||!ready)return false;
+        String property=subtitleDelayProperty(secondary);
+        double seconds=delayMs/1000.0;
+        MPVLib.setPropertyDouble(property,seconds);
+        Double actual=MPVLib.getPropertyDouble(property);
+        if(actual==null||Math.abs(actual-seconds)>0.001)return false;
+        refreshPausedFrame();
+        return true;
+    }
+
+    private void refreshPausedFrame(){
         // On API 22 a paused Surface can retain its previous subtitle layer until a new frame.
         if(Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"))
             &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("seekable"))){

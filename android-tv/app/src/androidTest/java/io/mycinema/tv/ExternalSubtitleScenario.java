@@ -209,9 +209,19 @@ final class ExternalSubtitleScenario {
                 &&engine().getAudioTrack()==alternateAudio
                 &&engine().getSpuTrack()>=0&&painted(242,162,40,"q05-manual-subtitle.png"),
                 "manual ASS text replaces matching subtitle at the same playback position");
+            SubtitleTiming timing=new SubtitleTiming(context,video.key(),"");
+            timing.save(true,100);
             long returnPosition=new DualSubtitleScenario(test,activity).run((PlaybackController)controller.get(activity));
             await(()->engine()!=null&&!engine().isPlaying()&&engine().getTime()>0&&Math.abs(engine().getTime()-returnPosition)<2000,
                 "return preserves the pause and position in the same player");
+            await(()->engine().getSpuDelay()==500000,"LibVLC restores the saved primary delay on the same version");
+            SubtitleTiming reopened=new SubtitleTiming(context,video.key(),"");
+            SubtitleTiming otherVersion=new SubtitleTiming(context,video.key(),"timing-test-variant");
+            SubtitleTiming otherResource=new SubtitleTiming(context,video.key()+"-other","");
+            require(reopened.delay(false)==500&&reopened.delay(true)==-100
+                &&otherVersion.delay(false)==0&&otherVersion.delay(true)==0&&otherResource.delay(false)==0,
+                "subtitle timing remains scoped to the original resource and version");
+            Json.put(report,"independentSubtitleTimingVerified",true);
             finish();
             await(this::noCopies,"Quark subtitle copies are removed on exit");
             Json.put(report,"dualSubtitleFourCombinationsVerified",true);
@@ -235,6 +245,7 @@ final class ExternalSubtitleScenario {
         }finally{
             finish();
             context.getSharedPreferences(PlaybackTrackPreferences.STORE,Context.MODE_PRIVATE).edit().clear().apply();
+            context.getSharedPreferences(SubtitleTiming.STORE,Context.MODE_PRIVATE).edit().clear().apply();
             manager.stop();
             control("mode=normal&subtitles=off");
         }

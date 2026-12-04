@@ -65,6 +65,50 @@ final class DualSubtitleScenario {
         return root!=null&&!root.findAccessibilityNodeInfosByText(label).isEmpty();
     }
 
+    private boolean subtitleDelays(double primary,double secondary){
+        Double a=MPVLib.getPropertyDouble("sub-delay"),b=MPVLib.getPropertyDouble("secondary-sub-delay");
+        return a!=null&&b!=null&&Math.abs(a-primary)<0.001&&Math.abs(b-secondary)<0.001;
+    }
+
+    private void verifySubtitleTiming()throws Exception{
+        waitFor(()->subtitleDelays(0,0.1),"mpv restores the saved secondary delay when starting");
+        double position=MPVLib.getPropertyDouble("time-pos");
+        sendPlayerKey(KeyEvent.KEYCODE_DPAD_UP);
+        tap("字幕");
+        tap("字幕同步");
+        tap("主字幕同步");
+        tap("延后 0.5 秒");
+        waitFor(()->visible("主字幕同步 · 延后 0.5 秒")&&subtitleDelays(0.5,0.1),
+            "adjustment updates the open dialog and affects only the primary subtitle");
+        tap("完成");
+        waitFor(activity::hasWindowFocus,"timing editor returns focus to the player");
+        tap("字幕");
+        tap("字幕同步");
+        tap("副字幕同步");
+        tap("提前 0.5 秒");
+        waitFor(()->visible("副字幕同步 · 提前 0.4 秒")&&subtitleDelays(0.5,-0.4),
+            "secondary adjustment preserves the primary delay");
+        tap("恢复默认");
+        waitFor(()->visible("副字幕同步 · 默认")&&subtitleDelays(0.5,0),
+            "reset clears only the secondary subtitle delay");
+        tap("提前 0.1 秒");
+        waitFor(()->visible("副字幕同步 · 提前 0.1 秒")&&subtitleDelays(0.5,-0.1),
+            "fine adjustment is applied while staying paused");
+        Bitmap shot=test.getUiAutomation().takeScreenshot();
+        if(shot==null)throw new AssertionError("subtitle timing dialog screenshot");
+        try(FileOutputStream out=new FileOutputStream(new File(activity.getFilesDir(),"subtitle-timing.png"))){
+            if(!shot.compress(Bitmap.CompressFormat.PNG,100,out))throw new AssertionError("write subtitle timing screenshot");
+        }finally{shot.recycle();}
+        tap("完成");
+        sendPlayerKey(KeyEvent.KEYCODE_BACK);
+        waitFor(()->{
+            Double current=MPVLib.getPropertyDouble("time-pos");
+            return current!=null&&Math.abs(current-position)<0.5
+                &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"))
+                &&!Boolean.TRUE.equals(MPVLib.getPropertyBoolean("seeking"));
+        },"timing adjustments preserve the paused playhead");
+    }
+
     private void pair(String primary,String secondary,int index)throws Exception{
         waitFor(()->primary.equals(MPVLib.getPropertyString("sub-text"))
             &&secondary.equals(MPVLib.getPropertyString("secondary-sub-text")),"pair "+index);
@@ -146,6 +190,7 @@ final class DualSubtitleScenario {
             pick(1,"附加B.srt",true);pair(embedded,"SECONDARY SIDECAR TEST",1);
             pick(0,"附加A.srt",true);pair("PRIMARY SIDECAR TEST","SECONDARY SIDECAR TEST",2);
             pick(1,"内嵌 2",false);pair("PRIMARY SIDECAR TEST",second,3);
+            verifySubtitleTiming();
             double beforeSeek=MPVLib.getPropertyDouble("time-pos");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             waitFor(()->Math.abs(MPVLib.getPropertyDouble("time-pos")-beforeSeek-10)<1.0,"seek while paused");
@@ -160,6 +205,7 @@ final class DualSubtitleScenario {
             tap("字幕");
             tap("恢复副字幕");
             waitFor(()->second.equals(MPVLib.getPropertyString("secondary-sub-text")),"quick restore reselects the same secondary track");
+            waitFor(()->subtitleDelays(0.5,-0.1),"hiding and restoring a track preserves both timing offsets");
             pick(1,"关闭",false);
             waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
                 &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"independent disable");

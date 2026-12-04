@@ -15,6 +15,7 @@ public final class MPVLib {
     public static native int setOptionString(String name,String value);
     public static native void command(String[] command);
     public static native Double getPropertyDouble(String name);
+    public static native void setPropertyDouble(String name,Double value);
     public static native Integer getPropertyInt(String name);
     public static native void setPropertyString(String name,String value);
     public static native String getPropertyString(String name);

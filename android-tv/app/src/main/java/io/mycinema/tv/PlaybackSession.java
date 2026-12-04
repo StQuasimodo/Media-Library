@@ -11,6 +11,7 @@ interface PlaybackSession extends Closeable {
     boolean paused();
     boolean seekable();
     boolean seekTo(long position);
+    boolean setSubtitleDelay(boolean secondary,int delayMs);
     long estimatedBufferAheadMs();
     long bufferingMs();
     double measuredMbps();

@@ -62,6 +62,7 @@ final class PlaybackController implements PlaybackSession {
     private boolean subtitleChecked, preferExternal=true, subtitlesOff;
     private SubtitleResumeOptions subtitleResumeOptions;
     private PlaybackTrackPreferences trackPreferences;
+    private SubtitleTiming subtitleTiming;
     private LibVLC vlc;private volatile MediaPlayer player;private VLCVideoLayout video;
     private PausedRestore pausedRestore;
     private int generation,ticks,loginAttempts;private long position,duration,restoreAt=-1;
@@ -140,7 +141,10 @@ final class PlaybackController implements PlaybackSession {
         softwarePreference=software;
         scale=display;
     }
-    void configureTracks(PlaybackTrackPreferences preferences){trackPreferences=preferences;}
+    void configureTracks(PlaybackTrackPreferences preferences,SubtitleTiming timing){
+        trackPreferences=preferences;
+        subtitleTiming=timing;
+    }
     void selectDecoder(boolean software){
         if(softwarePreference==software&&!softwareFallback)return;
         softwarePreference=software;
@@ -365,6 +369,10 @@ final class PlaybackController implements PlaybackSession {
     private void startSubtitles(MediaPlayer engine) {
         if (subtitleChecked) return;
         subtitleChecked = true;
+        if(subtitleTiming!=null){
+            int delayMs=subtitleTiming.delay(false);
+            if(delayMs!=0)setSubtitleDelay(false,delayMs);
+        }
         applyAudioPreference(engine);
         if (subtitlesOff) {
             engine.setSpuTrack(-1);
@@ -381,6 +389,11 @@ final class PlaybackController implements PlaybackSession {
             if (engine.setSpuTrack(preferred.id)) trackPreferences.reportChoice(Slot.PRIMARY, preferences, preferred);
             else trackPreferences.showFallback(Slot.PRIMARY);
         } else if (preferExternal || preferred == PlaybackTracks.READ_SIDECARS) loadSubtitle(null, null);
+    }
+
+    @Override public boolean setSubtitleDelay(boolean secondary,int delayMs){
+        MediaPlayer engine=player;
+        return !secondary&&loaded&&engine!=null&&engine.setSpuDelay(delayMs*1000L);
     }
 
     private List<PlaybackTracks.Preference> preferences(Slot slot) {

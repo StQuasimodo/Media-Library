@@ -1,6 +1,7 @@
 package io.mycinema.tv;
 
 import java.io.Closeable;
+import java.util.List;
 
 /** Transport operations used by the shared TV controls. Track menus remain engine-specific. */
 interface PlaybackSession extends Closeable {
@@ -11,6 +12,7 @@ interface PlaybackSession extends Closeable {
     boolean paused();
     boolean seekable();
     boolean seekTo(long position);
+    List<PlaybackChapter> chapters();
     boolean setSubtitleDelay(boolean secondary,int delayMs);
     long estimatedBufferAheadMs();
     long bufferingMs();

@@ -25,6 +25,7 @@ import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.util.VLCVideoLayout;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -626,6 +627,37 @@ public final class PlayerActivity extends Activity {
             }).setNegativeButton("返回",null),0);
     }
 
+    private void chapterOptions(){
+        PlaybackSession current=session;
+        if(current==null)return;
+        PlaybackController.Snapshot state=current.snapshot();
+        if(state.duration<=0||!current.seekable()||(state.state!=PlaybackController.State.PLAYING
+            &&state.state!=PlaybackController.State.PAUSED)){
+            showHint("媒体就绪后可跳转章节");return;
+        }
+        List<PlaybackChapter> entries=current.chapters();
+        if(entries.isEmpty()){showHint("此播放版本没有内嵌章节");return;}
+        Collections.sort(entries,(a,b)->Long.compare(a.start,b.start));
+        int active=-1;
+        for(int index=0;index<entries.size();index++){
+            if(entries.get(index).start>state.position)break;
+            active=index;
+        }
+        String[] labels=new String[entries.size()];
+        for(int index=0;index<entries.size();index++){
+            PlaybackChapter chapter=entries.get(index);
+            String title=chapter.title.isEmpty()?"第 "+(index+1)+" 章":chapter.title;
+            labels[index]=title+" · "+clock(chapter.start)+(index==active?" · 当前章节":"");
+        }
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("章节")
+            .setItems(labels,(dialog,index)->{
+                if(session!=current)return;
+                PlaybackController.State latest=current.snapshot().state;
+                if(latest!=PlaybackController.State.PLAYING&&latest!=PlaybackController.State.PAUSED
+                    ||!current.seekTo(entries.get(index).start))showHint("当前无法跳转章节");
+            }).setNegativeButton("返回",null),Math.max(0,active));
+    }
+
     private void writeTime(long position,long duration){
         String clock=clock(position)+(duration>0?"  /  "+clock(duration):"");
         if(!clock.contentEquals(playbackTime.getText()))playbackTime.setText(clock);
@@ -838,7 +870,7 @@ public final class PlayerActivity extends Activity {
     private void tracks(){
         if(mpv!=null){
             RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放","自动连播","片段标记"},
+                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放","自动连播","片段标记","章节"},
                     (dialog,index)->{
                         if(mpv==null)return;
                         switch(index){
@@ -852,6 +884,7 @@ public final class PlayerActivity extends Activity {
                             case 7: finish();break;
                             case 8: autoNextOptions();break;
                             case 9: segmentOptions();break;
+                            case 10: chapterOptions();break;
                         }
                     }).setNegativeButton("返回",null),0);
             return;
@@ -859,7 +892,7 @@ public final class PlayerActivity extends Activity {
         if(controller==null)return;
         if(controller.engine()==null){showStreamDiagnostics();return;}
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放","自动连播","片段标记"},
+            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放","自动连播","片段标记","章节"},
                 (dialog,index)->{
                     if(index<2)selectTracks(index==0);
                     else if(index==2)chooseExternalSubtitle();
@@ -874,7 +907,8 @@ public final class PlayerActivity extends Activity {
                     else if(index==11)retry();
                     else if(index==12)finish();
                     else if(index==13)autoNextOptions();
-                    else segmentOptions();
+                    else if(index==14)segmentOptions();
+                    else chapterOptions();
                 })
             .setNegativeButton("返回",null),0);
     }

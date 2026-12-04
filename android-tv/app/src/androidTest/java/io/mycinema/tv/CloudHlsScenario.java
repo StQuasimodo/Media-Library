@@ -206,6 +206,11 @@ final class CloudHlsScenario {
             Json.put(report,"cloudStartAndAdvance1500Ms",android.os.SystemClock.elapsedRealtime()-opened);
             IMedia media=player().getMedia();try{check(media.getUri().getHost().equals("127.0.0.1"),"decoder consumes only local HLS");IMedia.Stats stats=media.getStats();check(stats!=null&&stats.decodedVideo>0&&stats.decodedAudio>0,"HLS actual video and audio decode counters");Json.put(report,"cloudHlsDecodedVideo",stats.decodedVideo);Json.put(report,"cloudHlsDecodedAudio",stats.decodedAudio);}finally{media.release();}
             String info=PlayerActivity.playbackInfoText(player());Json.put(report,"cloudHlsActualTrackInfo",info);check(info.contains("1920 × 1080"),"HLS runtime dimensions from demuxer rather than filename/tier");
+            test.runOnMainSync(()->{
+                try{check(controller().chapters().isEmpty(),"HLS does not inherit chapters from the original version");}
+                catch(Exception error){throw new IllegalStateException(error);}
+            });
+            Json.put(report,"cloudHlsNoInheritedChapters",true);
             Json.put(report,"cloudHlsPhase","native-drop-and-continuity");nativeContinuity(report);Json.put(report,"cloudHlsPhase","native-seek-pause-resume");
             int before=frames();
             test.runOnMainSync(()->{try{check(controller().seekTo(40000),"timeline seek accepted");}catch(Exception error){throw new IllegalStateException(error);}});

@@ -8,6 +8,7 @@ import android.util.Base64;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -638,6 +639,17 @@ final class PlaybackController implements PlaybackSession {
         if(duration>0)target=Math.min(target,Math.max(0,duration-1000));
         health.reset();player.setTime(target);
         return true;
+    }
+    @Override public List<PlaybackChapter> chapters(){
+        if(!loaded||player==null)return Collections.emptyList();
+        MediaPlayer.Chapter[] chapters=player.getChapters(player.getTitle());
+        if(chapters==null)return Collections.emptyList();
+        List<PlaybackChapter> entries=new ArrayList<>(chapters.length);
+        for(MediaPlayer.Chapter chapter:chapters){
+            if(chapter!=null&&chapter.timeOffset>=0&&chapter.timeOffset<duration)
+                entries.add(new PlaybackChapter(chapter.timeOffset,chapter.name));
+        }
+        return entries;
     }
     private void localLogin(MediaSources.Lease endpoint,int session,MediaPlayer engine,Media media){
         if(!endpoint.url.host().equals("127.0.0.1")||!endpoint.url.scheme().equals("http"))throw new IllegalArgumentException("Local endpoint required");

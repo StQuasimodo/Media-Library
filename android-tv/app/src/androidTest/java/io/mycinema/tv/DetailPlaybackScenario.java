@@ -283,11 +283,25 @@ final class DetailPlaybackScenario {
         key(KeyEvent.KEYCODE_DPAD_CENTER);
     }
 
+    private void verifyChapters(PlaybackSession current,String shotName)throws Exception{
+        seek(current,36_000);
+        key(KeyEvent.KEYCODE_MENU);
+        tap("章节");
+        await(()->visible("序幕 · 00:00")&&visible("第一幕 · 00:32 · 当前章节")&&visible("尾声 · 02:35"),
+            "embedded chapters show names, timestamps and the current chapter");
+        screenshot(shotName);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->player.hasWindowFocus()&&Math.abs(current.snapshot().position-90_000)<1200&&current.paused(),
+            "remote starts on the current chapter, jumps to the next chapter and preserves pause");
+    }
+
     private void verifySegmentMarks(String key)throws Exception{
         PlaybackSession current=session();
         key(KeyEvent.KEYCODE_MEDIA_PAUSE);
         await(()->current.snapshot().state==PlaybackController.State.PAUSED,"pauses to mark exact positions");
         check(!visible("跳过片头"),"unmarked playback offers no skip");
+        verifyChapters(current,"playback-chapters-libvlc");
         seek(current,12_000);
         mark("片头","标为起点");
         seek(current,26_000);
@@ -384,6 +398,7 @@ final class DetailPlaybackScenario {
         PlaybackSession first=session();
         key(KeyEvent.KEYCODE_MEDIA_PAUSE);
         await(()->first.paused()&&first.snapshot().state==PlaybackController.State.PAUSED,"mpv pauses for the intro check");
+        verifyChapters(first,"playback-chapters-mpv");
         seek(first,15_000);
         skipWithRemote("跳过片头");
         PlaybackSegments marks=new PlaybackSegments(context,firstKey,"");

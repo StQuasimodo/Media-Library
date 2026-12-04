@@ -286,6 +286,20 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         }
         return true;
     }
+    @Override public List<PlaybackChapter> chapters(){
+        if(closed||!ready)return Collections.emptyList();
+        Integer count=MPVLib.getPropertyInt("chapter-list/count");
+        if(count==null||count<=0)return Collections.emptyList();
+        List<PlaybackChapter> entries=new ArrayList<>();
+        for(int index=0;index<count;index++){
+            String path="chapter-list/"+index+"/";
+            Double seconds=MPVLib.getPropertyDouble(path+"time");
+            if(seconds==null||!(seconds>=0&&seconds<duration/1000.0))continue;
+            long start=Math.round(seconds*1000);
+            if(start<duration)entries.add(new PlaybackChapter(start,MPVLib.getPropertyString(path+"title")));
+        }
+        return entries;
+    }
     @Override public long estimatedBufferAheadMs(){return cacheAhead;}
     @Override public long bufferingMs(){return SystemClock.elapsedRealtime()-waitingSince;}
     @Override public StreamMetrics.Snapshot streamSnapshot(){return metrics==null?null:metrics.snapshot();}

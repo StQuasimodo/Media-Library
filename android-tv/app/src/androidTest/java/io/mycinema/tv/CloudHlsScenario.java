@@ -110,6 +110,7 @@ final class CloudHlsScenario {
     private long cloudPosition(String key,String selector){try(CloudPlaybackProgress cloud=new CloudPlaybackProgress(context)){return cloud.position(key,selector);}}
     private void open(String key,String selector)throws Exception {activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class).putExtra("mediaKey",key).putExtra("cloudVariant",selector).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
     private void verifyVersionMenu(String key,String selector,long original,JSONObject report)throws Exception{
+        Json.put(report,"cloudHlsPhase","version-menu");
         open(key,selector);
         await(()->player()!=null&&player().isPlaying()&&frames()>0,"cloud session ready for version switching");
         PlaybackController cloud=controller();
@@ -121,16 +122,14 @@ final class CloudHlsScenario {
             screenshot.compress(Bitmap.CompressFormat.PNG,100,output);
         }finally{screenshot.recycle();}
         long at=cloud.snapshot().position;
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->clickLabel("夸克原画"),"select the original version from the chooser");
         await(()->controller()!=cloud&&relay()==null&&player()!=null&&player().isPlaying()
             &&frames()>0&&player().getTime()>=at-1500,"choose original and carry position in the same activity");
         PlaybackController raw=controller();
         test.runOnMainSync(()->activity.findViewById(R.id.player_quality).performClick());
         await(()->menuVisible("画质与版本"),"chooser reopens from the original version");
         long rawPosition=raw.snapshot().position;
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->clickLabel("1080p  /  云端 HLS",true),"select the cloud HLS version from the chooser");
         await(()->controller()!=raw&&relay()!=null&&player()!=null&&player().isPlaying()
             &&frames()>0&&player().getTime()>=rawPosition-1500,"choose HLS from original without leaving the player");
         verifyDualModeVersionSwitch(report);
@@ -147,6 +146,8 @@ final class CloudHlsScenario {
         return (PlaybackSession)field.get(activity);
     }
     private void verifyDualModeVersionSwitch(JSONObject report)throws Exception{
+        Json.put(report,"cloudHlsPhase","paused-dual-mode-version-switch");
+        await(activity::hasWindowFocus,"player regains focus before pausing HLS");
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
         await(()->controller().snapshot().state==PlaybackController.State.PAUSED,"pause HLS before enabling dual subtitles");
         long pausedAt=controller().snapshot().position;
@@ -160,10 +161,10 @@ final class CloudHlsScenario {
             &&Math.abs(mpv.snapshot().position-pausedAt)<2000,"mpv keeps paused HLS position");
         test.runOnMainSync(()->activity.findViewById(R.id.player_quality).performClick());
         await(()->menuVisible("画质与版本"),"open quality selector from mpv");
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
-        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->clickLabel("夸克原画"),"select the original version from the mpv chooser");
         await(()->session()!=mpv&&session() instanceof MpvPlayback&&session().snapshot().state==PlaybackController.State.PAUSED
             &&Math.abs(session().snapshot().position-pausedAt)<2000,"mpv switches from HLS to original at the same paused position");
+        await(activity::hasWindowFocus,"player regains focus before resuming original");
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
         await(()->session().snapshot().state==PlaybackController.State.PLAYING&&session().snapshot().position>pausedAt+500,
             "original clock advances after remote resume in mpv");
@@ -173,11 +174,13 @@ final class CloudHlsScenario {
         android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
         return root!=null&&!root.findAccessibilityNodeInfosByText(text).isEmpty();
     }
-    private boolean clickLabel(String text){
+    private boolean clickLabel(String text){return clickLabel(text,false);}
+    private boolean clickLabel(String text,boolean prefix){
         android.view.accessibility.AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
         if(root==null)return false;
         for(android.view.accessibility.AccessibilityNodeInfo hit:root.findAccessibilityNodeInfosByText(text)){
-            if(!hit.isVisibleToUser()||!text.contentEquals(hit.getText()==null?"":hit.getText()))continue;
+            CharSequence value=hit.getText();
+            if(!hit.isVisibleToUser()||value==null||!(prefix?value.toString().startsWith(text):text.contentEquals(value)))continue;
             for(android.view.accessibility.AccessibilityNodeInfo target=hit;target!=null;target=target.getParent())
                 if(target.isClickable()&&target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return true;
         }

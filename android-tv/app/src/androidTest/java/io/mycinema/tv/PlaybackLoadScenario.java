@@ -193,7 +193,10 @@ final class PlaybackLoadScenario {
             Json.put(result,"ranges",ranges);
             if(obstructPrefix)Json.put(report,"openAtSavedPosition",result);
             boolean requestedTarget=false;
-            for(int i=0;i<ranges.length();i++)if(ranges.getJSONArray(i).getLong(0)>=20*1024*1024)requestedTarget=true;
+            for(int i=0;i<ranges.length();i++){
+                long start=ranges.getJSONArray(i).getLong(0);
+                if(start>=20*1024*1024&&start<50*1024*1024)requestedTarget=true;
+            }
             require(!obstructPrefix||requestedTarget,"resume must request the target past the delayed prefix");
             require(atResumeTarget(current,target)&&elapsed<limit,
                 "1080p did not show the first frames near "+target+" ms (prefix delay: "+obstructPrefix+")");
@@ -243,10 +246,13 @@ final class PlaybackLoadScenario {
             &&!copied[0].contains("__puus")&&!copied[0].contains("load-1080"),"clipboard contains only safe playback metrics");
     }
 
-    private void closePlayer(){
+    private void closePlayer() throws InterruptedException {
         if(activity==null)return;
-        test.runOnMainSync(activity::finish);
-        test.waitForIdleSync();
+        PlayerActivity closing=activity;
+        test.runOnMainSync(closing::finish);
+        long until=SystemClock.elapsedRealtime()+5000;
+        while(!closing.isDestroyed()&&SystemClock.elapsedRealtime()<until)Thread.sleep(50);
+        require(closing.isDestroyed(),"previous playback closes before the next network profile");
         activity=null;
     }
 

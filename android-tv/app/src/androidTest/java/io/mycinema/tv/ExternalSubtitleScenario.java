@@ -166,7 +166,7 @@ final class ExternalSubtitleScenario {
                 &&engine().getAudioTrack()==alternateAudio
                 &&engine().getSpuTrack()>=0&&painted(242,162,40,"q05-manual-subtitle.png"),
                 "manual ASS text replaces matching subtitle at the same playback position");
-            long returnPosition=new DualSubtitleScenario(test,activity).run();
+            long returnPosition=new DualSubtitleScenario(test,activity).run((PlaybackController)controller.get(activity));
             await(()->engine()!=null&&!engine().isPlaying()&&engine().getTime()>0&&Math.abs(engine().getTime()-returnPosition)<2000,
                 "return preserves the pause and position in the same player");
             finish();

@@ -190,6 +190,8 @@ final class MediaTransfer {
     // A single foreground stream may overlap up to four header waits. Bodies stay
     // on their sockets until consumed in order, under the same 64 KiB copy loop.
     private static final Semaphore lookaheadSlot = new Semaphore(1);
+    private static final long PREFETCH_START_SAMPLE_BYTES=1024*1024;
+    private static final long PREFETCH_BACKOFF_SAMPLE_BYTES=2*PREFETCH_START_SAMPLE_BYTES;
 
     private final class RangeWindow implements Closeable {
         private final ArrayDeque<Future<NetworkScope.Exchange>> pending = new ArrayDeque<>();
@@ -357,12 +359,13 @@ final class MediaTransfer {
                     attempt.timing.begin(StreamMetrics.Step.WRITE);
                     try{write(output,buffer,count);written=count;}finally{attempt.timing.finish(written);}
                     offset+=count;attempt.forwarded+=count;
-                    // Start only after sampling body I/O. On a bandwidth-bound link,
-                    // parallel future bodies compete with bytes needed right now.
-                    if(sampling && sampledBytes>=1024*1024){
+                    // Require a longer low-throughput sample before closing an active
+                    // window. A brief read pause can occur even on a fast link.
+                    long sampleBytes=window==null?PREFETCH_START_SAMPLE_BYTES:PREFETCH_BACKOFF_SAMPLE_BYTES;
+                    if(sampling && sampledBytes>=sampleBytes){
                         sampling=false;
-                        backOff=readNanos>=260_000_000L;
-                        if(window==null && readNanos<190_000_000L && policy.allows(from) && mayPrefetch(file) && lookaheadSlot.tryAcquire()){
+                        if(window!=null)backOff=readNanos>=520_000_000L;
+                        else if(readNanos<190_000_000L && policy.allows(from) && mayPrefetch(file) && lookaheadSlot.tryAcquire()){
                             window=new RangeWindow(file,metrics,partEnd+1,end);
                             scope.own(window.cancellation);
                             window.fill();

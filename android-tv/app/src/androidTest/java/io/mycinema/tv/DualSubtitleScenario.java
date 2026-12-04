@@ -117,17 +117,19 @@ final class DualSubtitleScenario {
         return false;
     }
 
-    long run()throws Exception{
+    long run(PlaybackController original)throws Exception{
         try{
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);
+            sendPlayerKey(KeyEvent.KEYCODE_MEDIA_PAUSE);
+            waitFor(()->original.snapshot().state==PlaybackController.State.PAUSED,"original playback is paused");
+            long pausedAt=original.snapshot().position;
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
             tap("字幕");
             tap("副字幕");
             waitFor(()->visible("选择副字幕"),"opens secondary selection in the shared player");
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            tap("返回");
             waitFor(()->{
                 Double time=MPVLib.getPropertyDouble("time-pos");
-                return time!=null&&time>=18&&time<24
+                return time!=null&&Math.abs(time*1000-pausedAt)<2000
                     &&Boolean.TRUE.equals(MPVLib.getPropertyBoolean("pause"));
             },"preserves position and pause during engine change");
             waitFor(()->"MY CINEMA AUTOMATIC".equals(MPVLib.getPropertyString("sub-text")),"automatic primary sidecar");
@@ -144,16 +146,16 @@ final class DualSubtitleScenario {
             pick(1,"附加B.srt",true);pair(embedded,"SECONDARY SIDECAR TEST",1);
             pick(0,"附加A.srt",true);pair("PRIMARY SIDECAR TEST","SECONDARY SIDECAR TEST",2);
             pick(1,"内嵌 2",false);pair("PRIMARY SIDECAR TEST",second,3);
-            double pausedAt=MPVLib.getPropertyDouble("time-pos");
+            double beforeSeek=MPVLib.getPropertyDouble("time-pos");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            waitFor(()->Math.abs(MPVLib.getPropertyDouble("time-pos")-pausedAt-10)<1.0,"seek while paused");
+            waitFor(()->Math.abs(MPVLib.getPropertyDouble("time-pos")-beforeSeek-10)<1.0,"seek while paused");
             waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
                 &&second.equals(MPVLib.getPropertyString("secondary-sub-text")),"both tracks after seek");
             pick(1,"关闭",false);
             waitFor(()->"PRIMARY SIDECAR TEST".equals(MPVLib.getPropertyString("sub-text"))
                 &&!second.equals(MPVLib.getPropertyString("secondary-sub-text")),"independent disable");
             sendPlayerKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-            waitFor(()->MPVLib.getPropertyDouble("time-pos")>pausedAt+11,"remote resume");
+            waitFor(()->MPVLib.getPropertyDouble("time-pos")>beforeSeek+11,"remote resume");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);
             long position=(long)(MPVLib.getPropertyDouble("time-pos")*1000);
             sendPlayerKey(KeyEvent.KEYCODE_MENU);

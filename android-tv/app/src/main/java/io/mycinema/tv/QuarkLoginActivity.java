@@ -136,15 +136,19 @@ public final class QuarkLoginActivity extends Activity {
             int x=code==KeyEvent.KEYCODE_DPAD_LEFT?-1:code==KeyEvent.KEYCODE_DPAD_RIGHT?1:0;
             int y=code==KeyEvent.KEYCODE_DPAD_UP?-1:code==KeyEvent.KEYCODE_DPAD_DOWN?1:0;
             if(x!=0&&canScrollHorizontally(x)){
-                scrollBy(x*getWidth()/2,0);
+                int limit=computeHorizontalScrollRange()-computeHorizontalScrollExtent();
+                scrollTo(clamp(getScrollX()+x*getWidth()/2,limit),getScrollY());
                 return true;
             }
             if(y!=0&&canScrollVertically(y)){
-                scrollBy(0,y*getHeight()/2);
+                int limit=computeVerticalScrollRange()-computeVerticalScrollExtent();
+                scrollTo(getScrollX(),clamp(getScrollY()+y*getHeight()/2,limit));
                 return true;
             }
             return super.onKeyDown(code,event);
         }
+
+        private int clamp(int position,int limit){return Math.max(0,Math.min(limit,position));}
     }
 
     private void verify(){

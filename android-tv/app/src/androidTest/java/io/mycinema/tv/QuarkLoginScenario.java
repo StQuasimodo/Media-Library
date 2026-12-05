@@ -4,22 +4,19 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** The disposable API 22 guest routes the official origin to a credential-free layout fixture. */
 final class QuarkLoginScenario {
@@ -28,23 +25,21 @@ final class QuarkLoginScenario {
     QuarkLoginScenario(Instrumentation test){this.test=test;}
 
     void run(JSONObject report)throws Exception{
-        String initialSize=shell("wm size");
-        Matcher override=Pattern.compile("Override size:\\s*(\\d+x\\d+)").matcher(initialSize);
-        String restore=override.find()?override.group(1):"reset";
-        verifyViewport(1280,false);
-        try{
-            shell("wm size 720x540");
-            verifyViewport(720,true);
-        }finally{shell("wm size "+restore);}
+        verifyViewport(1280,0,false);
+        verifyViewport(720,540,true);
         Json.put(report,"quarkLoginQrFitsViewport",true);
         Json.put(report,"quarkLoginRemotePanAndReload",true);
     }
 
-    private void verifyViewport(int width,boolean testRemote)throws Exception{
+    private void verifyViewport(int width,int height,boolean testRemote)throws Exception{
         Intent intent=new Intent(test.getTargetContext(),QuarkLoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         QuarkLoginActivity activity=(QuarkLoginActivity)test.startActivitySync(intent);
         try{
             WebView web=activity.findViewById(R.id.quark_login_web);
+            View panel=(View)web.getParent();
+            // Constrain only the actual login panel. Changing the emulator display mode also
+            // rescales subsequent tests' screenshot pixels even after restoring the logical size.
+            if(height>0)test.runOnMainSync(()->panel.setLayoutParams(new FrameLayout.LayoutParams(width,height,Gravity.CENTER)));
             await(()->web.getWidth()<=width&&web.getWidth()>=width-96,"expected TV viewport width "+width);
             await(()->qrFits(web,1),"complete centered synthetic QR inside "+width+"px viewport");
             if(!testRemote)return;
@@ -65,7 +60,7 @@ final class QuarkLoginScenario {
                 }
             });
             Thread.sleep(200);
-            screenshot("quark-login-4x3.png");
+            screenshot(panel,"quark-login-4x3.png");
             test.setInTouchMode(false);
             test.runOnMainSync(()->activity.findViewById(R.id.quark_login_verify).requestFocus());
             key(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -122,18 +117,16 @@ final class QuarkLoginScenario {
         return value.get();
     }
 
-    private String shell(String command)throws Exception{
-        ParcelFileDescriptor descriptor=test.getUiAutomation().executeShellCommand(command);
-        try(InputStream input=new ParcelFileDescriptor.AutoCloseInputStream(descriptor)){
-            return new String(TmdbClient.read(input,4096),StandardCharsets.UTF_8);
-        }
-    }
-
-    private void screenshot(String name)throws Exception{
+    private void screenshot(View panel,String name)throws Exception{
+        int[] origin=new int[2];
+        test.runOnMainSync(()->panel.getLocationOnScreen(origin));
         Bitmap image=test.getUiAutomation().takeScreenshot();
         check(image!=null,"fixture screenshot");
-        try(FileOutputStream output=new FileOutputStream(new File(test.getTargetContext().getFilesDir(),name))){
-            check(image.compress(Bitmap.CompressFormat.PNG,100,output),"writes fixture screenshot");
+        try{
+            Bitmap frame=Bitmap.createBitmap(image,origin[0],origin[1],panel.getWidth(),panel.getHeight());
+            try(FileOutputStream output=new FileOutputStream(new File(test.getTargetContext().getFilesDir(),name))){
+                check(frame.compress(Bitmap.CompressFormat.PNG,100,output),"writes fixture screenshot");
+            }finally{if(frame!=image)frame.recycle();}
         }finally{image.recycle();}
     }
 

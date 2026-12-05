@@ -137,8 +137,6 @@ final class PlaybackScenario {
         playerActivity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class).putExtra("mediaKey",key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));await(()->player()!=null&&player().isPlaying()&&player().getTime()>=19000,"activity recreates decoder and accepts saved time");await(()->player().getTime()>=21000&&displayed()>0,"resumed playback clock advances and displays frames beyond requested position");
         test.runOnMainSync(playerActivity::finish);test.waitForIdleSync();playerActivity=null;
         checks.add("real LibVLC3.7.7 API22/x86 HTTPS1080p H264/AAC decoded video/audio/displayed frames; two audio tracks and embedded subtitle; seek, remote pause/resume, DB reopen and new-activity resume");
-        new QuarkLoginScenario(test).run(report);
-        checks.add("official-origin synthetic login canvas fits 16:9 and 4:3 API22 WebView; remote refresh and wide-page panning");
         // Keep a visible landscape app below the browser so fixture references survive rotation.
         orientationAnchor=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));test.waitForIdleSync();
         new ExternalSubtitleScenario(test).run(report);
@@ -147,6 +145,8 @@ final class PlaybackScenario {
         new BrowserLifecycleScenario(test).run(report);checks.add("raw Quark, external DAV and local DAV cancel real blocked reads; destroyed browser scan stops without changing prior catalog/progress or revoking another playback lease");
         new QuarkScanScenario(test).run(report);checks.add("Quark scan D-pad entry, atomic inventory, autonomous TMDB import and artwork, Range playback source, decision durability and playback-priority cancellation");
         browser=(MediaBrowserActivity)test.startActivitySync(new Intent(context,MediaBrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));test.waitForIdleSync();Thread.sleep(600);shot("p02-sources");test.runOnMainSync(browser::finish);browser=null;
+        new QuarkLoginScenario(test).run(report);
+        checks.add("official-origin synthetic login canvas fits 16:9 and 4:3 API22 WebView; remote refresh and wide-page panning");
         Json.put(report,"result","passed");Json.put(report,"apiLevel",22);Json.put(report,"player","LibVLC3.7.7");Json.put(report,"sample","synthetic 1920x1080 15fps H264/AAC, two audio tracks, mov_text subtitle");Json.put(report,"emulatorOnly",true);Json.put(report,"realQuarkAccountVerified",false);Json.put(report,"oldWebViewLoginVerified",false);Json.put(report,"actualTelevisionVerified",false);Json.put(report,"checks",new JSONArray(checks));write(report);result.putString("result","passed");test.finish(Activity.RESULT_OK,result);
     }catch(Throwable error){try{Json.put(report,"result","failed");Json.put(report,"apiLevel",22);Json.put(report,"error",error.toString());Json.put(report,"checks",new JSONArray(checks));write(report);}catch(Exception ignored){}result.putString("result","failed");result.putString("error",error.toString());test.finish(Activity.RESULT_CANCELED,result);}finally{if(playerActivity!=null)test.runOnMainSync(playerActivity::finish);if(browser!=null)test.runOnMainSync(browser::finish);if(orientationAnchor!=null)test.runOnMainSync(orientationAnchor::finish);}}
 }

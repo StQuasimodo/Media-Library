@@ -3,9 +3,11 @@ package io.mycinema.tv;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.View;
 import android.webkit.WebView;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -47,6 +49,21 @@ final class QuarkLoginScenario {
             await(()->qrFits(web,1),"complete centered synthetic QR inside "+width+"px viewport");
             if(!testRemote)return;
 
+            test.runOnMainSync(()->{
+                for(int id:new int[]{R.id.quark_login_verify,R.id.quark_login_reload,R.id.quark_login_back}){
+                    View button=activity.findViewById(id);
+                    Bitmap pixels=Bitmap.createBitmap(button.getWidth(),button.getHeight(),Bitmap.Config.ARGB_8888);
+                    try{
+                        button.draw(new Canvas(pixels));
+                        int letters=0;
+                        for(int y=4;y<pixels.getHeight()-4;y++)for(int x=4;x<pixels.getWidth()-4;x++){
+                            int color=pixels.getPixel(x,y);
+                            if(((color>>16)&255)>180&&((color>>8)&255)>180&&(color&255)>180)letters++;
+                        }
+                        check(letters>5,"toolbar label is drawn on the narrow TV");
+                    }finally{pixels.recycle();}
+                }
+            });
             Thread.sleep(200);
             screenshot("quark-login-4x3.png");
             test.setInTouchMode(false);
@@ -86,7 +103,8 @@ final class QuarkLoginScenario {
         JSONArray rect=new JSONArray(measured);
         double left=rect.getDouble(0),right=rect.getDouble(1),top=rect.getDouble(2),bottom=rect.getDouble(3);
         double width=rect.getDouble(4),height=rect.getDouble(5);
-        return right-left>=180&&bottom-top>=180&&left>=0&&right<=width&&top>=0&&bottom<=height
+        return right-left>=180&&bottom-top>=180&&Math.abs((right-left)-(bottom-top))<2
+            &&left>=0&&right<=width&&top>=0&&bottom<=height
             &&Math.abs((left+right)/2-width/2)<3;
     }
 

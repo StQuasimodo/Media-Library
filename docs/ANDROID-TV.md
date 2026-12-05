@@ -4,6 +4,8 @@
 
 夸克登录页在电视上居中显示官方扫码卡。手机确认后选择「检查并保存登录」。二维码过期时可按遥控器选中「刷新页面」。遇到较宽的登录页，按下键移到网页区域后可用方向键平移查看。
 
+`0.3.10-alpha.1`（code 40）的 API 22 完整回归和同签名覆盖升级通过。16:9 与 4:3 登录视口使用合成图案测试了完整显示、按钮文字、遥控器刷新与平移。预览 APK 与 `0.3.9-alpha.1` 使用相同签名。真实账号扫码和目标电视仍待验收。 [签名预览 APK](https://github.com/StQuasimodo/Media-Library/actions/runs/47509936778/artifacts/15928783574) · [回归报告和截图](https://github.com/StQuasimodo/Media-Library/actions/runs/47509936778/artifacts/15928688851)
+
 2026-11-11：[0.3.0-alpha.4/code12](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.0-alpha.4)补充通用剧集/电影证据关联，后台处理并保留手动整理；全剧横图回退按质量接近的候选分季分配。完整API22与原包同签名升级回归通过；真实账号和长虹实机未代验收。[算法、产物与结果](SERIES-RELATIONSHIPS.md)。
 
 2026-11-11：[0.3.0-alpha.3/code11](https://github.com/StQuasimodo/Media-Library/releases/tag/tv-v0.3.0-alpha.3)自动选横版背景，本季无图时回退全剧图库并注明季份未标注，取消海报背景。固定签名/收藏/播放器不变，完整API22回归和alpha.5原APK覆盖升级通过；长虹实机未验收。[调研与真实交付](OPEN-SOURCE-ARTWORK-COLLECTIONS-2026-11-11.md#本轮实际交付)。

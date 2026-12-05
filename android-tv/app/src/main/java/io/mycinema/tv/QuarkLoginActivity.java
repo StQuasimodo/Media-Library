@@ -13,7 +13,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import okhttp3.HttpUrl;
-import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
@@ -113,7 +112,7 @@ public final class QuarkLoginActivity extends Activity {
     private String layoutScript(){
         try(InputStream input=getAssets().open("quark-tv-login.js")){
             return new String(TmdbClient.read(input,16384),StandardCharsets.UTF_8);
-        }catch(IOException error){return "";}
+        }catch(Exception error){return "";}
     }
 
     private static boolean isLoginHost(String value){

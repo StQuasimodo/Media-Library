@@ -61,7 +61,7 @@ def prepare(root):
     for command in commands:
         subprocess.run(command, check=True, capture_output=True)
     ext = root / 'extensions.cnf'
-    ext.write_text('subjectAltName=DNS:api.tmdb.org,DNS:api.themoviedb.org,DNS:image.tmdb.org,DNS:drive-pc.quark.cn,DNS:drive.quark.cn\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n')
+    ext.write_text('subjectAltName=DNS:api.tmdb.org,DNS:api.themoviedb.org,DNS:image.tmdb.org,DNS:drive-pc.quark.cn,DNS:drive.quark.cn,DNS:pan.quark.cn\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n')
     subprocess.run(['openssl', 'x509', '-req', '-in', str(root / 'server.csr'), '-CA', str(root / 'ca.pem'), '-CAkey', str(root / 'ca.key'), '-CAcreateserial', '-days', '2', '-sha256', '-extfile', str(ext), '-out', str(root / 'server.pem')], check=True, capture_output=True)
     for name in ['ca.key', 'server.key']:
         (root / name).chmod(0o600)
@@ -96,10 +96,10 @@ def serve(root, log):
         def log_message(self, *_args):
             pass  # Do not log query strings or authorization headers.
 
-        def reply(self, payload, status=200):
+        def reply(self, payload, status=200, content_type=None):
             body = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(status)
-            self.send_header('Content-Type', 'image/png' if isinstance(payload, bytes) else 'application/json; charset=utf-8')
+            self.send_header('Content-Type', content_type or ('image/png' if isinstance(payload, bytes) else 'application/json; charset=utf-8'))
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -468,6 +468,18 @@ def serve(root, log):
                 return
             if uri.path.startswith('/cloud/'):
                 self.cloud_media(uri, self.command=='HEAD')
+                return
+            if self.headers.get('Host') == 'pan.quark.cn':
+                if uri.path == '/list':
+                    self.send_response(302)
+                    self.send_header('Location', '/')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                elif uri.path in ('/', '/tv-layout-unknown'):
+                    fixture = Path(__file__).with_name('tv-login-fixture.html').read_bytes()
+                    self.reply(fixture, content_type='text/html; charset=utf-8')
+                else:
+                    self.reply({},404)
                 return
             if uri.path.startswith('/stream/') or uri.path.startswith('/dav/') or uri.path.startswith('/public-dav/') or uri.path == '/cdn/movie.mp4':
                 self.media(uri)

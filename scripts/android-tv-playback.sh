@@ -18,7 +18,7 @@ adb pull /system/etc/hosts .harness/tv-fixture-private/playback-hosts-original
 python3 - <<'PYHOSTS'
 from pathlib import Path
 root=Path('.harness/tv-fixture-private')
-(root/'playback-hosts').write_text((root/'playback-hosts-original').read_text()+'\n10.0.2.2 api.tmdb.org api.themoviedb.org image.tmdb.org drive-pc.quark.cn drive.quark.cn\n')
+(root/'playback-hosts').write_text((root/'playback-hosts-original').read_text()+'\n10.0.2.2 api.tmdb.org api.themoviedb.org image.tmdb.org drive-pc.quark.cn drive.quark.cn pan.quark.cn\n')
 PYHOSTS
 adb push .harness/tv-fixture-private/playback-hosts /system/etc/hosts
 adb shell chmod 644 /system/etc/hosts
@@ -37,7 +37,7 @@ collect() {
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q01-quark-dav-playing.png > "$out/q01-quark-dav-playing.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q02-cloud-versions.png > "$out/q02-cloud-versions.png" || true
   timeout 10s adb exec-out run-as io.mycinema.tv cat files/q03-cloud-hls-playing.png > "$out/q03-cloud-hls-playing.png" || true
-  for image in player-overlay.png player-video-only.png player-quality.png quark-scan.png q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png next-episode-countdown.png playback-segment-skip.png playback-chapters-libvlc.png playback-chapters-mpv.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png subtitle-timing.png subtitle-appearance.png; do
+  for image in player-overlay.png player-video-only.png player-quality.png quark-scan.png quark-login-4x3.png q04-auto-subtitle.png q05-manual-subtitle.png q06-playback-options.png q07-subtitle-picker.png detail-playback.png next-episode-countdown.png playback-segment-skip.png playback-chapters-libvlc.png playback-chapters-mpv.png dual-0.png dual-1.png dual-2.png dual-3.png dual-failure.png subtitle-timing.png subtitle-appearance.png; do
     timeout 10s adb exec-out run-as io.mycinema.tv cat "files/$image" > "$out/$image" || true
   done
   # The following collection regression probes the PUBLIC TMDB endpoint first.
@@ -64,6 +64,7 @@ assert report['dualSubtitleFourCombinationsVerified'] and report['detailPlayback
 assert report['nextEpisodeCountdownVerified']
 assert report['mpvNextEpisodeVerified'] and report['playbackSegmentsVerified']
 assert report['dualEngineChaptersVerified']
+assert report['quarkLoginQrFitsViewport'] and report['quarkLoginRemotePanAndReload']
 assert report['independentSubtitleTimingVerified'] and report['subtitleAppearanceVerified']
 assert report['quarkAutoSubtitleRendered'] and report['quarkManualSubtitleRendered']
 assert report['externalDavSrtTrackVerified'] and report['subtitleCopiesRemovedOnExit']

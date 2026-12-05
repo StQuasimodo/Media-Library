@@ -37,6 +37,8 @@
     <item name="player_quality" type="id"/>
     <item name="player_options" type="id"/>
     <item name="player_skip_segment" type="id"/>
+    <item name="quark_login_verify" type="id"/><item name="quark_login_reload" type="id"/>
+    <item name="quark_login_back" type="id"/><item name="quark_login_web" type="id"/>
     <item name="player_recovery_quality" type="id"/>
     <item name="player_reconnect" type="id"/>
 </resources>

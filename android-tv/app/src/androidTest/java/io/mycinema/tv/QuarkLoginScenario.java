@@ -44,7 +44,7 @@ final class QuarkLoginScenario {
         try{
             WebView web=activity.findViewById(R.id.quark_login_web);
             await(()->web.getWidth()<=width&&web.getWidth()>=width-96,"expected TV viewport width "+width);
-            await(()->qrFits(web),"complete centered synthetic QR inside "+width+"px viewport");
+            await(()->qrFits(web,1),"complete centered synthetic QR inside "+width+"px viewport");
             if(!testRemote)return;
 
             Thread.sleep(200);
@@ -54,7 +54,7 @@ final class QuarkLoginScenario {
             key(KeyEvent.KEYCODE_DPAD_RIGHT);
             check(activity.findViewById(R.id.quark_login_reload).hasFocus(),"remote finds refresh");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(()->qrFits(web)&&Integer.parseInt(evaluate(web,"window.fixtureVisits"))>=2,"refresh reloads the scanner");
+            await(()->qrFits(web,2),"refresh reloads the scanner");
 
             test.runOnMainSync(()->web.loadUrl("https://pan.quark.cn/tv-layout-unknown"));
             await(()->"true".equals(evaluate(web,"!!document.getElementById('wide-fallback')&&location.pathname==='/tv-layout-unknown' && !document.documentElement.hasAttribute('data-cinema-tv-login')")),
@@ -77,10 +77,10 @@ final class QuarkLoginScenario {
         }
     }
 
-    private boolean qrFits(WebView web)throws Exception{
+    private boolean qrFits(WebView web,int visits)throws Exception{
         String measured=evaluate(web,"(function(){var qr=document.querySelector('.qrcode-display');"
             +"if(!qr||!document.body||document.body.getAttribute('data-fixture')!=='quark-login'||"
-            +"!document.documentElement.hasAttribute('data-cinema-tv-login'))return null;"
+            +"!document.documentElement.hasAttribute('data-cinema-tv-login')||!(window.fixtureVisits>="+visits+"))return null;"
             +"var r=qr.getBoundingClientRect();return [r.left,r.right,r.top,r.bottom,innerWidth,innerHeight];}())");
         if("null".equals(measured))return false;
         JSONArray rect=new JSONArray(measured);

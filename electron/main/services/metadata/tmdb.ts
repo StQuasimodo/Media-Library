@@ -110,33 +110,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class TmdbProvider {
   private galleries = new Map<string, { expires: number; value: Promise<TmdbImages | null> }>();
   private galleryRetryAt = 0;
+  private galleryFailures = 0;
   private relationshipCache=new Map<string,Promise<RelationshipHints>>();
   clearRelationshipHints(){this.relationshipCache.clear();}
+  private touchLru<K, V>(map: Map<K, V>, key: K, value: V, limit = 128) {
+    map.delete(key);
+    if (map.size >= limit) map.delete(map.keys().next().value!);
+    map.set(key, value);
+  }
   async relationshipHints(id:string,type:MediaType):Promise<RelationshipHints>{
     if(!/^\d+$/.test(id))throw new AppError('VALIDATION','关联资料标识无效。');const config=this.requireConfig(),key=`${config.apiKey}:${type}:${id}`;
-    let pending=this.relationshipCache.get(key);if(pending)return pending;
-    if(this.relationshipCache.size>=128)this.relationshipCache.delete(this.relationshipCache.keys().next().value!);
+    let pending=this.relationshipCache.get(key);
+    if(pending){this.touchLru(this.relationshipCache,key,pending);return pending;}
     pending=this.request<RawRelationships>(`/${type}/${id}`,config,{append_to_response:'credits,keywords',language:'en-US'}).then(raw=>{
       const hints=decodeRelationshipHints(raw);if(!hints)throw new AppError('BAD_RESPONSE','关联主创资料暂不可用，保留已有归类。');return hints;
-    }).catch(error=>{if(this.relationshipCache.get(key)===pending)this.relationshipCache.delete(key);throw error;});this.relationshipCache.set(key,pending);return pending;
+    }).catch(error=>{if(this.relationshipCache.get(key)===pending)this.relationshipCache.delete(key);throw error;});
+    this.touchLru(this.relationshipCache,key,pending);return pending;
   }
 
   private async images(path: string, config: TmdbConfig): Promise<TmdbImages | null> {
     const key = `${config.apiKey}:${path}`;
     const cached = this.galleries.get(key);
-    if (cached && cached.expires > Date.now()) return cached.value;
+    if (cached && cached.expires > Date.now()) {
+      this.touchLru(this.galleries, key, cached);
+      return cached.value;
+    }
+    if (cached) this.galleries.delete(key);
     if (Date.now() < this.galleryRetryAt) return null;
-    if (this.galleries.size >= 128) this.galleries.delete(this.galleries.keys().next().value!);
     const value = this.request<TmdbImages>(`${path}/images`, { ...config, language: 'en-US' },
       { include_image_language: 'zh,en,null' }).then(payload => {
         if (!Array.isArray(payload.posters) && !Array.isArray(payload.backdrops)) throw new Error('Invalid image gallery');
+        this.galleryFailures = 0;
         return payload;
-      }).catch(() => {
-        this.galleries.delete(key);
-        this.galleryRetryAt = Date.now() + 30_000;
+      }).catch((error) => {
+        if (this.galleries.get(key)?.value === value) this.galleries.delete(key);
+        // Never let a single missing item (404) circuit-break galleries for other titles.
+        const isNotFound = error instanceof AppError && error.code === 'NOT_FOUND';
+        if (!isNotFound) {
+          this.galleryFailures++;
+          const rateLimited = error instanceof AppError && error.code === 'RATE_LIMITED';
+          if (rateLimited || this.galleryFailures >= 2) {
+            this.galleryRetryAt = Date.now() + 30_000;
+          }
+        }
         return null;
       });
-    this.galleries.set(key, { expires: Date.now() + 120_000, value });
+    this.touchLru(this.galleries, key, { expires: Date.now() + 120_000, value });
     return value;
   }
 
@@ -220,8 +239,10 @@ export class TmdbProvider {
 
     results.sort((a, b) => b.popularity - a.popularity);
     const visible = results.slice(0, 40);
-    await this.withPosters(visible, item => `/${item.mediaType}/${item.externalId}`,
-      (item, url) => { item.posterUrl = url; }, config);
+    if (options.includePosters !== false) {
+      await this.withPosters(visible, item => `/${item.mediaType}/${item.externalId}`,
+        (item, url) => { item.posterUrl = url; }, config);
+    }
     return visible;
   }
 
@@ -235,18 +256,20 @@ export class TmdbProvider {
   private async seriesFromMovie(id: string, detail: RawDetail, config: TmdbConfig): Promise<FilmSeries | null> {
     const collection=detail.belongs_to_collection;
     if (!collection || typeof collection.id!=='number' || !Number.isSafeInteger(collection.id) || collection.id<=0 || !collection.name) return null;
-    const key=String(collection.id);
+    const key=`${config.apiKey}:${collection.id}`;
     let pending=this.collections.get(key);
-    if (!pending) {
-      pending=this.request<{parts?:Array<{id:number;release_date?:string}>}>(`/collection/${key}`,config)
+    if (pending) {
+      this.touchLru(this.collections, key, pending);
+    } else {
+      pending=this.request<{parts?:Array<{id:number;release_date?:string}>}>(`/collection/${collection.id}`,config)
         .then(payload=>(payload.parts ?? []).filter(part=>Number.isInteger(part.id))
           .sort((a,b)=>(a.release_date || '9999').localeCompare(b.release_date || '9999') || a.id-b.id));
-      this.collections.set(key,pending);
+      this.touchLru(this.collections, key, pending);
     }
     try {
       const parts=await pending;const index=parts.findIndex(part=>String(part.id)===id);
-      return {key:`tmdb:collection:${key}`,title:collection.name,order:index<0?null:index+1};
-    } catch { this.collections.delete(key);return {key:`tmdb:collection:${key}`,title:collection.name,order:null}; }
+      return {key:`tmdb:collection:${collection.id}`,title:collection.name,order:index<0?null:index+1};
+    } catch { if (this.collections.get(key) === pending) this.collections.delete(key); return {key:`tmdb:collection:${collection.id}`,title:collection.name,order:null}; }
   }
 
   async seasons(seriesId: string): Promise<MetadataSeasonList> {
@@ -273,10 +296,13 @@ export class TmdbProvider {
     const identity = parseTmdbIdentity(externalId, mediaType);
     if (!identity) throw new AppError('VALIDATION', '影视资料标识无效。');
     if (identity.season !== null) {
-      const series = await this.fetchCandidate(identity.id, 'tv', config.apiKey, config.language);
       const path = `/tv/${identity.id}/season/${identity.season}`;
       type Season = { season_number?: number; air_date?: string; overview?: string; poster_path?: string | null; episodes?: Array<{ runtime?: number; still_path?: string | null }> };
-      const season = await this.request<Season>(path, config);
+      const [series, season, seasonImages] = await Promise.all([
+        this.fetchCandidate(identity.id, 'tv', config.apiKey, config.language),
+        this.request<Season>(path, config),
+        this.images(path, config),
+      ]);
       if (season.season_number !== identity.season) throw new AppError('BAD_RESPONSE', 'TMDB 季资料不完整，请手动建档或重试。');
       let overview = season.overview?.trim() ?? '';
       if (!overview && config.language !== 'en-US') {
@@ -284,7 +310,6 @@ export class TmdbProvider {
         catch (error) { this.logger?.warn(`TMDB season overview fallback failed: ${String(error)}`); }
       }
       const label = identity.season === 0 ? '特别篇' : `第${identity.season}季`;
-      const seasonImages = await this.images(path, config);
       const seasonBackdrop=backdropUrl(selectBackdrop(seasonImages?.backdrops));
       const seriesImages=seasonBackdrop?null:await this.images(`/tv/${identity.id}`,config);
       const selectedBackdrop=seasonBackdrop??backdropUrl(selectSeriesBackdrop(seriesImages?.backdrops,identity.season));
@@ -449,6 +474,24 @@ export class TmdbProvider {
       }
 
       this.preferredHost = host;
+      if (response.status === 429) {
+        const retryAfterRaw = response.headers.get('retry-after');
+        const retrySeconds = retryAfterRaw && /^\d+(?:\.\d+)?$/.test(retryAfterRaw.trim())
+          ? Number(retryAfterRaw.trim())
+          : NaN;
+        if (Number.isFinite(retrySeconds) && retrySeconds > 0 && retrySeconds <= 5) {
+          await new Promise((resolve) => setTimeout(resolve, Math.round(retrySeconds * 1000)));
+          try {
+            response = await this.fetchImpl(url, {
+              headers: this.headersFor(auth.apiKey),
+              signal: AbortSignal.timeout(this.timeoutMs),
+            });
+          } catch (error) {
+            lastNetworkError = error;
+            continue;
+          }
+        }
+      }
       return this.parseResponse<T>(response, path);
     }
 

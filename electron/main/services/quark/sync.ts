@@ -40,17 +40,35 @@ export class QuarkSync {
     const files=source.folder ? this.store.files(scope,source.folder.id) : [];
     const grouped=new Map<string,typeof files>();
     for (const file of files) { const group=grouped.get(file.groupKey) ?? []; group.push(file); grouped.set(file.groupKey,group); }
-    const groups=[...grouped].map(([key,items])=>this.groupView(key,items,{scope,...source}));
+    const allChoices = source.folder && grouped.size ? this.store.choices(scope, source.folder.id) : new Map();
+    const filmIds: string[] = [];
+    for (const [key, items] of grouped) {
+      const choice = allChoices.get(key) ?? null;
+      const linked = new Set<string>();
+      for (const file of items) if (file.filmId) linked.add(file.filmId);
+      if (linked.size <= 1) {
+        const id = choice?.filmId ?? (linked.size === 1 ? [...linked][0] : null);
+        if (id) filmIds.push(id);
+      }
+    }
+    const films = filmIds.length ? this.context().repo.listFilmsByIds(filmIds) : new Map();
+    const groups=[...grouped].map(([key,items])=>this.groupView(key,items,{scope,...source},allChoices.get(key) ?? null,films));
     return {source,busy:this.busy,phase:this.phase,progress:this.progress,error:this.error,groups,videos:files.length};
   }
-  private groupView(key: string, items: StoredFile[], source: SyncState): QuarkSyncGroup {
-    const choice=this.store.choice(source.scope,source.folder!.id,key);
+  private groupView(
+    key: string,
+    items: StoredFile[],
+    source: SyncState,
+    preloadedChoice?: { filmId: string | null; ignored: boolean; query: QuarkMatchQuery | null } | null,
+    preloadedFilms?: Map<string, import('../../../../src/shared/types').Film>,
+  ): QuarkSyncGroup {
+    const choice = preloadedChoice !== undefined ? preloadedChoice : this.store.choice(source.scope, source.folder!.id, key);
     const first=items[0];
     const query=choice?.query ?? {title:first.title,year:first.year,mediaType:first.mediaType};
     const linkedIds=[...new Set(items.map(file=>file.filmId).filter((id): id is string=>Boolean(id)))];
     const conflict=linkedIds.length > 1;
     const filmId=conflict ? null : choice?.filmId ?? (linkedIds.length === 1 ? linkedIds[0] : null);
-    const film=filmId ? this.context().repo.getFilm(filmId) : null;
+    const film=filmId ? (preloadedFilms ? (preloadedFilms.get(filmId) ?? null) : this.context().repo.getFilm(filmId)) : null;
     const cache=this.cache.get(key);
     return {key,season:first.season,query,files:items.length,examples:items.slice(0,3).map(file=>file.path),
       formats:[...new Set(items.flatMap(file=>resourceInfoLabels(file.technical)))].slice(0,8),
@@ -94,10 +112,12 @@ export class QuarkSync {
     return this.job('reading',async signal=>{
       const queue=[{folder:source.folder!,parents:source.folder!.path.split('/'),depth:0}];
       const seenDirectories=new Set<string>(), seenFiles=new Set<string>();
-      const files: CloudFile[]=[]; let entries=0;
-      while(queue.length) {
+      const parentNameMemo = new Map<string, import('../../../../src/shared/quark').QuarkNameHint>();
+      const parentSpecMemo = new Map<string, import('../../../../src/shared/quarkResource').QuarkResourceInfo>();
+      const files: CloudFile[]=[]; let entries=0; let head = 0;
+      while(head < queue.length) {
         this.active(signal);
-        const current=queue.shift()!;
+        const current=queue[head++];
         if (seenDirectories.has(current.folder.id)) continue;
         seenDirectories.add(current.folder.id);
         if(seenDirectories.size>200 || current.depth>32) throw new AppError('VALIDATION','目录范围过大，请选择更具体的影视目录。');
@@ -105,17 +125,18 @@ export class QuarkSync {
         const items=await this.requireReader().read(current.folder.id,signal);
         this.active(signal); entries+=items.length;
         if(entries>20_000) throw new AppError('VALIDATION','条目超过20000项，请选择更具体的影视目录。');
+        const tvContext = current.parents.some(part => /^(电视剧|tv|series)$/i.test(part));
         for(const item of items) {
           const path=`${current.folder.path}/${item.name}`;
           if(path.length>4096) throw new AppError('VALIDATION','目录层级或名称过长，请缩小同步范围。');
           if(item.directory) queue.push({folder:{id:item.id,name:item.name,path},parents:[...current.parents,item.name],depth:current.depth+1});
           else if((item.video || isVideoName(item.name)) && !seenFiles.has(item.id)) {
             seenFiles.add(item.id);
-            const hint=inferVideoName(item.name,current.parents);
-            const mediaType=hint.season!==null || hint.episode!==null || current.parents.some(part=>/^(电视剧|tv|series)$/i.test(part)) ? 'tv' : 'all';
+            const hint=inferVideoName(item.name,current.parents,parentNameMemo);
+            const mediaType=hint.season!==null || hint.episode!==null || tvContext ? 'tv' : 'all';
             const groupKey=groupIdentity({title:hint.title,year:hint.year,mediaType},hint.season);
             files.push({...hint,id:item.id,parentId:current.folder.id,name:item.name,path,mediaType,groupKey,
-              size:item.size,technical:inferResourceInfo(item.name,current.parents)});
+              size:item.size,technical:inferResourceInfo(item.name,current.parents,parentSpecMemo)});
           }
         }
       }
@@ -178,11 +199,16 @@ export class QuarkSync {
   }
   private async find(key: string, input: QuarkMatchQuery, signal: AbortSignal) {
     const query=this.validateQuery(input);
-    const {source,root}=this.group(key);
+    const {source,root,group}=this.group(key);
     this.active(signal);
     this.store.setQuery(source.scope,root,key,query);
     try {
-      const results=await this.context().metadata.search({query:query.title,year:this.group(key).group.season !== null ? null : query.year,mediaType:query.mediaType});
+      const results=await this.context().metadata.search({
+        query:query.title,
+        year:group.season !== null ? null : query.year,
+        mediaType:query.mediaType,
+        includePosters:false,
+      });
       this.active(signal);
       this.cache.set(key,{candidates:rankMatches(results,query),error:null});
     } catch(error) {

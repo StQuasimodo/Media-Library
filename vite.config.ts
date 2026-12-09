@@ -13,9 +13,9 @@ function contentSecurityPolicy(): Plugin {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: mycinema: https://image.tmdb.org",
+    "img-src 'self' data: mycinema: https://image.tmdb.org",
     "font-src 'self' data:",
-    "connect-src 'self' https://api.themoviedb.org",
+    "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -34,7 +34,7 @@ function contentSecurityPolicy(): Plugin {
 }
 
 export default defineConfig({
-  base: '/',
+  base: './',
   plugins: [react(), contentSecurityPolicy()],
   resolve: {
     alias: {
@@ -43,10 +43,8 @@ export default defineConfig({
     },
   },
   server: {
-    host: '0.0.0.0',
-    port: 3000,
+    port: 5273,
     strictPort: true,
-    allowedHosts: true,
   },
   build: {
     outDir: 'dist',

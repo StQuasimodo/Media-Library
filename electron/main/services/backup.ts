@@ -154,10 +154,11 @@ export class BackupService {
     mkdirSync(directory, { recursive: true });
     const repo = this.options.getRepo();
     const films = repo.listAllFilms();
-    const entries = repo.listAllEntries();
-    const collections = repo.listCollections();
+    const entries = repo.listRawEntries();
+    const collections = repo.listRawCollections();
     const resources = repo.listAllResources();
     const cloudResources = repo.listCloudResources();
+    const memberships = repo.listMemberships();
     const includesSensitiveData = cloudResources.length > 0 || resources.some(
       (resource) => Boolean(resource.accessCode) || Boolean(resource.shareUrl),
     );
@@ -177,29 +178,9 @@ export class BackupService {
         cloudResources: cloudResources.length,
       },
       films,
-      collectionEntries: entries.map((entry) => ({
-        id: entry.id,
-        filmId: entry.filmId,
-        personalRating: entry.personalRating,
-        watchStatus: entry.watchStatus,
-        collectedAt: entry.collectedAt,
-        watchedAt: entry.watchedAt,
-        favoriteReason: entry.favoriteReason,
-        personalReview: entry.personalReview,
-        sortOrder: entry.sortOrder,
-        createdAt: entry.createdAt,
-        updatedAt: entry.updatedAt,
-      })),
-      collections: collections.map((collection) => ({
-        id: collection.id,
-        name: collection.name,
-        description: collection.description,
-        coverPath: collection.coverPath,
-        sortOrder: collection.sortOrder,
-        createdAt: collection.createdAt,
-        updatedAt: collection.updatedAt,
-      })),
-      collectionFilms: repo.listMemberships(),
+      collectionEntries: entries,
+      collections,
+      collectionFilms: memberships,
       mediaResources: resources,
       quarkCloudResources: cloudResources,
       settings: repo.getSettings(),
@@ -217,8 +198,9 @@ export class BackupService {
     const payload = this.options.getDb().transaction(() => {
       const repo = this.options.getRepo();
       const films = repo.listAllFilms();
-      const entries = repo.listAllEntries().map(({ film, collectionIds, ...entry }) => entry);
-      const collections = repo.listCollections().map(({ filmCount, previewPosterPaths, ...collection }) => collection);
+      const entries = repo.listRawEntries();
+      const collections = repo.listRawCollections();
+      const memberships = repo.listMemberships();
       const files = this.options.getDb().prepare(`SELECT f.file_id AS fileId, f.root_id AS rootId,
         f.parent_id AS parent, f.name, COALESCE(f.size_bytes,0) AS size,
         f.film_id AS filmId, COALESCE(c.ignored,0) AS ignored
@@ -229,12 +211,12 @@ export class BackupService {
         .all<{fileId:string;rootId:string;parent:string;name:string;size:number;filmId:string|null;ignored:number}>()
         .map(file => ({ ...file, filmId: file.ignored ? null : file.filmId, ignored: Boolean(file.ignored) }));
       const resources = repo.listAllResources();
-      for (const rows of [films, entries, collections, files, resources, repo.listMemberships()]) {
+      for (const rows of [films, entries, collections, files, resources, memberships]) {
         if (rows.length > 10000) throw new AppError('VALIDATION', '迁移记录超过电视端上限（每类10000条），请先缩小迁移范围。');
       }
       return { format: 'my-cinema-export', formatVersion: 2,
         application: { name: 'My Cinema', version: this.options.appVersion }, exportedAt: new Date().toISOString(),
-        films, collectionEntries: entries, collections, collectionFilms: repo.listMemberships(), mediaResources: resources,
+        films, collectionEntries: entries, collections, collectionFilms: memberships, mediaResources: resources,
         quarkTransfer: { version: 1, files },
       };
     });

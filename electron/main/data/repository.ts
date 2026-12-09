@@ -163,6 +163,49 @@ export class LibraryRepository {
     return rows.map(rowToFilm);
   }
 
+  listFilmsByIds(ids: string[]): Map<string, Film> {
+    const map = new Map<string, Film>();
+    const unique = [...new Set(ids)];
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(`SELECT * FROM films WHERE id IN (${placeholders})`)
+        .all<FilmRow>(...chunk);
+      for (const row of rows) map.set(row.id, rowToFilm(row));
+    }
+    return map;
+  }
+
+  /** Lightweight TV-only snapshot for relationship version checks without loading all movies. */
+  listTvSnapshot(): Array<{
+    id: string;
+    externalId: string | null;
+    title: string;
+    originalTitle: string | null;
+    metadataUpdatedAt: string | null;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, external_id, title, original_title, metadata_updated_at
+         FROM films WHERE media_type = 'tv' ORDER BY id ASC`,
+      )
+      .all<{
+        id: string;
+        external_id: string | null;
+        title: string;
+        original_title: string | null;
+        metadata_updated_at: string | null;
+      }>();
+    return rows.map((row) => ({
+      id: row.id,
+      externalId: row.external_id,
+      title: row.title,
+      originalTitle: row.original_title,
+      metadataUpdatedAt: row.metadata_updated_at,
+    }));
+  }
+
   listCloudResources(filmId?: string): import('../../../src/shared/quarkSync').QuarkCloudResource[] {
     return this.db.prepare(`SELECT scope || ':' || file_id AS id, film_id AS filmId, file_id AS fileId, name, path, season, episode,
       size_bytes AS size, technical_json AS technical,
@@ -175,6 +218,17 @@ export class LibraryRepository {
     const rows = this.db.prepare(`${collectionEntrySelect} ORDER BY e.created_at ASC`).all<EntryJoinRow>();
     const membership = this.collectionIdsForEntries(rows.map((row) => row.id));
     return rows.map((row) => entryJoinToEntry(row, membership.get(row.id) ?? []));
+  }
+
+  /** Raw entry rows without film JOINs or membership lookups, used by bounded exports. */
+  listRawEntries(): Array<Omit<CollectionEntry, 'film' | 'collectionIds'>> {
+    const rows = this.db
+      .prepare('SELECT * FROM collection_entries ORDER BY created_at ASC')
+      .all<EntryRow>();
+    return rows.map((row) => {
+      const { film: _film, collectionIds: _ids, ...entry } = rowToEntry(row, null as unknown as Film, []);
+      return entry;
+    });
   }
 
   listMemberships(): Array<{ collectionId: string; entryId: string; sortOrder: number; addedAt: string }> {
@@ -355,6 +409,46 @@ export class LibraryRepository {
     return rows.map((row) => rowToCollection(row, previews.get(row.id) ?? []));
   }
 
+  countCollections(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM collections').get<{ count: number }>();
+    return row?.count ?? 0;
+  }
+
+  listCollectionsByIds(ids: string[]): FilmCollection[] {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return [];
+    const rows: CollectionRow[] = [];
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500);
+      const placeholders = chunk.map(() => '?').join(', ');
+      rows.push(
+        ...this.db
+          .prepare(
+            `SELECT c.*, (SELECT COUNT(*) FROM collection_films cf WHERE cf.collection_id = c.id) AS film_count
+             FROM collections c
+             WHERE c.id IN (${placeholders})
+             ORDER BY c.sort_order ASC, c.created_at ASC`,
+          )
+          .all<CollectionRow>(...chunk),
+      );
+    }
+    rows.sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
+    if (rows.length === 0) return [];
+    const previews = this.collectionPreviewPosters(rows.map((row) => row.id));
+    return rows.map((row) => rowToCollection(row, previews.get(row.id) ?? []));
+  }
+
+  /** Raw collection rows without counts or preview poster JOINs, used by exports. */
+  listRawCollections(): Array<Omit<FilmCollection, 'filmCount' | 'previewPosterPaths'>> {
+    const rows = this.db
+      .prepare('SELECT * FROM collections ORDER BY sort_order ASC, created_at ASC')
+      .all<CollectionRow>();
+    return rows.map((row) => {
+      const { filmCount: _count, previewPosterPaths: _previews, ...collection } = rowToCollection(row);
+      return collection;
+    });
+  }
+
   getCollection(id: string): FilmCollection | null {
     const row = this.db
       .prepare(
@@ -495,17 +589,20 @@ export class LibraryRepository {
   private collectionIdsForEntries(entryIds: string[]): Map<string, string[]> {
     const map = new Map<string, string[]>();
     if (entryIds.length === 0) return map;
-    const placeholders = entryIds.map(() => '?').join(', ');
-    const rows = this.db
-      .prepare(
-        `SELECT collection_id, collection_entry_id FROM collection_films
-         WHERE collection_entry_id IN (${placeholders})`,
-      )
-      .all<{ collection_id: string; collection_entry_id: string }>(...entryIds);
-    for (const row of rows) {
-      const list = map.get(row.collection_entry_id) ?? [];
-      list.push(row.collection_id);
-      map.set(row.collection_entry_id, list);
+    for (let i = 0; i < entryIds.length; i += 500) {
+      const chunk = entryIds.slice(i, i + 500);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(
+          `SELECT collection_id, collection_entry_id FROM collection_films
+           WHERE collection_entry_id IN (${placeholders})`,
+        )
+        .all<{ collection_id: string; collection_entry_id: string }>(...chunk);
+      for (const row of rows) {
+        const list = map.get(row.collection_entry_id);
+        if (list) list.push(row.collection_id);
+        else map.set(row.collection_entry_id, [row.collection_id]);
+      }
     }
     return map;
   }
@@ -513,21 +610,27 @@ export class LibraryRepository {
   private collectionPreviewPosters(collectionIds: string[]): Map<string, string[]> {
     const map = new Map<string, string[]>();
     if (collectionIds.length === 0) return map;
-    const placeholders = collectionIds.map(() => '?').join(', ');
-    const rows = this.db
-      .prepare(
-        `SELECT cf.collection_id, f.poster_path
-         FROM collection_films cf
-         JOIN collection_entries e ON e.id = cf.collection_entry_id
-         JOIN films f ON f.id = e.film_id
-         WHERE cf.collection_id IN (${placeholders}) AND f.poster_path IS NOT NULL
-         ORDER BY cf.sort_order ASC`,
-      )
-      .all<{ collection_id: string; poster_path: string }>(...collectionIds);
-    for (const row of rows) {
-      const list = map.get(row.collection_id) ?? [];
-      if (list.length < 4) list.push(row.poster_path);
-      map.set(row.collection_id, list);
+    for (let i = 0; i < collectionIds.length; i += 500) {
+      const chunk = collectionIds.slice(i, i + 500);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(
+          `SELECT collection_id, poster_path FROM (
+             SELECT cf.collection_id, f.poster_path,
+               ROW_NUMBER() OVER (PARTITION BY cf.collection_id ORDER BY cf.sort_order ASC) AS rn
+             FROM collection_films cf
+             JOIN collection_entries e ON e.id = cf.collection_entry_id
+             JOIN films f ON f.id = e.film_id
+             WHERE cf.collection_id IN (${placeholders}) AND f.poster_path IS NOT NULL
+           ) WHERE rn <= 4
+           ORDER BY collection_id, rn ASC`,
+        )
+        .all<{ collection_id: string; poster_path: string }>(...chunk);
+      for (const row of rows) {
+        const list = map.get(row.collection_id);
+        if (list) list.push(row.poster_path);
+        else map.set(row.collection_id, [row.poster_path]);
+      }
     }
     return map;
   }

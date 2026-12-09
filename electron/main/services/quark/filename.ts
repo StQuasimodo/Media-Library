@@ -14,8 +14,22 @@ function episodeNumber(text: string): number | null {
   return chineseDigits[text] ?? null;
 }
 
+const normal = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const seasonFolderPattern = /^(?:season[ ._-]*|s)(\d{1,2})$/i;
+const chineseSeasonFolderPattern = /^第([一二三四五六七八九十两\d]{1,3})季$/;
+
+function inferParent(name: string, memo?: Map<string, QuarkNameHint>): QuarkNameHint {
+  if (!memo) return inferVideoName(name);
+  let cached = memo.get(name);
+  if (!cached) {
+    cached = inferVideoName(name);
+    memo.set(name, cached);
+  }
+  return cached;
+}
+
 /** Conservative extraction for display; never asserts that a TMDB match exists. */
-export function inferVideoName(filename: string, parents: string[] = []): QuarkNameHint {
+export function inferVideoName(filename: string, parents: string[] = [], memo?: Map<string, QuarkNameHint>): QuarkNameHint {
   let text = filename.replace(extension, '').replace(/_/g, ' ').trim();
   let season: number | null = null;
   let episode: number | null = null;
@@ -39,11 +53,11 @@ export function inferVideoName(filename: string, parents: string[] = []): QuarkN
     if (standaloneEpisode) { episode = episodeNumber(standaloneEpisode[1]); text = text.slice(0, standaloneEpisode.index).trim(); }
   }
   if (!text || genericFolder.test(text)) {
-    const seasonFolder = parents.map((part) => /^(?:season[ ._-]*|s)(\d{1,2})$/i.exec(part) ?? /^第([一二三四五六七八九十两\d]{1,3})季$/.exec(part)).findLast(Boolean);
+    const seasonFolder = parents.map((part) => seasonFolderPattern.exec(part) ?? chineseSeasonFolderPattern.exec(part)).findLast(Boolean);
     if (season == null && seasonFolder) season = episodeNumber(seasonFolder[1]);
     const parent = parents.findLast((part) => !genericFolder.test(part));
     if (parent) {
-      const hint = inferVideoName(parent);
+      const hint = inferParent(parent, memo);
       text = hint.title;
       inheritedYear = hint.year;
       season ??= hint.season;
@@ -62,10 +76,23 @@ export function inferVideoName(filename: string, parents: string[] = []): QuarkN
   }
   text = text.replace(/(?:^|[ .\[(\-])(?:2160p|1080p|720p|4k|uhd|bluray|blu-ray|bdrip|web-dl|webrip|hdtv|x26[45]|h[ .]?26[45]|hevc|avc|av1|vp9|vc-1|mpeg-?2|remux|dts|aac|ddp|e-?ac-?3|truehd|atmos|hdr10\+?|hdr|dovi|dolby[ .-]?vision|hlg|dv|\d+(?:bit|fps|mbps|kbps)|国语|粤语|国英双语|国粤双语|中英双字|中英字幕|chs|cht)(?:\b|$|[ .\[\]\-]).*$/i, '');
   const title = text.replace(/\[[^\]]*\]/g, ' ').replace(/[.]/g, ' ').replace(/^[\s([\]-]+|[\s)\]\-]+$/g, '').replace(/\s+/g, ' ').trim();
-  const normal = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const parentHint = parents.map(parent => inferVideoName(parent)).findLast(hint => normal(hint.title) === normal(title));
-  year ??= parentHint?.year ?? null;
-  const seasonFolder = parents.map(part => /^(?:season[ ._-]*|s)(\d{1,2})$/i.exec(part) ?? /^第([一二三四五六七八九十两\d]{1,3})季$/.exec(part)).findLast(Boolean);
-  season ??= seasonFolder ? episodeNumber(seasonFolder[1]) : parentHint?.season ?? null;
+  if (parents.length && (year === null || season === null)) {
+    let parentHint: QuarkNameHint | undefined;
+    const normalizedTitle = normal(title);
+    if (year === null || season === null) {
+      for (let i = parents.length - 1; i >= 0; i--) {
+        const hint = inferParent(parents[i], memo);
+        if (normal(hint.title) === normalizedTitle) {
+          parentHint = hint;
+          break;
+        }
+      }
+    }
+    year ??= parentHint?.year ?? null;
+    if (season === null) {
+      const seasonFolder = parents.map(part => seasonFolderPattern.exec(part) ?? chineseSeasonFolderPattern.exec(part)).findLast(Boolean);
+      season = seasonFolder ? episodeNumber(seasonFolder[1]) : parentHint?.season ?? null;
+    }
+  }
   return { title: title || filename.replace(extension, ''), year, season, episode };
 }

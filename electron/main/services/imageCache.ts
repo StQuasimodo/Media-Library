@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
 export type ImageKind = 'poster' | 'backdrop';
@@ -35,6 +35,11 @@ export interface ImageCacheOptions {
   maxBytes?: number;
 }
 
+export interface PruneImagesResult {
+  removed: number;
+  reclaimedBytes: number;
+}
+
 /**
  * Stores poster/backdrop images outside the database.
  *
@@ -46,6 +51,8 @@ export class ImageCache {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private readonly maxBytes: number;
+  private readonly inFlight = new Map<string, Promise<string>>();
+  private tempSeq = 0;
 
   constructor(options: ImageCacheOptions) {
     this.root = resolve(options.root);
@@ -72,6 +79,18 @@ export class ImageCache {
     const existing = manual ? Object.keys(EXT_TO_MIME).map(ext => `${kind}/manual/${filename}.${ext}`).find(path => this.resolveRelative(path)) : this.findExisting(kind, hash);
     if (existing) return existing;
 
+    const flightKey = manual ? `${kind}:manual:${filename}` : `${kind}:${hash}`;
+    const active = this.inFlight.get(flightKey);
+    if (active) return active;
+
+    const task = this.downloadAndWrite(url, kind, manual, filename, hash).finally(() => {
+      if (this.inFlight.get(flightKey) === task) this.inFlight.delete(flightKey);
+    });
+    this.inFlight.set(flightKey, task);
+    return task;
+  }
+
+  private async downloadAndWrite(url: string, kind: ImageKind, manual: boolean, filename: string, hash: string): Promise<string> {
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
@@ -86,24 +105,58 @@ export class ImageCache {
     }
 
     if (!response.ok) {
+      response.body?.cancel().catch(() => {});
       throw new ImageCacheError(`图片下载失败：HTTP ${response.status}`, 'status');
     }
 
     const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
     const ext = MIME_TO_EXT[contentType];
     if (!ext) {
+      response.body?.cancel().catch(() => {});
       throw new ImageCacheError(`图片格式不受支持：${contentType || '未知'}`, 'type');
     }
 
+    const declaredLength = Number(response.headers.get('content-length'));
+    if (Number.isFinite(declaredLength) && declaredLength > this.maxBytes) {
+      response.body?.cancel().catch(() => {});
+      throw new ImageCacheError('图片体积过大。', 'size');
+    }
+
     let buffer: Buffer;
-    try {
-      const arrayBuffer = await response.arrayBuffer();
-      buffer = Buffer.from(arrayBuffer);
-    } catch (error) {
-      throw new ImageCacheError(
-        `图片读取失败：${error instanceof Error ? error.message : String(error)}`,
-        'network',
-      );
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          total += value.byteLength;
+          if (total > this.maxBytes) {
+            reader.cancel().catch(() => {});
+            throw new ImageCacheError('图片体积过大。', 'size');
+          }
+          chunks.push(value);
+        }
+      } catch (error) {
+        if (error instanceof ImageCacheError) throw error;
+        throw new ImageCacheError(
+          `图片读取失败：${error instanceof Error ? error.message : String(error)}`,
+          'network',
+        );
+      }
+      buffer = Buffer.concat(chunks, total);
+    } else {
+      try {
+        const arrayBuffer = await response.arrayBuffer();
+        buffer = Buffer.from(arrayBuffer);
+      } catch (error) {
+        throw new ImageCacheError(
+          `图片读取失败：${error instanceof Error ? error.message : String(error)}`,
+          'network',
+        );
+      }
     }
 
     if (buffer.byteLength === 0) throw new ImageCacheError('图片内容为空。', 'type');
@@ -112,7 +165,7 @@ export class ImageCache {
     const relative = manual ? `${kind}/manual/${filename}.${ext}` : `${kind}/${hash.slice(0, 2)}/${hash}.${ext}`;
     const absolute = join(this.root, relative);
     mkdirSync(dirname(absolute), { recursive: true });
-    const temporary = `${absolute}.${process.pid}.${Date.now()}.tmp`;
+    const temporary = `${absolute}.${process.pid}.${Date.now()}.${++this.tempSeq}.tmp`;
     try {
       writeFileSync(temporary, buffer);
       renameSync(temporary, absolute);
@@ -129,8 +182,71 @@ export class ImageCache {
   async storeSeason(url:string,externalId:string,scope:'season'|'series'='season'):Promise<string>{
     const identity=/^(\d+):season:(\d+)$/.exec(externalId);if(!identity)throw new ImageCacheError('季标识无效。','type');
     const cached=await this.store(url,'backdrop'),file=cached.split('/').at(-1)!;
-    const relative=`backdrop/${scope==='series'?`series/${identity[1]}`:`season/${identity[1]}-${identity[2]}`}/${file}`,absolute=join(this.root,relative);
-    mkdirSync(dirname(absolute),{recursive:true});copyFileSync(this.resolveRelative(cached)!,absolute);return relative;
+    const relative=`backdrop/${scope==='series'?`series/${identity[1]}`:`season/${identity[1]}-${identity[2]}`}/${file}`;
+    if (this.resolveRelative(relative)) return relative;
+    const absolute=join(this.root,relative);
+    mkdirSync(dirname(absolute),{recursive:true});
+    const temporary=`${absolute}.${process.pid}.${Date.now()}.${++this.tempSeq}.tmp`;
+    try {
+      copyFileSync(this.resolveRelative(cached)!,temporary);
+      renameSync(temporary,absolute);
+    } catch (error) {
+      rmSync(temporary,{force:true});
+      throw new ImageCacheError(`图片写入失败：${error instanceof Error ? error.message : String(error)}`,'write');
+    }
+    return relative;
+  }
+
+  /** Removes cached image files under `poster/` and `backdrop/` that are no longer referenced. */
+  pruneUnused(referencedPaths: Iterable<string>): PruneImagesResult {
+    const keep = new Set<string>();
+    for (const raw of referencedPaths) {
+      if (!raw) continue;
+      const normalized = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (RELATIVE_PATTERN.test(normalized)) keep.add(normalized);
+    }
+    let removed = 0;
+    let reclaimedBytes = 0;
+    const walk = (dir: string, relPrefix: string, isRootKind: boolean) => {
+      if (!existsSync(dir)) return;
+      let entries;
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const fullPath = join(dir, entry.name);
+        const relPath = `${relPrefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+          walk(fullPath, relPath, false);
+        } else if (entry.isFile() && RELATIVE_PATTERN.test(relPath) && !keep.has(relPath)) {
+          try {
+            reclaimedBytes += statSync(fullPath).size;
+          } catch {
+            // Ignore stat races before unlink.
+          }
+          try {
+            rmSync(fullPath, { force: true });
+            removed += 1;
+          } catch {
+            // Ignore locked or already removed files.
+          }
+        }
+      }
+      if (!isRootKind) {
+        try {
+          if (readdirSync(dir).length === 0) rmdirSync(dir);
+        } catch {
+          // Ignore non-empty or concurrent directory changes.
+        }
+      }
+    };
+    for (const kind of ['poster', 'backdrop'] as const) {
+      walk(join(this.root, kind), kind, true);
+    }
+    return { removed, reclaimedBytes };
   }
 
   /** Absolute path for a stored image, or null when the path is invalid or missing. */

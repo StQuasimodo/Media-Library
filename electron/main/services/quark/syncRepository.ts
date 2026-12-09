@@ -26,7 +26,14 @@ export class SyncRepository {
   }
   reset() {
     this.state();
-    this.db.prepare('UPDATE quark_sync_source SET scope=?,folder_json=NULL,auto_import=0,last_scan_at=NULL WHERE id=1').run(randomUUID());
+    const nextScope = randomUUID();
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE quark_sync_source SET scope=?,folder_json=NULL,auto_import=0,last_scan_at=NULL WHERE id=1').run(nextScope);
+      // Keep linked historical cloud files (film_id IS NOT NULL) so detail pages can
+      // still show inactive legacy links, while pruning unlinked rows and stale choices.
+      this.db.prepare('DELETE FROM quark_cloud_files WHERE scope!=? AND film_id IS NULL').run(nextScope);
+      this.db.prepare('DELETE FROM quark_match_choices WHERE scope!=?').run(nextScope);
+    });
   }
   files(scope: string, root: string, key?: string): StoredFile[] {
     return this.db.prepare(`SELECT file_id AS id,parent_id AS parentId,name,path,title,year,season,episode,
@@ -57,6 +64,20 @@ export class SyncRepository {
   choice(scope: string, root: string, key: string): { filmId: string | null; ignored: boolean; query: QuarkMatchQuery | null } | null {
     const row=this.db.prepare('SELECT film_id,ignored,query_json FROM quark_match_choices WHERE scope=? AND root_id=? AND group_key=?').get<any>(scope,root,key);
     return row ? { filmId: row.film_id, ignored: Boolean(row.ignored), query: row.query_json ? JSON.parse(row.query_json) : null } : null;
+  }
+  choices(scope: string, root: string): Map<string, { filmId: string | null; ignored: boolean; query: QuarkMatchQuery | null }> {
+    const rows = this.db
+      .prepare('SELECT group_key,film_id,ignored,query_json FROM quark_match_choices WHERE scope=? AND root_id=?')
+      .all<any>(scope, root);
+    const map = new Map<string, { filmId: string | null; ignored: boolean; query: QuarkMatchQuery | null }>();
+    for (const row of rows) {
+      map.set(row.group_key, {
+        filmId: row.film_id,
+        ignored: Boolean(row.ignored),
+        query: row.query_json ? JSON.parse(row.query_json) : null,
+      });
+    }
+    return map;
   }
   setQuery(scope: string, root: string, key: string, query: QuarkMatchQuery) {
     this.db.prepare(`INSERT INTO quark_match_choices(scope,root_id,group_key,query_json) VALUES(?,?,?,?)

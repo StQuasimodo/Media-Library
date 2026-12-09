@@ -183,6 +183,8 @@ export interface MetadataSearchOptions {
   query: string;
   mediaType: MediaType | 'all';
   year?: number | null;
+  /** Defaults to true; background matchers pass false to avoid redundant /images calls. */
+  includePosters?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

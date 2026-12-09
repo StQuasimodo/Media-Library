@@ -79,7 +79,7 @@ export class LibraryService {
 
     const recent = entries.slice(0, 12);
     const collections = this.repo.listCollections();
-    const stats = this.getStats();
+    const stats = this.getStats(collections.length);
     return {
       featured,
       recent,
@@ -90,15 +90,14 @@ export class LibraryService {
     };
   }
 
-  getStats(): LibraryStats {
+  getStats(collectionCount?: number): LibraryStats {
     const statusCounts = this.repo.countByStatus();
-    const collections = this.repo.listCollections();
     return {
       totalFilms: statusCounts.total,
       watchedFilms: statusCounts.watched ?? 0,
       watchingFilms: statusCounts.watching ?? 0,
       wantFilms: statusCounts.want ?? 0,
-      collectionCount: collections.length,
+      collectionCount: collectionCount ?? this.repo.countCollections(),
       resourceCount: this.repo.countResources(),
     };
   }
@@ -118,9 +117,7 @@ export class LibraryService {
     return {
       film,
       entry,
-      collections: this.repo
-        .listCollections()
-        .filter((collection) => entry.collectionIds.includes(collection.id)),
+      collections: this.repo.listCollectionsByIds(entry.collectionIds),
       resources: this.repo.listResources(film.id),
       cloudResources: this.repo.listCloudResources(film.id),
     };
@@ -245,20 +242,24 @@ export class LibraryService {
     let backdropPath: string | null = null;
     let imageWarning: string | null = null;
 
-    if (candidate.posterUrl) {
-      try {
-        posterPath = await this.images.store(candidate.posterUrl, 'poster');
-      } catch (error) {
-        imageWarning = `海报未能缓存：${error instanceof Error ? error.message : String(error)}`;
-      }
+    const [posterResult, backdropResult] = await Promise.allSettled([
+      candidate.posterUrl ? this.images.store(candidate.posterUrl, 'poster') : Promise.resolve(null),
+      candidate.backdropUrl
+        ? (candidate.mediaType === 'tv' && candidate.externalId.includes(':season:')
+          ? this.images.storeSeason(candidate.backdropUrl, candidate.externalId, candidate.backdropScope)
+          : this.images.store(candidate.backdropUrl, 'backdrop'))
+        : Promise.resolve(null),
+    ]);
+    if (posterResult.status === 'fulfilled') posterPath = posterResult.value;
+    else {
+      const error = posterResult.reason;
+      imageWarning = `海报未能缓存：${error instanceof Error ? error.message : String(error)}`;
     }
-    if (candidate.backdropUrl) {
-      try {
-        backdropPath = candidate.mediaType==='tv'&&candidate.externalId.includes(':season:')?await this.images.storeSeason(candidate.backdropUrl,candidate.externalId,candidate.backdropScope):await this.images.store(candidate.backdropUrl, 'backdrop');
-      } catch (error) {
-        const message = `背景图未能缓存：${error instanceof Error ? error.message : String(error)}`;
-        imageWarning = imageWarning ? `${imageWarning}；${message}` : message;
-      }
+    if (backdropResult.status === 'fulfilled') backdropPath = backdropResult.value;
+    else {
+      const error = backdropResult.reason;
+      const message = `背景图未能缓存：${error instanceof Error ? error.message : String(error)}`;
+      imageWarning = imageWarning ? `${imageWarning}；${message}` : message;
     }
 
     const timestamp = now();
@@ -410,24 +411,22 @@ export class LibraryService {
     const clearBackdrop = candidate.backdropSelection === 'resolved' ||
       (candidate.backdropSelection === undefined && season != null);
     let backdropPath = !this.images.manualUrl(film.backdropPath) && clearBackdrop && candidate.backdropUrl === null ? null : film.backdropPath;
-    if (candidate.posterUrl || this.images.manualUrl(film.posterPath)) {
-      try {
-        const manual=this.images.manualUrl(film.posterPath);
-        posterPath = await this.images.store(manual ?? candidate.posterUrl!, 'poster', Boolean(manual));
-      } catch {
-        // Keep the existing cached poster when the refresh download fails.
-        imageWarnings.push('海报下载失败，保留已有缓存。');
-      }
-    }
-    if (candidate.backdropUrl || this.images.manualUrl(film.backdropPath)) {
-      try {
-        const manual=this.images.manualUrl(film.backdropPath);
-        backdropPath = !manual&&film.mediaType==='tv'&&film.externalId?.includes(':season:')?await this.images.storeSeason(candidate.backdropUrl!,film.externalId,candidate.backdropScope):await this.images.store(manual ?? candidate.backdropUrl!, 'backdrop', Boolean(manual));
-      } catch {
-        // Same for the backdrop.
-        imageWarnings.push('背景下载失败，保留已有缓存。');
-      }
-    }
+    const manualPoster = this.images.manualUrl(film.posterPath);
+    const manualBackdrop = this.images.manualUrl(film.backdropPath);
+    const [posterResult, backdropResult] = await Promise.allSettled([
+      candidate.posterUrl || manualPoster
+        ? this.images.store(manualPoster ?? candidate.posterUrl!, 'poster', Boolean(manualPoster))
+        : Promise.resolve(posterPath),
+      candidate.backdropUrl || manualBackdrop
+        ? (!manualBackdrop && film.mediaType === 'tv' && film.externalId?.includes(':season:')
+          ? this.images.storeSeason(candidate.backdropUrl!, film.externalId, candidate.backdropScope)
+          : this.images.store(manualBackdrop ?? candidate.backdropUrl!, 'backdrop', Boolean(manualBackdrop)))
+        : Promise.resolve(backdropPath),
+    ]);
+    if (posterResult.status === 'fulfilled') posterPath = posterResult.value;
+    else imageWarnings.push('海报下载失败，保留已有缓存。');
+    if (backdropResult.status === 'fulfilled') backdropPath = backdropResult.value;
+    else imageWarnings.push('背景下载失败，保留已有缓存。');
 
     assertActive();
     const current = this.repo.getFilm(filmId);

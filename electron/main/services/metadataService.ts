@@ -52,8 +52,14 @@ export class MetadataService {
   private async resolveRelatedTv():Promise<{updated:number;failed:number}>{
     if(this.disposed||this.relationsPaused)return {updated:0,failed:0};
     const all=this.repo.listAllFilms(),targets=tvTargets(all);let updated=0,failed=0,index=0;
-    const version=(films:Film[])=>JSON.stringify(films.filter(f=>f.mediaType==='tv').map(f=>[f.id,f.externalId,f.title,f.originalTitle,f.metadataUpdatedAt]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
-    const snapshot=version(all),signature=JSON.stringify([targets,snapshot]),movies=all.filter(relationWritable);if(signature!==this.relationTargetsSignature||this.relatedAttempts.size>4096){this.relatedAttempts.clear();this.relationTargetsSignature=signature;}
+    const tvSignature=(rows:Array<{id:string;externalId:string|null;title:string;originalTitle:string|null;metadataUpdatedAt:string|null}>)=>
+      JSON.stringify(rows.map(f=>[f.id,f.externalId,f.title,f.originalTitle,f.metadataUpdatedAt]));
+    const initialTv=this.repo.listTvSnapshot();
+    const snapshot=tvSignature(initialTv);
+    const targetIds=new Set(targets.map(tv=>tv.id));
+    const signature=JSON.stringify([targets.map(({id,title,aliases,hintsAt})=>({id,title,aliases,hintsAt})),snapshot]);
+    const movies=all.filter(relationWritable);
+    if(signature!==this.relationTargetsSignature||this.relatedAttempts.size>4096){this.relatedAttempts.clear();this.relationTargetsSignature=signature;}
     const worker=async()=>{while(index<movies.length&&!this.disposed&&!this.relationsPaused){const movie=movies[index++];
       if(franchise({...movie,series:movie.series?{...movie.series,relatedTv:undefined}:movie.series}))continue;
       const stored=validRelationshipHints(movie.series?.relationshipHints)?movie.series.relationshipHints:null;
@@ -65,11 +71,12 @@ export class MetadataService {
           if(hints.cast.length)for(const tv of candidates){if(this.disposed||this.relationsPaused)break;const match=relatedTvCandidate(movie,tv,hints,tv.hints??await this.provider.relationshipHints(tv.id,'tv'));if(match)matches.push(match);}related=chooseRelatedTv(matches);
         }
         if(this.disposed)return;const current=this.repo.getFilm(movie.id);if(!current||!relationWritable(current)||current.externalId!==movie.externalId||current.title!==movie.title||current.originalTitle!==movie.originalTitle||current.metadataUpdatedAt!==movie.metadataUpdatedAt)continue;
-        const fresh=this.repo.listAllFilms();if(version(fresh)!==snapshot)continue;if(related&&!tvTargets(fresh).some(tv=>tv.id===related!.tvId))continue;
+        const freshTv=this.repo.listTvSnapshot();if(tvSignature(freshTv)!==snapshot)continue;
+        if(related&&!targetIds.has(related.tvId))continue;
         this.relatedAttempts.add(key);if(JSON.stringify(current.series?.relatedTv??null)===JSON.stringify(related))continue;
         const series={...(current.series??{key:'work:'+current.id,title:current.title,order:null})};if(related)series.relatedTv=related;else delete series.relatedTv;
         this.repo.updateFilm(current.id,{series:!related&&series.key.startsWith('work:')&&series.franchise===undefined?null:series});updated++;
-      }catch{failed++;this.relationsPaused=true;}
+      }catch(error){failed++;if(!(error instanceof AppError)||error.code!=='NOT_FOUND')this.relationsPaused=true;}
     }};await Promise.all([worker(),worker()]);return {updated,failed};
   }
 
@@ -94,6 +101,7 @@ export class MetadataService {
       query,
       mediaType,
       year: options.year ?? null,
+      includePosters: options.includePosters,
     });
     if (results.length === 0) {
       throw new AppError('NO_RESULTS', `没有找到与「${query}」匹配的影视资料。`);
@@ -138,8 +146,19 @@ export class MetadataService {
     return this.library.selectArtwork(filmId,kind,url,path!==null,scope);
   }
 
+  resetRelationshipCache(): void {
+    this.relationsPaused = false;
+    this.relatedAttempts.clear();
+    this.provider.clearRelationshipHints?.();
+  }
+
   /** Re-fetches external metadata for a stored film; personal fields stay untouched. */
-  async refreshFilm(filmId: string, assertActive: () => void = () => {}, onImageWarning?: (message: string) => void): Promise<Film> {
+  async refreshFilm(
+    filmId: string,
+    assertActive: () => void = () => {},
+    onImageWarning?: (message: string) => void,
+    options?: { preserveRelationshipCache?: boolean },
+  ): Promise<Film> {
     assertActive();
     const film = this.repo.getFilm(filmId);
     if (!film) throw new AppError('NOT_FOUND', '作品不存在。');
@@ -147,7 +166,7 @@ export class MetadataService {
       throw new AppError('VALIDATION', '这部作品是手动添加的，没有可刷新的外部资料。');
     }
     const candidate = await this.provider.getCandidate(film.externalId, film.mediaType);
-    this.relationsPaused=false;this.relatedAttempts.clear();this.provider.clearRelationshipHints?.();
+    if (!options?.preserveRelationshipCache) this.resetRelationshipCache();
     assertActive();
     return this.library.applyExternalMetadata(filmId, candidate, assertActive, onImageWarning);
   }

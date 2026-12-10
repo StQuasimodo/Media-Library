@@ -34,18 +34,27 @@
             document.querySelector('[class*="LoginComponent--modal--"]');
     }
 
+    function ensureVisible() {
+        var card = findCard();
+        if (!card) return;
+        var qr = document.querySelector('.qrcode-display, [class*="qrcode"] canvas, [class*="qrcode"] img') || card;
+        if (qr && qr.getBoundingClientRect) {
+            var rect = qr.getBoundingClientRect();
+            if (rect.width > 0 && (rect.right > window.innerWidth || rect.left < 0)) {
+                var targetX = Math.max(0, (window.scrollX || window.pageXOffset || 0) + rect.left - (window.innerWidth - rect.width) / 2);
+                window.scrollTo(targetX, window.scrollY || window.pageYOffset || 0);
+            }
+        }
+    }
+
     function update() {
         // The site mounts its login card asynchronously. Leave unrelated pages in their own layout.
         var card = findCard();
         var root = document.documentElement;
         if (card) {
-            if (!root.hasAttribute(attribute)) root.setAttribute(attribute, '');
-            var qr = document.querySelector('.qrcode-display, [class*="qrcode"] canvas, [class*="qrcode"] img') || card;
-            if (qr && qr.getBoundingClientRect) {
-                var rect = qr.getBoundingClientRect();
-                if (rect.width > 0 && (rect.right > window.innerWidth || rect.left < 0)) {
-                    if (qr.scrollIntoView) qr.scrollIntoView({ block: 'center', inline: 'center' });
-                }
+            if (!root.hasAttribute(attribute)) {
+                root.setAttribute(attribute, '');
+                setTimeout(ensureVisible, 60);
             }
         } else if (root.hasAttribute(attribute)) {
             root.removeAttribute(attribute);

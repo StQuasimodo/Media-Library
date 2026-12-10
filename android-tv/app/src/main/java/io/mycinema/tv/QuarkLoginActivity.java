@@ -23,8 +23,8 @@ import java.util.concurrent.Executors;
 public final class QuarkLoginActivity extends Activity {
     private static final String HOST="pan.quark.cn";
     private static final String LOGIN_URL="https://"+HOST+"/list";
-    private static final String SCAN_HINT="用夸克 App 扫码。若二维码偏右，可点「定位二维码」或「缩小」，或按下键进入网页后用方向键平移。";
-    private static final String WEB_FOCUS_HINT="网页已聚焦：方向键上下左右平移页面，按「返回」或移回顶部按钮栏。";
+    private static final String SCAN_HINT="用夸克 App 扫码。若未见二维码，可点「定位二维码」或「缩小」。";
+    private static final String WEB_FOCUS_HINT="网页已聚焦：方向键平移，按上键返回按钮栏。";
     private WebView web;
     private TextView status;
     private Button verify;

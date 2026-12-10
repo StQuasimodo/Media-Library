@@ -1,5 +1,5 @@
 (function () {
-    if (location.protocol !== 'https:' || location.host !== 'pan.quark.cn') return;
+    if (location.protocol !== 'https:' || (location.host !== 'quark.cn' && !location.host.endsWith('.quark.cn'))) return;
     var id = 'my-cinema-tv-login-style';
     if (document.getElementById(id)) return;
 
@@ -11,7 +11,7 @@
     var style = document.createElement('style');
     style.id = id;
     style.textContent = [
-        page + ',' + page + ' body{min-width:0!important;margin:0!important;overflow-x:hidden!important}',
+        page + ',' + page + ' body{min-width:0!important;margin:0!important;overflow-x:auto!important}',
         page + ' body{height:auto!important;background:#f4f6fb!important}',
         page + ' [class*="HomeLayout--background-image--"],' + layout + ' > :not(.first-screen),' +
             hero + ' > .left{display:none!important}',
@@ -22,18 +22,34 @@
             '-webkit-transform:none!important;transform:none!important}',
         right + '{display:block!important;width:100%!important;height:auto!important;' +
             'position:static!important;pointer-events:auto!important}',
-        right + ' [class*="LoginComponent--modal--"]{max-width:100%!important;margin:0 auto!important}',
-        right + ' .scan-area:hover .qrcode-display{-webkit-transform:none!important;transform:none!important}',
-        right + ' .qr-useage-icon{display:none!important}'
+        page + ' [class*="LoginComponent--modal--"]{max-width:100%!important;margin:0 auto!important}',
+        page + ' .scan-area:hover .qrcode-display{-webkit-transform:none!important;transform:none!important}',
+        page + ' .qr-useage-icon{display:none!important}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
 
+    function findCard() {
+        return document.querySelector('#responsive > .first-screen > .right [class*="LoginComponent--modal--"]') ||
+            document.querySelector('.first-screen > .right [class*="LoginComponent--modal--"]') ||
+            document.querySelector('[class*="LoginComponent--modal--"]');
+    }
+
     function update() {
         // The site mounts its login card asynchronously. Leave unrelated pages in their own layout.
-        var card = document.querySelector('#responsive > .first-screen > .right [class*="LoginComponent--modal--"]');
+        var card = findCard();
         var root = document.documentElement;
-        if (card && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
-        else if (!card && root.hasAttribute(attribute)) root.removeAttribute(attribute);
+        if (card) {
+            if (!root.hasAttribute(attribute)) root.setAttribute(attribute, '');
+            var qr = document.querySelector('.qrcode-display, [class*="qrcode"] canvas, [class*="qrcode"] img') || card;
+            if (qr && qr.getBoundingClientRect) {
+                var rect = qr.getBoundingClientRect();
+                if (rect.width > 0 && (rect.right > window.innerWidth || rect.left < 0)) {
+                    if (qr.scrollIntoView) qr.scrollIntoView({ block: 'center', inline: 'center' });
+                }
+            }
+        } else if (root.hasAttribute(attribute)) {
+            root.removeAttribute(attribute);
+        }
     }
 
     update();

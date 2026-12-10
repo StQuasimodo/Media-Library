@@ -23,7 +23,8 @@ import java.util.concurrent.Executors;
 public final class QuarkLoginActivity extends Activity {
     private static final String HOST="pan.quark.cn";
     private static final String LOGIN_URL="https://"+HOST+"/list";
-    private static final String SCAN_HINT="用夸克 App 扫码。手机确认后，选择「检查并保存登录」。";
+    private static final String SCAN_HINT="用夸克 App 扫码。若二维码偏右，可点「定位二维码」或「缩小」，或按下键进入网页后用方向键平移。";
+    private static final String WEB_FOCUS_HINT="网页已聚焦：方向键上下左右平移页面，按「返回」或移回顶部按钮栏。";
     private WebView web;
     private TextView status;
     private Button verify;
@@ -38,7 +39,7 @@ public final class QuarkLoginActivity extends Activity {
         layout.setBackgroundColor(MainActivity.SPACE);
         status=new TextView(this);
         status.setTextColor(MainActivity.PRIMARY);
-        status.setTextSize(17);
+        status.setTextSize(16);
         status.setPadding(dp(20),dp(8),dp(20),dp(4));
         status.setText(SCAN_HINT);
         layout.addView(status);
@@ -47,13 +48,20 @@ public final class QuarkLoginActivity extends Activity {
         buttons.setPadding(dp(16),0,dp(16),dp(6));
         verify=action(buttons,R.id.quark_login_verify,"检查并保存登录",this::verify);
         action(buttons,R.id.quark_login_reload,"刷新页面",this::openLogin);
+        action(buttons,R.id.quark_login_center_qr,"定位二维码",this::centerQr);
+        action(buttons,R.id.quark_login_zoom,"缩小",this::zoomOutPage);
         action(buttons,R.id.quark_login_back,"返回",this::finish);
         layout.addView(buttons);
 
         web=new LoginWebView();
         web.setId(R.id.quark_login_web);
         web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
         web.setNextFocusUpId(R.id.quark_login_verify);
+        web.setOnFocusChangeListener((v,hasFocus)->{
+            if(hasFocus&&verify.isEnabled())status.setText(WEB_FOCUS_HINT);
+            else if(!hasFocus&&verify.isEnabled()&&WEB_FOCUS_HINT.equals(status.getText().toString()))status.setText(SCAN_HINT);
+        });
         WebSettings settings=web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -77,7 +85,7 @@ public final class QuarkLoginActivity extends Activity {
                 if(!allowed(url)){view.stopLoading();status.setText("已阻止非夸克登录页面。请返回后重试。");}
             }
             @Override public void onPageFinished(WebView view,String url){
-                if(!disposed&&!adaptation.isEmpty()&&isLoginHost(url)&&isLoginHost(view.getUrl()))
+                if(!disposed&&!adaptation.isEmpty()&&allowed(url)&&allowed(view.getUrl()))
                     view.evaluateJavascript(adaptation,null);
             }
             @Override public void onReceivedError(WebView view,int code,String description,String failingUrl){
@@ -96,11 +104,11 @@ public final class QuarkLoginActivity extends Activity {
         button.setId(id);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(16);
+        button.setTextSize(15);
         button.setTextColor(MainActivity.PRIMARY);
         RemoteUi.button(button);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(14),0,dp(14),0);
+        button.setPadding(dp(12),0,dp(12),0);
         button.setNextFocusDownId(R.id.quark_login_web);
         button.setOnClickListener(view->onClick.run());
         LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-2,dp(48));
@@ -114,15 +122,35 @@ public final class QuarkLoginActivity extends Activity {
         web.loadUrl(LOGIN_URL);
     }
 
+    private void centerQr(){
+        if(disposed||web==null)return;
+        String adaptation=layoutScript();
+        if(!adaptation.isEmpty()&&allowed(web.getUrl()))web.evaluateJavascript(adaptation,null);
+        web.evaluateJavascript(
+            "(function(){var t=document.querySelector('.qrcode-display,[class*=\"qrcode\"] canvas,[class*=\"qrcode\"] img,[class*=\"LoginComponent--modal--\"],.first-screen>.right');"
+            +"if(t&&t.scrollIntoView){t.scrollIntoView({block:'center',inline:'center'});return 'qr';}"
+            +"var max=Math.max(0,document.documentElement.scrollWidth-window.innerWidth);"
+            +"window.scrollTo(max,window.scrollY);return 'right';}())",
+            result->{
+                if(disposed||web==null)return;
+                if("null".equals(result)){
+                    int limit=Math.max(0,((LoginWebView)web).maxScrollX());
+                    web.scrollTo(limit,web.getScrollY());
+                }
+            });
+    }
+
+    private void zoomOutPage(){
+        if(disposed||web==null)return;
+        if(!web.zoomOut()){
+            web.evaluateJavascript("document.body&&(document.body.style.zoom='0.75')",null);
+        }
+    }
+
     private String layoutScript(){
         try(InputStream input=getAssets().open("quark-tv-login.js")){
             return new String(TmdbClient.read(input,16384),StandardCharsets.UTF_8);
         }catch(Exception error){return "";}
-    }
-
-    private static boolean isLoginHost(String value){
-        HttpUrl url=value==null?null:HttpUrl.parse(value);
-        return secure(url)&&HOST.equals(url.host());
     }
 
     private static boolean allowed(String value){
@@ -137,20 +165,35 @@ public final class QuarkLoginActivity extends Activity {
     private final class LoginWebView extends WebView {
         LoginWebView(){super(QuarkLoginActivity.this);}
 
-        @Override public boolean onKeyDown(int code,KeyEvent event){
+        int maxScrollX(){return Math.max(0,computeHorizontalScrollRange()-computeHorizontalScrollExtent());}
+        int maxScrollY(){return Math.max(0,computeVerticalScrollRange()-computeVerticalScrollExtent());}
+
+        @Override public boolean dispatchKeyEvent(KeyEvent event){
+            int code=event.getKeyCode();
             int x=code==KeyEvent.KEYCODE_DPAD_LEFT?-1:code==KeyEvent.KEYCODE_DPAD_RIGHT?1:0;
             int y=code==KeyEvent.KEYCODE_DPAD_UP?-1:code==KeyEvent.KEYCODE_DPAD_DOWN?1:0;
-            if(x!=0&&canScrollHorizontally(x)){
-                int limit=computeHorizontalScrollRange()-computeHorizontalScrollExtent();
-                scrollTo(clamp(getScrollX()+x*getWidth()/2,limit),getScrollY());
+            if(x!=0||y!=0){
+                if(event.getAction()==KeyEvent.ACTION_DOWN){
+                    if(x!=0){
+                        if(canScrollHorizontally(x)){
+                            scrollTo(clamp(getScrollX()+x*Math.max(120,getWidth()/2),maxScrollX()),getScrollY());
+                            return true;
+                        }
+                        evaluateJavascript("window.scrollBy("+(x*320)+",0)",null);
+                        return true;
+                    }
+                    if(canScrollVertically(y)){
+                        scrollTo(getScrollX(),clamp(getScrollY()+y*Math.max(120,getHeight()/2),maxScrollY()));
+                        return true;
+                    }
+                    if(y<0){
+                        verify.requestFocus();
+                        return true;
+                    }
+                }
                 return true;
             }
-            if(y!=0&&canScrollVertically(y)){
-                int limit=computeVerticalScrollRange()-computeVerticalScrollExtent();
-                scrollTo(getScrollX(),clamp(getScrollY()+y*getHeight()/2,limit));
-                return true;
-            }
-            return super.onKeyDown(code,event);
+            return super.dispatchKeyEvent(event);
         }
 
         private int clamp(int position,int limit){return Math.max(0,Math.min(limit,position));}

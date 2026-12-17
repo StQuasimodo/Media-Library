@@ -1,5 +1,5 @@
 (function () {
-    if (location.protocol !== 'https:' || (location.host !== 'quark.cn' && !location.host.endsWith('.quark.cn'))) return;
+    if (location.protocol !== 'https:' || !/^(?:.+\.)?quark\.cn$/.test(location.host)) return;
     var id = 'my-cinema-tv-login-style';
     if (document.getElementById(id)) return;
 

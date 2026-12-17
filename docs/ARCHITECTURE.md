@@ -1,5 +1,18 @@
 # 架构说明
 
+## 0. 总体架构口径与端边界
+
+My Cinema 的正式产品形态为 **双端本地优先应用（Windows 桌面端 + Android TV 原生端）**，配合共享领域规则层与独立的云端浏览器预览层，**不**作为纯 Web 应用发布：
+
+| 层级 | 目录位置 | 正式定位 | 边界约束 |
+|---|---|---|---|
+| **Windows 桌面端** | `electron/` + `src/renderer/` | 正式主端（Electron 45 + React 19 + Vite 7 + `better-sqlite3`） | 严格生产 CSP、`base: './'`、DPAPI 凭据加密，不引入 Studio 预览代码 |
+| **Android TV 端** | `android-tv/` | 正式电视端（原生 Java / Gradle，面向 Android 5.1 / API 22） | 独立运行与打包，通过版本化备份/迁移协议与桌面端互通 |
+| **共享领域层** | `src/shared/` | 纯 TS 契约与规则（类型、IPC 声明、夸克资源/匹配、系列与影视宇宙、选图、更新） | 同时服务桌面端与预览层，并与 `android-tv/` 同名 Java 规则类通过共享样本保持对齐 |
+| **云端预览辅助层** | `src/studio/` + `scripts/studio-preview.mjs` + `metadata.json` | 仅用于无头 Linux 容器（AI Studio）实时预览桌面 UI 与仿真 TV 交互 | 零生产侵入，原生能力显式降级，不进入正式打包产物；详见 [AI Studio 开发说明](AI-STUDIO-DEVELOPMENT.md) |
+
+---
+
 ## 1. 分层
 
 ```

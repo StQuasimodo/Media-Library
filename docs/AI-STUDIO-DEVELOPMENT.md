@@ -14,7 +14,8 @@ AI Studio 浏览器预览模式仅用于在云端无桌面显示环境（Linux H
   - `src/studio/fixtures.ts`：确定性合成样本数据，复用 `tests/fixtures/frontend-artwork/` 合法测试素材，不含任何真实 TMDB Key、夸克 Cookie、个人收藏或真实网盘分享链接。
   - `src/studio/previewService.ts`：Node 侧预览服务，直接复用真实 `openLibraryDatabase`（`better-sqlite3`）、`LibraryRepository`、`LibraryService`、`ImageCache`、`SyncRepository` 与 `BackupService`，运行在系统临时目录（退出时自动清理）。
   - `src/studio/browserBridge.ts` / `src/studio/bridgeEntry.ts`：浏览器侧 `CinemaApi` 适配器，仅由 `scripts/studio-preview.mjs` 在运行时注入 `window.cinema` 和 `window.__MYCINEMA_IMAGE_BASE__ = '/__studio/images/'`。
-- **生产 CSP 与构建不变**：`vite.config.ts` 保持正式 Electron CSP（`default-src 'self'`、`connect-src 'self'`、`img-src 'self' data: mycinema: https://image.tmdb.org`）、`base: './'` 与端口 `5273`；`pnpm build` / `npm run build` 产出的 `dist/` 与 `dist-electron/` 不包含任何 Studio 预览脚本。
+- **云端环境识别清单（`metadata.json` 与 `index.html`）**：根目录保留的 `metadata.json` 以及 `index.html` 中的描述/OpenGraph 元标签仅用于 AI Studio 云端容器识别与预览展示，不改变 Windows Electron 桌面端的正式运行与打包形态。
+- **生产 CSP 与构建不变**：`vite.config.ts` 保持正式 Electron CSP（`default-src 'self'`、`connect-src 'self'`、`img-src 'self' data: mycinema: https://image.tmdb.org`）、`base: './'` 与端口 `5273`；`tsconfig.json` 保持覆盖 `src`、`electron`、`tests`、`vite.config.ts` 与 `scripts/desktop-smoke.ts`；`pnpm build` / `npm run build` 产出的 `dist/` 与 `dist-electron/` 不包含任何 Studio 预览脚本。
 
 ---
 

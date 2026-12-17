@@ -73,15 +73,21 @@ final class ExternalSubtitleScenario {
         Bitmap image=test.getUiAutomation().takeScreenshot();
         if(image==null)return false;
         try{
-            int surface=0,focus=0;
+            int surface=0,highlights=0,shadows=0,focus=0;
             for(int y=image.getHeight()/8;y<image.getHeight()*7/8;y+=2){
                 for(int x=image.getWidth()/8;x<image.getWidth()*7/8;x+=2){
                     int pixel=image.getPixel(x,y);
-                    if(pixel==0xff171a21)surface++;
-                    if(pixel==0xff8ab4ff)focus++;
+                    int red=Color.red(pixel),green=Color.green(pixel),blue=Color.blue(pixel);
+                    // The opaque dialog is rendered as a cool gradient from #252B36 to #171C26.
+                    if(red>=22&&red<=38&&green-red>=4&&green-red<=7&&blue-green>=9&&blue-green<=12){
+                        surface++;
+                        if(red>=32)highlights++;
+                        if(red<=28)shadows++;
+                    }
+                    if(pixel==MainActivity.ACCENT)focus++;
                 }
             }
-            if(surface<1000||focus<35)return false;
+            if(surface<1000||highlights<180||shadows<180||focus<35)return false;
             try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),screenshot))){
                 image.compress(Bitmap.CompressFormat.PNG,100,out);
             }

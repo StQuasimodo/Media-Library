@@ -1,5 +1,12 @@
 plugins { id 'com.android.application' }
 
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('version.json'))
+if (!(appVersion.versionName instanceof String) ||
+        !(appVersion.versionName ==~ /(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.[1-9]\d*)?/) ||
+        !(appVersion.versionCode instanceof Integer) || appVersion.versionCode < 1 || appVersion.versionCode > 2100000000) {
+    throw new GradleException('Invalid Android application version in version.json')
+}
+
 // Disposable migration validation only. The production application ID stays unchanged.
 def migrationPreview = project.hasProperty('tvMigrationPreview')
 if (project.hasProperty('tvUpgradeTestVersionCode') && !migrationPreview) {
@@ -15,11 +22,11 @@ android {
         minSdk 21
         ndk { abiFilters 'armeabi-v7a', 'x86' }
         targetSdk 35
-        versionCode 20
+        versionCode appVersion.versionCode
         if (migrationPreview && project.hasProperty('tvUpgradeTestVersionCode')) {
             versionCode Integer.parseInt(project.property('tvUpgradeTestVersionCode'))
         }
-        versionName '0.3.0-alpha.12'
+        versionName appVersion.versionName
         testInstrumentationRunner 'io.mycinema.tv.SmokeInstrumentation'
     }
     signingConfigs {
@@ -34,6 +41,12 @@ android {
             }
         }
     }
+    // Project JNI libraries take precedence over dependency libraries. Both
+    // decoders use the pinned mpv build's newer C++ runtime on each ABI.
+    packaging.jniLibs {
+        pickFirsts += ['**/libc++_shared.so']
+        keepDebugSymbols += ['**/libc++_shared.so']
+    }
     buildFeatures { buildConfig true }
     sourceSets { androidTest.assets.srcDir '../../tests/fixtures'; androidTest.assets.srcDir '../../updates'; main.assets.srcDir '../../src/shared/data' }
     buildTypes { release { minifyEnabled false } }
@@ -41,7 +54,21 @@ android {
     lint { abortOnError true; checkReleaseBuilds true }
 }
 
+def mpvLibs = layout.buildDirectory.dir('generated/mpvJni')
+def mpvAssets = layout.buildDirectory.dir('generated/mpvAssets')
+def prepareMpv = tasks.register('prepareMpvLibraries', Exec) {
+    inputs.file('../../scripts/prepare-tv-mpv.py')
+    outputs.dirs(mpvLibs, mpvAssets)
+    commandLine 'python3', '../../scripts/prepare-tv-mpv.py', mpvLibs.get().asFile, mpvAssets.get().asFile
+}
+android.sourceSets.main.jniLibs.srcDir(mpvLibs)
+android.sourceSets.main.assets.srcDir(mpvAssets)
+tasks.named('preBuild').configure { dependsOn prepareMpv }
+
 dependencies {
     implementation 'org.videolan.android:libvlc-all:3.7.7'
     implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:3.12.13'
 }

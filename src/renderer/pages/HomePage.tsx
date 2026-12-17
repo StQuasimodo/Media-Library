@@ -8,6 +8,7 @@ import { useAppState } from '../lib/appState';
 import { useAsyncData } from '../lib/useAsync';
 import { CollectionCard } from '../components/CollectionCard';
 import { FocusRail } from '../components/FocusRail';
+import { GlassLayers } from '../components/Glass';
 import { HeroBackdrop } from '../components/HeroBackdrop';
 import { Track } from '../components/Track';
 import { ErrorState, SkeletonGrid } from '../components/primitives';
@@ -91,8 +92,6 @@ export function HomePage({ onOpenImport }: { onOpenImport: () => void }) {
           {focused ? (
             <div className="hero-copy" key={focused.id}>
               <div className="hero-eyebrow">
-                {focused.film.mediaType === 'tv' ? '一部剧集' : '一部电影'}
-                <span className="hero-eyebrow-sep" />
                 {statusLabel(focused.watchStatus)}
               </div>
 
@@ -135,11 +134,11 @@ export function HomePage({ onOpenImport }: { onOpenImport: () => void }) {
                 </button>
                 <button
                   type="button"
-                  className="link-button hero-resource-link"
+                  className="link-button hero-resource-link glass" data-glass="clear"
                   onClick={() => navigate(`/film/${focused.film.id}?panel=resources`,{state:{browseFrom:'/'}})}
                 >
-                  <Icon name="database" size={15} />
-                  夸克资源
+                  <GlassLayers /><Icon name="database" size={15} />
+                  <span>夸克资源</span>
                 </button>
               </div>
 

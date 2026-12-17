@@ -2,6 +2,7 @@ import {UpdateNotice} from './UpdatePanel';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { browseMemory } from '../lib/browseMemory';
+import { GlassLayers } from './Glass';
 import { Icon } from './icons';
 import { NAV_ITEMS } from './navigation';
 import { prefersReducedMotion } from '../lib/motion';
@@ -26,6 +27,7 @@ export function AppShell({
   const homeMode = location.pathname === '/';
   const filmMode = location.pathname.startsWith('/film/');
   const immersive = homeMode || filmMode || location.pathname.startsWith('/collections/');
+  const material = immersive && !pageScrolled ? 'clear' : 'lightweight';
 
   // POP returns wait for asynchronously loaded cards, then restore location and focus.
   useLayoutEffect(() => {
@@ -53,7 +55,7 @@ export function AppShell({
         cursorTarget.current = null;
         return;
       }
-      const target = { left: active.offsetLeft - 12, width: active.offsetWidth + 24 };
+      const target = { left: active.offsetLeft, width: active.offsetWidth };
       const reduce = prefersReducedMotion();
       if (reduce) cursorAnimation.current?.cancel();
       // ResizeObserver and font readiness can report the same target. Do not
@@ -71,16 +73,20 @@ export function AppShell({
       cursor.style.opacity = '1';
       cursor.dataset.ready = 'true';
       if (animate) {
+        const style = getComputedStyle(nav);
+        const time = style.getPropertyValue('--dur-navigation').trim();
+        // Chromium may serialize the 300ms token as .3s.
+        const duration = parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
         cursorAnimation.current = cursor.animate([
           { transform: `translate3d(${previousLeft}px, -50%, 0) scaleX(${previous.width / target.width})` },
           { transform: `translate3d(${target.left}px, -50%, 0) scaleX(1)` },
-        ], { duration: 360, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
+        ], { duration: Number.isFinite(duration) ? duration : 300, easing: style.getPropertyValue('--ease').trim() });
       }
     };
     const schedule = () => { if (live && !frame) frame = requestAnimationFrame(place); };
     const observer = new ResizeObserver(schedule);
     observer.observe(nav);
-    for (const item of nav.children) if (item !== cursor) observer.observe(item);
+    for (const item of nav.querySelectorAll('.cinema-nav-link')) observer.observe(item);
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     media.addEventListener('change', schedule);
     const preference = new MutationObserver(schedule);
@@ -107,8 +113,9 @@ export function AppShell({
           <NavLink to="/" className="cinema-brand" aria-label="My Cinema 首页">
             <span>My Cinema</span><span className="cinema-brand-sub">私人电影收藏</span>
           </NavLink>
-          <nav ref={navRef} className="cinema-nav" aria-label="主导航">
-            <span ref={cursorRef} className="cinema-nav-cursor" aria-hidden="true" />
+          <nav ref={navRef} className="cinema-nav glass" data-glass={material} aria-label="主导航">
+            <GlassLayers />
+            <span ref={cursorRef} className="cinema-nav-cursor glass-positioned" aria-hidden="true" />
             {NAV_ITEMS.filter((item) => item.to !== '/settings').map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className="cinema-nav-link"
                 data-context={filmMode && item.to === '/library'}
@@ -117,7 +124,7 @@ export function AppShell({
               </NavLink>
             ))}
           </nav>
-          <div className="topbar-actions"><UpdateNotice/>
+          <div className="topbar-actions glass" data-glass={material}><GlassLayers /><UpdateNotice/>
             <button type="button" className="cinema-icon-button" onClick={onOpenPalette} aria-label="打开全局搜索" title="全局搜索（Ctrl+K）"><Icon name="search" size={15} /></button>
             <button type="button" className="cinema-icon-button" onClick={onOpenImport} aria-label="添加影视作品" title="添加影视作品"><Icon name="plus" size={18} /></button>
             <NavLink to="/settings" className="cinema-icon-button" aria-label="设置" title="设置"><Icon name="settings" size={18} /></NavLink>

@@ -17,8 +17,9 @@ import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 
 /** Bounded bitmap memory and background decoding for 1 GB-era televisions. */
-final class Artwork {
+final class Artwork implements AutoCloseable {
     private final File root;
+    private final NetworkScope scanScope;
     private final ExecutorService workers=Executors.newFixedThreadPool(2);
     private final Handler main=new Handler(Looper.getMainLooper());
     private final LruCache<String,Bitmap> bitmaps=new LruCache<String,Bitmap>(8*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getAllocationByteCount();}};
@@ -26,7 +27,9 @@ final class Artwork {
     interface TransientTransport {byte[] read(URL address) throws Exception;}
     private final TransientTransport transientTransport;
     Artwork(Context context){this(context,Artwork::readTransient);}
-    Artwork(Context context,TransientTransport transport){root=new File(context.getFilesDir(),"images");transientTransport=transport;}
+    Artwork(Context context,NetworkScope scope){this(context,Artwork::readTransient,scope);}
+    Artwork(Context context,TransientTransport transport){this(context,transport,null);}
+    private Artwork(Context context,TransientTransport transport,NetworkScope scope){scanScope=scope;root=new File(context.getFilesDir(),"images");transientTransport=transport;}
     private static byte[] readTransient(URL url) throws Exception {HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();try{connection.setUseCaches(false);connection.setRequestProperty("Cache-Control","no-store");connection.setConnectTimeout(12000);connection.setReadTimeout(12000);connection.setInstanceFollowRedirects(false);if(connection.getResponseCode()!=200)throw new java.io.IOException();return TmdbClient.read(connection.getInputStream(),8*1024*1024);}finally{connection.disconnect();}}
 
     private File resolve(String path){return path.matches("(?:poster|backdrop)/(?:[a-f0-9]{64}|manual/[A-Za-z0-9_-]{1,180}\\.(?:jpg|png|webp)|(?:season/[0-9]+-[0-9]+|series/[0-9]+)/[a-f0-9]{64})\\.img")?new File(root,path):null;}
@@ -38,8 +41,18 @@ final class Artwork {
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(address.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder hash=new StringBuilder();for(byte value:digest)hash.append(String.format(java.util.Locale.US,"%02x",value&255));
         String filename=url.getPath().substring(url.getPath().lastIndexOf('/')+1);if(manual&&!filename.matches("[A-Za-z0-9_-]{1,180}\\.(jpg|png|webp)"))throw new IllegalArgumentException("图片标识无效。");
         String relative=kind+"/"+(manual?"manual/"+filename:hash.toString())+".img";File file=resolve(relative);if(file.isFile())return relative;
-        HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();byte[] bytes;
-        try{connection.setConnectTimeout(12000);connection.setReadTimeout(12000);connection.setInstanceFollowRedirects(false);if(connection.getResponseCode()!=200)throw new java.io.IOException();bytes=TmdbClient.read(connection.getInputStream(),12*1024*1024);}finally{connection.disconnect();}
+        byte[] bytes;
+        if(scanScope!=null){
+            okhttp3.Request request=new okhttp3.Request.Builder().url(address).build();
+            try(NetworkScope.Exchange exchange=scanScope.open(MediaSources.HTTP,request)){
+                if(exchange.response.code()!=200||exchange.response.body()==null)throw new java.io.IOException();
+                bytes=TmdbClient.read(exchange.response.body().byteStream(),12*1024*1024);
+                scanScope.check();
+            }
+        }else{
+            HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();
+            try{connection.setConnectTimeout(12000);connection.setReadTimeout(12000);connection.setInstanceFollowRedirects(false);if(connection.getResponseCode()!=200)throw new java.io.IOException();bytes=TmdbClient.read(connection.getInputStream(),12*1024*1024);}finally{connection.disconnect();}
+        }
         BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,bounds);
         if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth>10000||bounds.outHeight>10000)throw new IllegalArgumentException("图片格式无效。");
         File parent=file.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new java.io.IOException();
@@ -117,5 +130,5 @@ final class Artwork {
             final Bitmap ready=bitmap;main.post(()->{if(ready==null)return;if(!closed&&key.equals(view.getTag()))view.setImageBitmap(ready);else ready.recycle();});
         }catch(Exception ignored){if(bitmap!=null)bitmap.recycle();}});
     }
-    void close(){closed=true;workers.shutdownNow();main.removeCallbacksAndMessages(null);bitmaps.evictAll();}
+    @Override public void close(){closed=true;workers.shutdownNow();main.removeCallbacksAndMessages(null);bitmaps.evictAll();}
 }

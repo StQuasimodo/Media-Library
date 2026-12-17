@@ -36,7 +36,17 @@ final class CloudHlsSession implements Closeable {
             if(origin==null)origin=fresh.url;root=fresh;generation++;Node first=nodes.get(0);first.url=fresh.url;first.generation=generation;manifests.clear();
         }
     }
-    private Node node(String path)throws IOException{for(Node node:nodes)if(node.path().equals(path))return node;throw new IOException("Unknown cloud route");}
+    private Node node(String path)throws IOException{
+        int dot=path.indexOf('.');
+        if(dot<=0||dot>4)throw new IOException("Unknown cloud route");
+        try{
+            int id=Integer.parseInt(path.substring(0,dot),36);
+            if(id<0||id>=nodes.size())throw new IOException("Unknown cloud route");
+            Node node=nodes.get(id);
+            if(node.path().equals(path))return node;
+        }catch(NumberFormatException ignored){}
+        throw new IOException("Unknown cloud route");
+    }
     synchronized boolean playlist(String path)throws IOException{return node(path).playlist;}
     private void current(Node node,NetworkScope scope)throws Exception {root(null,scope);if(node.generation!=generation){manifest(nodes.get(node.parent),scope);if(node.generation!=generation)throw new IOException("Stale cloud route");}}
     private NetworkScope.Exchange request(HttpUrl target,String range,NetworkScope scope)throws Exception {
@@ -60,7 +70,7 @@ final class CloudHlsSession implements Closeable {
                 Response response=exchange.response;
                 if((response.code()==401||response.code()==403)&&attempt==0){exchange.close();root(before,scope);current(node,scope);continue;}
                 if(response.code()!=200||!response.header("Content-Encoding","identity").equalsIgnoreCase("identity"))throw new IOException("Cloud playlist unavailable");
-                byte[] bytes=TmdbClient.read(response.body().byteStream(),262144);HttpUrl actual=response.request().url();check(scope);
+                byte[] bytes=TmdbClient.read(response.body().byteStream(),262144);exchange.complete();HttpUrl actual=response.request().url();check(scope);
                 HlsPlaylist.Parsed parsed=HlsPlaylist.rewrite(bytes,actual,(index,url,playlist)->"resource-"+index);
                 if(!node.fingerprint.isEmpty()&&!node.fingerprint.equals(parsed.fingerprint))throw new IOException("Cloud VOD changed during refresh");
                 if(node.children.isEmpty()){

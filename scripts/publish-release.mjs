@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { releaseNotesForVersion } from './release-notes.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { assertNewer, githubRows, latestPublishedRelease, releaseVersion } from './release-version.mjs';
 
 const argument = name => {
   const index = process.argv.indexOf(name);
@@ -28,9 +29,8 @@ async function retryRead(read) {
 }
 const source = argument('--source') || process.env.RELEASE_SOURCE_SHA || process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 assert.match(source, /^[a-f0-9]{40}$/);
-const manifest = JSON.parse(execFileSync('git', ['show', `${source}:package.json`], { encoding: 'utf8' }));
-const { version } = manifest;
-assert.match(version, /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.[1-9]\d*)?$/);
+const candidate = releaseVersion('windows', source);
+const { version } = candidate;
 const directory = resolve(argument('--directory') || 'release');
 const assets = [`My-Cinema-${version}-Setup.exe`, `My-Cinema-${version}-portable-win64.zip`, 'INSTALL.cmd', 'RUN-PORTABLE.cmd'];
 const lines = readFileSync(join(directory, 'SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
@@ -78,6 +78,9 @@ try {
   // Pin and verify the tag before release creation. Passing --target for an
   // already-built historical commit can require permissions beyond the runner token.
   const tag = `v${version}`;
+  const releases = githubRows(`repos/${repo}/releases?per_page=100`);
+  const latest = latestPublishedRelease(releases, 'windows');
+  if (latest && latest.tag !== tag) assertNewer('windows', candidate, latest, latest.tag);
   const refs = JSON.parse(gh(['api', `repos/${repo}/git/matching-refs/tags/${tag}`]));
   if (!refs.some(ref => ref.ref === `refs/tags/${tag}`)) execFileSync('git', ['push', 'origin', `${source}:refs/tags/${tag}`], { stdio: 'inherit' });
   const ref = JSON.parse(gh(['api', `repos/${repo}/git/ref/tags/${tag}`]));
@@ -96,7 +99,6 @@ try {
   const build = JSON.parse(readFileSync(buildFile, 'utf8'));
   assert.equal(build.version, version); assert.equal(build.source, source);
   const delivery = [...assets, 'SHA256SUMS.txt', 'BUILD.json'];
-  const releases = JSON.parse(gh(['api', `repos/${repo}/releases?per_page=100`, '--paginate', '--slurp'])).flat();
   let release = releases.find(row => row.tag_name === tag);
   if (!release) {
     gh(['release', 'create', tag, '--repo', repo, '--verify-tag', '--draft',

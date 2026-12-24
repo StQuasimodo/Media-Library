@@ -214,6 +214,7 @@ export class LibraryService {
     candidate: MetadataCandidate,
     entryPatch: EntryPatch = {},
     beforeCommit: () => void = () => {},
+    onImported: (result: ImportResult) => void = () => {},
   ): Promise<ImportResult> {
     beforeCommit();
     if (!parseTmdbIdentity(candidate.externalId, candidate.mediaType)) {
@@ -226,20 +227,14 @@ export class LibraryService {
     if (!title.ok) throw new AppError('VALIDATION', title.message);
 
     const existing = this.repo.getFilmByExternal('tmdb', candidate.externalId, candidate.mediaType);
-    if (existing) {
-      const entry = this.repo.getEntryByFilmId(existing.id);
-      if (entry) {
-        return { film: existing, entry, duplicate: true, imageWarning: null };
-      }
-      const created: CollectionEntry = this.buildEntry(existing.id, entryPatch);
-      this.repo.insertEntry(created);
-      return {
-        film: existing,
-        entry: this.repo.getEntry(created.id) ?? created,
-        duplicate: true,
-        imageWarning: null,
-      };
-    }
+    if (existing) return this.repo.inTransaction(() => {
+      const prior = this.repo.getEntryByFilmId(existing.id);
+      const entry = prior ?? this.buildEntry(existing.id, entryPatch);
+      if (!prior) this.repo.insertEntry(entry);
+      const result = { film: existing, entry: this.repo.getEntry(entry.id) ?? entry, duplicate: true, imageWarning: null };
+      onImported(result);
+      return result;
+    });
 
     let posterPath: string | null = null;
     let backdropPath: string | null = null;
@@ -291,11 +286,15 @@ export class LibraryService {
       if (concurrent) {
         const existingEntry = this.repo.getEntryByFilmId(concurrent.id);
         if (!existingEntry) throw new AppError('INTERNAL', '作品缺少收藏记录，请重试。');
-        return { film: concurrent, entry: existingEntry, duplicate: true, imageWarning };
+        const result = { film: concurrent, entry: existingEntry, duplicate: true, imageWarning };
+        onImported(result);
+        return result;
       }
       this.repo.insertFilm(film);
       this.repo.insertEntry(entry);
-      return { film, entry: this.repo.getEntry(entry.id) ?? entry, duplicate: false, imageWarning };
+      const result = { film, entry: this.repo.getEntry(entry.id) ?? entry, duplicate: false, imageWarning };
+      onImported(result);
+      return result;
     });
   }
 

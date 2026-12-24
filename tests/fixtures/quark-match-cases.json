@@ -1,0 +1,86 @@
+[
+  {
+    "name": "同名旧版与重拍按明确年份消歧",
+    "hint": { "title": "Dune", "year": 2021, "mediaType": "movie" },
+    "candidates": [
+      { "externalId": "841", "mediaType": "movie", "title": "Dune", "year": 1984 },
+      { "externalId": "438631", "mediaType": "movie", "title": "Dune", "year": 2021 }
+    ],
+    "top": "438631",
+    "auto": ["cautious", "smart", "fast"]
+  },
+  {
+    "name": "同名同年电影与剧集继续待确认",
+    "hint": { "title": "Archive", "year": 2020, "mediaType": "all" },
+    "candidates": [
+      { "externalId": "101", "mediaType": "movie", "title": "Archive", "year": 2020 },
+      { "externalId": "102", "mediaType": "tv", "title": "Archive", "year": 2020 }
+    ],
+    "top": "101",
+    "auto": []
+  },
+  {
+    "name": "译名不同但已知别名、年份与电影类型",
+    "hint": { "title": "骇客任务", "year": 1999, "mediaType": "movie" },
+    "candidates": [
+      { "externalId": "603", "mediaType": "movie", "title": "黑客帝国", "originalTitle": "The Matrix", "aliases": ["駭客任務", "骇客任务"], "year": 1999 }
+    ],
+    "top": "603",
+    "auto": ["cautious", "smart", "fast"]
+  },
+  {
+    "name": "有季号且季度年份与首播年份不同",
+    "hint": { "title": "Better Call Saul", "year": 2017, "mediaType": "tv", "season": 3, "episode": 2, "seasonKnown": true, "episodeKnown": true },
+    "candidates": [
+      { "externalId": "60059", "mediaType": "tv", "title": "风骚律师", "originalTitle": "Better Call Saul", "year": 2015 }
+    ],
+    "top": "60059",
+    "auto": ["smart", "fast"]
+  },
+  {
+    "name": "只有集号的资源不猜季",
+    "hint": { "title": "Dark", "year": 2017, "mediaType": "tv", "episode": 3, "episodeKnown": true },
+    "candidates": [
+      { "externalId": "70523", "mediaType": "tv", "title": "Dark", "year": 2017 }
+    ],
+    "top": "70523",
+    "auto": []
+  },
+  {
+    "name": "电影年份冲突即使同名也不入库",
+    "hint": { "title": "Dune", "year": 2021, "mediaType": "movie", "directoryTitle": "Dune" },
+    "candidates": [
+      { "externalId": "841", "mediaType": "movie", "title": "Dune", "year": 1984 }
+    ],
+    "top": "841",
+    "auto": []
+  },
+  {
+    "name": "片名与目录和已知电影类型一致",
+    "hint": { "title": "Interstellar", "year": null, "mediaType": "movie", "directoryTitle": "Interstellar" },
+    "candidates": [
+      { "externalId": "157336", "mediaType": "movie", "title": "星际穿越", "originalTitle": "Interstellar", "year": 2014 }
+    ],
+    "top": "157336",
+    "auto": ["cautious", "smart", "fast"]
+  },
+  {
+    "name": "只有唯一精确英文片名时仅快速模式",
+    "hint": { "title": "Interstellar", "year": null, "mediaType": "all" },
+    "candidates": [
+      { "externalId": "157336", "mediaType": "movie", "title": "星际穿越", "originalTitle": "Interstellar", "year": 2014 }
+    ],
+    "top": "157336",
+    "auto": ["fast"]
+  },
+  {
+    "name": "接近的异名候选仍需确认",
+    "hint": { "title": "Dark", "year": 2017, "mediaType": "tv" },
+    "candidates": [
+      { "externalId": "812", "mediaType": "tv", "title": "Dark", "originalTitle": "Dark", "year": 2017 },
+      { "externalId": "813", "mediaType": "tv", "title": "另一个同年的别名", "aliases": ["Dark"], "year": 2017 }
+    ],
+    "top": "812",
+    "auto": []
+  }
+]

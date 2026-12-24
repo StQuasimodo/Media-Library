@@ -233,6 +233,11 @@ export function registerIpc(runtime: AppRuntime): void {
   const webQuark = new QuarkWebSession();
   runtime.quarkSync.bindReader({read:(id,signal)=>webQuark.readForSync(id,signal),folder:id=>webQuark.knownFolder(id),ready:()=>webQuark.assertSyncReady()});
   void runtime.quarkSync.readOnStartup();
+  const automaticSync = setInterval(()=>{
+    if (!runtime.refresh.busy && !runtime.quarkSync.busy && webQuark.status().state==='verified')
+      void runtime.quarkSync.readOnStartup();
+  },60*60*1000);
+  automaticSync.unref();
   for (const action of ['status', 'connect', 'finishLogin', 'check', 'list', 'disconnect'] as const) {
     ipcMain.handle(`quark-web:${action}`, async (event, id: unknown) => {
       if (!trustedQuarkPage(event)) return { ok: false, error: { code: 'VALIDATION', message: '页面无权访问夸克连接。' } };
@@ -249,12 +254,15 @@ export function registerIpc(runtime: AppRuntime): void {
   }
   const syncHandlers: Record<string,(...args: any[])=>unknown> = {
     status:()=>runtime.quarkSync.status(),
-    configure:(id,autoRead,autoImport)=>runtime.quarkSync.configure(assertString(id,'文件夹'),autoRead,autoImport),
+    configure:(id,autoRead,autoImport,mode)=>runtime.quarkSync.configure(assertString(id,'文件夹'),autoRead,autoImport,mode),
     scan:()=>runtime.quarkSync.start(), match:()=>runtime.quarkSync.startMatching(),
     search:(key,query)=>runtime.quarkSync.search(assertString(key,'资源分组'),query as QuarkMatchQuery),
     confirm:(key,id,type)=>runtime.quarkSync.confirm(assertString(key,'资源分组'),assertString(id,'影视资料'),type as MediaType),
     createManual:(key,query)=>runtime.quarkSync.createManual(assertString(key,'资源分组'),query as QuarkMatchQuery),
     confirmHigh:()=>runtime.quarkSync.confirmHigh(),
+    confirmBatch:approvals=>runtime.quarkSync.confirmBatch(approvals),
+    undo:id=>runtime.quarkSync.undo(id),
+    rematch:key=>runtime.quarkSync.rematch(assertString(key,'资源分组')),
     linkExisting:(key,id)=>runtime.quarkSync.linkExisting(assertString(key,'资源分组'),assertString(id,'收藏作品')),
     ignore:(key,ignored)=>{
       if(typeof ignored!=='boolean') throw new AppError('VALIDATION','忽略设置无效。');

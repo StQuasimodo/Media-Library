@@ -63,7 +63,7 @@ it('v3升级v4先备份并保留评分与原电影，系列未知不伪造',()=>
   for(const migration of migrations.filter(m=>m.version<=3)){migration.up(db);db.prepare('INSERT INTO schema_migrations VALUES(?,?,?)').run(migration.version,migration.name,'fixture');}
   db.prepare('INSERT INTO films(id,title,created_at,updated_at) VALUES(?,?,?,?)').run('kept','原收藏','x','x');db.close();
   const opened=openLibraryDatabase(path);db=opened.db;
-  expect(opened.applied).toEqual([4]);expect(db.prepare('SELECT title,series_json FROM films').get()).toEqual({title:'原收藏',series_json:null});db.close();
+  expect(opened.applied).toEqual([4,5]);expect(db.prepare('SELECT title,series_json FROM films').get()).toEqual({title:'原收藏',series_json:null});db.close();
   const snapshots=readdirSync(join(app.dir,'backups')).filter(name=>name.startsWith('pre-migration-v3-'));expect(snapshots).toHaveLength(1);
   expect(peekSchemaVersion(join(app.dir,'backups',snapshots[0]))).toBe(3);
 });

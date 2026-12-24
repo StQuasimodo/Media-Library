@@ -21,7 +21,7 @@ export function inferVideoName(filename: string, parents: string[] = []): QuarkN
   let episode: number | null = null;
   let inheritedYear: number | null = null;
   // Bare episode numbers only inherit a title when the directory establishes TV context.
-  const numberOnly = /^(?:EP?\s*)?(\d{1,3})$/i.exec(text);
+  const numberOnly = /^(?:\[[^\]]+\][ .-]*)?(?:EP?\s*)?(\d{1,3})(?=$|[ .-]+(?:2160p|1080p|720p|4k|web[ .-]?dl|webrip|blu[ .-]?ray|x26[45]|h[ .]?26[45]|hevc|av1)\b)/i.exec(text);
   if (numberOnly && parents.some(part => !genericFolder.test(part))) {
     if (parents.some(part => /^(?:电视剧|tv|series|season[ ._-]*\d+|s\d+|第[一二三四五六七八九十两\d]+季)$/i.test(part))) episode = Number(numberOnly[1]);
     text = '';

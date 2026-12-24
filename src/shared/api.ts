@@ -60,13 +60,16 @@ export interface CinemaApi {
   };
   quarkSync: {
     status(): Promise<QuarkSyncStatus>;
-    configure(folderId: string, autoRead: boolean, autoImport: boolean): Promise<QuarkSyncStatus>;
+    configure(folderId: string, autoRead: boolean, autoImport: boolean, mode?: import('./quarkSync').QuarkMatchMode): Promise<QuarkSyncStatus>;
     scan(): Promise<QuarkSyncStatus>;
     match(): Promise<QuarkSyncStatus>;
     search(key: string, query: QuarkMatchQuery): Promise<QuarkSyncStatus>;
     confirm(key: string, externalId: string, mediaType: MediaType): Promise<QuarkSyncStatus>;
     createManual(key: string, query: QuarkMatchQuery): Promise<QuarkSyncStatus>;
     confirmHigh(): Promise<QuarkSyncStatus>;
+    confirmBatch(approvals: import('./quarkSync').QuarkApproval[]): Promise<QuarkSyncStatus>;
+    undo(id: number): Promise<QuarkSyncStatus>;
+    rematch(key: string): Promise<QuarkSyncStatus>;
     linkExisting(key: string, filmId: string): Promise<QuarkSyncStatus>;
     ignore(key: string, ignored: boolean): Promise<QuarkSyncStatus>;
     cancel(): Promise<void>;

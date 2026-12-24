@@ -81,6 +81,7 @@ export function openLibraryDatabase(file: string): OpenResult {
       db.exec(`VACUUM INTO '${snapshot.replace(/'/g,"''")}'`);
     }
     const applied = migrate(db);
+    ensurePerformanceIndexes(db);
     return { db, schemaVersion: SCHEMA_VERSION, applied };
   } catch (error) {
     db.close();
@@ -139,6 +140,18 @@ export function migrate(db: SqlDatabase): number[] {
 
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return applied;
+}
+
+/**
+ * Adds read-only performance indexes that remain compatible with existing
+ * schema version checks and backups.
+ */
+function ensurePerformanceIndexes(db: SqlDatabase): void {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS entries_rating_idx ON collection_entries (personal_rating);
+    CREATE INDEX IF NOT EXISTS entries_watched_idx ON collection_entries (watched_at);
+    CREATE INDEX IF NOT EXISTS films_media_type_idx ON films (media_type, metadata_source);
+  `);
 }
 
 /** Reads a database's schema version without running migrations. */

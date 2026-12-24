@@ -94,16 +94,25 @@ export class LibraryRefresh {
         this.state.message = '未配置或无法读取 TMDB 凭据，影视资料已跳过；原有收藏保留。';
         return;
       }
-      for (const film of films) {
-        active(); this.state.currentTitle = film.title;
+      context.metadata.resetRelationshipCache?.();
+      let paused = false;
+      const refreshOne = async (film: (typeof films)[number]): Promise<void> => {
+        active();
+        if (paused) { this.state.skipped++; this.state.completed++; return; }
+        this.state.currentTitle = film.title;
         if (film.metadataSource !== 'tmdb' || !film.externalId || !context.repo.getFilm(film.id)) {
-          this.state.skipped++; this.state.completed++; continue;
+          this.state.skipped++; this.state.completed++; return;
         }
         try {
-          await context.metadata.refreshFilm(film.id, active, message => {
-            this.state.imageWarnings++;
-            if (this.state.imageWarningDetails.length < 50) this.state.imageWarningDetails.push({filmId:film.id,title:film.title,message});
-          });
+          await context.metadata.refreshFilm(
+            film.id,
+            active,
+            message => {
+              this.state.imageWarnings++;
+              if (this.state.imageWarningDetails.length < 50) this.state.imageWarningDetails.push({filmId:film.id,title:film.title,message});
+            },
+            { preserveRelationshipCache: true },
+          );
           active(); this.state.updated++;
         } catch (error) {
           active();
@@ -114,16 +123,47 @@ export class LibraryRefresh {
             if (this.state.errors.length < 50) this.state.errors.push({ filmId: film.id, title: film.title, message: detail.message });
             if (['NO_API_KEY', 'INVALID_API_KEY', 'RATE_LIMITED', 'NETWORK', 'TIMEOUT'].includes(detail.code) ||
                 detail.code === 'BAD_RESPONSE' && /HTTP 5\d\d/.test(detail.message)) {
-              this.state.message = `${detail.message} 已暂停后续资料请求，其余作品本次跳过，可稍后再次全部刷新。`;
-              this.state.completed++;
-              this.state.skipped += films.length - this.state.completed;
-              this.state.completed = films.length;
-              break;
+              if (!paused) {
+                paused = true;
+                this.state.message = `${detail.message} 已暂停后续资料请求，其余作品本次跳过，可稍后再次全部刷新。`;
+              }
             }
           }
         }
         this.state.completed++;
+      };
+      // Probe the first refreshable film serially so auth/network/rate-limit errors
+      // pause immediately after 1 request before ramping up to bounded concurrency.
+      let cursor = 0;
+      while (cursor < films.length && !paused) {
+        const probe = films[cursor++];
+        const beforeAttempt = this.state.updated + this.state.failed;
+        await refreshOne(probe);
+        if (this.state.updated + this.state.failed > beforeAttempt) break;
       }
+      if (paused) {
+        const remaining = films.length - cursor;
+        this.state.skipped += remaining;
+        this.state.completed += remaining;
+      } else if (cursor < films.length) {
+        const concurrency = Math.min(3, films.length - cursor);
+        const worker = async () => {
+          while (cursor < films.length) {
+            active();
+            if (paused) {
+              const idx = cursor++;
+              void idx;
+              this.state.skipped++;
+              this.state.completed++;
+              continue;
+            }
+            const film = films[cursor++];
+            await refreshOne(film);
+          }
+        };
+        await Promise.all(Array.from({ length: concurrency }, worker));
+      }
+      context.metadata.resetRelationshipCache?.();
     } catch (error) {
       if (signal.aborted) {
         this.state.cancelled = true;

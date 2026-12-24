@@ -41,6 +41,7 @@ export function rankMatches(results: MetadataSearchResult[], query: QuarkMatchQu
     const year = query.year != null && query.year === result.year;
     const season = result.mediaType === 'tv' && evidence.season != null;
     const wrongYear = query.year != null && result.year != null && !year && !season;
+    const nearYear = wrongYear && Math.abs(query.year! - result.year!) === 1;
     const directory = folder.length >= 2 && names.includes(folder);
     const type = query.mediaType !== 'all';
     const fuzzy = exact ? 0 : Math.max(0, ...names.map(name => {
@@ -48,7 +49,7 @@ export function rankMatches(results: MetadataSearchResult[], query: QuarkMatchQu
       const common = [...tokens].filter(token => other.has(token)).length;
       return common ? Math.round(96 * common / (tokens.size + other.size)) : 0;
     }));
-    const score = (primary ? 76 : alias ? 72 : fuzzy) + (year ? 22 : wrongYear ? -32 : 0)
+    const score = (primary ? 76 : alias ? 72 : fuzzy) + (year ? 22 : nearYear ? -8 : wrongYear ? -32 : 0)
       + Number(type) * 8 + Number(season) * 14 + Number(directory) * 10;
     const strong = exact && !wrongYear && !(result.mediaType === 'tv' && evidence.episode != null && !season)
       && !(/^[a-z0-9]{1,2}$/.test(title) && !year)

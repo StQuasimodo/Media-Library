@@ -5,6 +5,24 @@ import { join } from 'node:path';
 import { context } from 'esbuild';
 import { createServer } from 'vite';
 
+const forceStudio =
+  process.env.MY_CINEMA_PREVIEW_MODE === 'studio' || process.argv.includes('--studio');
+const headlessLinuxContainer =
+  process.platform === 'linux' &&
+  !process.env.DISPLAY &&
+  !process.env.WAYLAND_DISPLAY &&
+  !process.env.MY_CINEMA_DEV_ELECTRON_BINARY;
+
+if (forceStudio || headlessLinuxContainer) {
+  console.log(
+    '[dev] 检测到无桌面显示环境的 Linux 容器，已转入 AI Studio 浏览器预览模式（preview:studio）。Windows/桌面 Electron 开发行为未改变。',
+  );
+  await import('./studio-preview.mjs');
+} else {
+  await runElectronDev();
+}
+
+async function runElectronDev() {
 const require = createRequire(import.meta.url);
 // Tests can inject a Node-based launcher without depending on Electron's platform-specific path.txt.
 const electronBinary = process.env.MY_CINEMA_DEV_ELECTRON_BINARY || require('electron');
@@ -110,3 +128,5 @@ async function shutdown(code = 0) {
 
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
+}
+

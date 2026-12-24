@@ -79,27 +79,45 @@ function parse(name: string): QuarkResourceInfo {
   };
 }
 
-const parentInfoCache = new Map<string, QuarkResourceInfo>();
-function parseParentCached(name: string): QuarkResourceInfo {
-  const cached = parentInfoCache.get(name);
-  if (cached) return cached;
-  const parsed = parse(name);
-  if (parentInfoCache.size >= 512) parentInfoCache.clear();
-  parentInfoCache.set(name, parsed);
-  return parsed;
+function parseParent(parent: string, memo?: Map<string, QuarkResourceInfo>): QuarkResourceInfo {
+  if (!memo) return parse(parent);
+  let cached = memo.get(parent);
+  if (!cached) {
+    cached = parse(parent);
+    memo.set(parent, cached);
+  }
+  return cached;
 }
 
+const INFO_KEYS: Array<keyof QuarkResourceInfo> = [
+  'resolution', 'source', 'videoCodec', 'encoder', 'bitDepth', 'hdr',
+  'audioCodecs', 'audioChannels', 'audioLanguages', 'subtitles', 'editions',
+  'frameRate', 'bitRate',
+];
+
 /** Per-field precedence: filename, nearest parent, then outer parent. No video download/probing. */
-export function inferResourceInfo(filename: string, parents: string[]=[]): QuarkResourceInfo {
-  const result=parse(filename);
-  for (const parent of [...parents].reverse()) {
-    const inherited=parseParentCached(parent);
-    for (const key of Object.keys(result) as Array<keyof QuarkResourceInfo>) {
-      const current=result[key];
-      if (current===null || (Array.isArray(current) && !current.length)) {
-        // Both records use the same field types; never mix or infer incompatible fields.
-        const val = inherited[key];
-        Object.assign(result,{[key]:Array.isArray(val) ? [...val] : val});
+export function inferResourceInfo(
+  filename: string,
+  parents: string[] = [],
+  memo?: Map<string, QuarkResourceInfo>,
+): QuarkResourceInfo {
+  const result = parse(filename);
+  for (let i = parents.length - 1; i >= 0; i--) {
+    let missing = false;
+    for (const key of INFO_KEYS) {
+      const current = result[key];
+      if (current === null || (Array.isArray(current) && current.length === 0)) {
+        missing = true;
+        break;
+      }
+    }
+    if (!missing) break;
+    const inherited = parseParent(parents[i], memo);
+    for (const key of INFO_KEYS) {
+      const current = result[key];
+      if (current === null || (Array.isArray(current) && current.length === 0)) {
+        const value = inherited[key];
+        Object.assign(result, { [key]: Array.isArray(value) ? [...value] : value });
       }
     }
   }

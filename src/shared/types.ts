@@ -191,6 +191,8 @@ export interface MetadataSearchOptions {
   mediaType: MediaType | 'all';
   year?: number | null;
   includeArtwork?: boolean;
+  /** Defaults to true; background matchers pass false to avoid redundant /images calls. */
+  includePosters?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

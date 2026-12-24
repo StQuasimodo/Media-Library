@@ -117,6 +117,8 @@ export class QuarkSync {
     return this.job('reading',async signal=>{
       const queue=[{folder:source.folder!,parents:source.folder!.path.split('/'),depth:0}];
       const seenDirectories=new Set<string>(), seenFiles=new Set<string>();
+      const parentNameMemo = new Map<string, import('../../../../src/shared/quark').QuarkNameHint>();
+      const parentSpecMemo = new Map<string, import('../../../../src/shared/quarkResource').QuarkResourceInfo>();
       const files: CloudFile[]=[];
       const previous = new Map(this.store.files(source.scope,source.folder!.id).map(file=>[file.id,file]));
       const changed = new Set<string>();
@@ -131,6 +133,10 @@ export class QuarkSync {
         const items=await this.requireReader().read(current.folder.id,signal);
         this.active(signal); entries+=items.length;
         if(entries>20_000) throw new AppError('VALIDATION','条目超过20000项，请选择更具体的影视目录。');
+        const tvContext = current.parents.some(part => /^(电视剧|剧集|tv|series)$/i.test(part));
+        const movieContext = current.parents.some(part => /^(电影|movies?)$/i.test(part));
+        const directory = current.parents.findLast(part => part && !/^(?:夸克网盘|影视|电视剧|剧集|tv|series|电影|movies?|videos?|[0-9]{4}|s\d+|season[ ._-]*\d+|第.+季|4k|\d+p)$/i.test(part));
+        const directoryTitle = directory ? inferVideoName(directory, [], parentNameMemo).title : '';
         for(const item of items) {
           const path=`${current.folder.path}/${item.name}`;
           if(path.length>4096) throw new AppError('VALIDATION','目录层级或名称过长，请缩小同步范围。');
@@ -143,15 +149,12 @@ export class QuarkSync {
               files.push(old);
               continue;
             }
-            const hint=inferVideoName(item.name,current.parents);
-            const mediaType=hint.season!==null || hint.episode!==null || current.parents.some(part=>/^(电视剧|剧集|tv|series)$/i.test(part)) ? 'tv'
-              : current.parents.some(part=>/^(电影|movies?)$/i.test(part)) ? 'movie' : 'all';
-            const directory=current.parents.findLast(part=>part && !/^(?:夸克网盘|影视|电视剧|剧集|tv|series|电影|movies?|videos?|[0-9]{4}|s\d+|season[ ._-]*\d+|第.+季|4k|\d+p)$/i.test(part));
-            const directoryTitle=directory ? inferVideoName(directory).title : '';
+            const hint=inferVideoName(item.name,current.parents,parentNameMemo);
+            const mediaType=hint.season!==null || hint.episode!==null || tvContext ? 'tv' : movieContext ? 'movie' : 'all';
             const groupKey=groupIdentity({title:hint.title,year:hint.year,mediaType},hint.season);
             changed.add(groupKey);
             files.push({...hint,id:item.id,parentId:current.folder.id,name:item.name,path,mediaType,groupKey,directoryTitle,
-              size:item.size,revision:item.revision,technical:inferResourceInfo(item.name,current.parents)});
+              size:item.size,revision:item.revision,technical:inferResourceInfo(item.name,current.parents,parentSpecMemo)});
           }
         }
       }
@@ -305,7 +308,7 @@ export class QuarkSync {
       const cacheKey=JSON.stringify([normalTitle(query.title),query.mediaType]);
       let results=this.searches.get(cacheKey);
       if (!results) {
-        try { results=await this.context().metadata.search({query:query.title,mediaType:query.mediaType,includeArtwork:false}); }
+        try { results=await this.context().metadata.search({query:query.title,mediaType:query.mediaType,includeArtwork:false,includePosters:false}); }
         catch (error) {
           if (!(error instanceof AppError) || error.code!=='NO_RESULTS') throw error;
           results=[];

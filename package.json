@@ -12,7 +12,11 @@
   "type": "commonjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "preview:studio": "node scripts/studio-preview.mjs",
+    "preview:studio:tv": "node scripts/studio-preview.mjs --tv",
+    "preview:studio:desktop": "node scripts/studio-preview.mjs --desktop",
     "build": "node scripts/build.mjs",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:desktop": "node scripts/run-desktop-smoke.mjs",

@@ -59,12 +59,13 @@ export function identifySeries(entries:CollectionEntry[]):Map<string,FilmSeries>
   }
   return result;
 }
+const zhCollator = new Intl.Collator('zh-CN', { numeric: true });
 /** Group anchors retain the selected sort; members always progress in numeric order. */
 export function groupSeriesEntries(entries:CollectionEntry[], identities=identifySeries(entries)):CollectionEntry[] {
   const groups=new Map<string,CollectionEntry[]>();
   for(const entry of entries) {const key=identities.get(entry.id)?.key ?? `entry:${entry.id}`;const group=groups.get(key) ?? [];group.push(entry);groups.set(key,group);}
   return [...groups.values()].flatMap(group=>group.sort((a,b)=>{
     const aa=identities.get(a.id)?.order ?? Infinity,bb=identities.get(b.id)?.order ?? Infinity;
-    return (aa===bb?0:aa-bb) || (a.film.year ?? Infinity)-(b.film.year ?? Infinity) || a.film.title.localeCompare(b.film.title,'zh-CN',{numeric:true});
+    return (aa===bb?0:aa-bb) || (a.film.year ?? Infinity)-(b.film.year ?? Infinity) || zhCollator.compare(a.film.title,b.film.title);
   }));
 }

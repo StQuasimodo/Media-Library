@@ -42,19 +42,33 @@ export class QuarkSync {
     const files=source.folder ? this.store.files(scope,source.folder.id) : [];
     const grouped=new Map<string,typeof files>();
     for (const file of files) { const group=grouped.get(file.groupKey) ?? []; group.push(file); grouped.set(file.groupKey,group); }
-    const groups=[...grouped].map(([key,items])=>this.groupView(key,items,{scope,...source}));
+    const choices = source.folder ? this.store.choicesByRoot(scope, source.folder.id) : new Map();
+    const filmIds = new Set<string>();
+    for (const [key, items] of grouped) {
+      const choice = choices.get(key);
+      if (choice?.filmId) filmIds.add(choice.filmId);
+      for (const item of items) if (item.filmId) filmIds.add(item.filmId);
+    }
+    const films = this.context().repo.filmsByIds([...filmIds]);
+    const groups=[...grouped].map(([key,items])=>this.groupView(key,items,{scope,...source},choices.get(key) ?? null,films));
     const history=source.folder ? this.store.history(scope,source.folder.id).map(({id,key,title,at,files,created,undone,reason})=>
       ({id,key,title,at,files,created,undone,reason})) : [];
     return {source,busy:this.busy,phase:this.phase,progress:this.progress,error:this.error,groups,videos:files.length,history};
   }
-  private groupView(key: string, items: StoredFile[], source: SyncState): QuarkSyncGroup {
-    const choice=this.store.choice(source.scope,source.folder!.id,key);
+  private groupView(
+    key: string,
+    items: StoredFile[],
+    source: SyncState,
+    prefetchedChoice?: ReturnType<SyncRepository['choice']>,
+    prefetchedFilms?: Map<string, Film>,
+  ): QuarkSyncGroup {
+    const choice = prefetchedChoice !== undefined ? prefetchedChoice : this.store.choice(source.scope, source.folder!.id, key);
     const first=items[0];
     const query=choice?.query ?? {title:first.title,year:first.year,mediaType:first.mediaType};
     const linkedIds=[...new Set(items.map(file=>file.filmId).filter((id): id is string=>Boolean(id)))];
     const conflict=linkedIds.length > 1;
     const filmId=conflict ? null : choice?.filmId ?? (linkedIds.length === 1 ? linkedIds[0] : null);
-    const film=filmId ? this.context().repo.getFilm(filmId) : null;
+    const film=filmId ? (prefetchedFilms ? (prefetchedFilms.get(filmId) ?? null) : this.context().repo.getFilm(filmId)) : null;
     const cache=choice?.cache;
     return {key,season:first.season,query,files:items.length,examples:items.slice(0,3).map(file=>file.path),
       formats:[...new Set(items.flatMap(file=>resourceInfoLabels(file.technical)))].slice(0,8),
@@ -106,10 +120,10 @@ export class QuarkSync {
       const files: CloudFile[]=[];
       const previous = new Map(this.store.files(source.scope,source.folder!.id).map(file=>[file.id,file]));
       const changed = new Set<string>();
-      let entries=0;
-      while(queue.length) {
+      let entries=0; let head=0;
+      while(head<queue.length) {
         this.active(signal);
-        const current=queue.shift()!;
+        const current=queue[head++];
         if (seenDirectories.has(current.folder.id)) continue;
         seenDirectories.add(current.folder.id);
         if(seenDirectories.size>200 || current.depth>32) throw new AppError('VALIDATION','目录范围过大，请选择更具体的影视目录。');
@@ -162,10 +176,11 @@ export class QuarkSync {
   private async matchPending(signal: AbortSignal, changed?: Set<string>) {
     this.phase='matching';
     const source=this.store.state();
+    const choices = source.folder ? this.store.choicesByRoot(source.scope, source.folder.id) : new Map();
     const groups=this.status().groups.filter(group=>{
       if (!changed || changed.has(group.key)) return true;
       if (group.film || group.state==='ignored') return false;
-      const choice=this.store.choice(source.scope,source.folder!.id,group.key);
+      const choice=choices.get(group.key);
       return !choice?.cache || source.autoImport && !choice.hold && group.candidates.some(item=>item.confidence==='high');
     });
     const collection = this.context().repo.listAllFilms();

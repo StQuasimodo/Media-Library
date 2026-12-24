@@ -163,6 +163,39 @@ export class LibraryRepository {
     return rows.map(rowToFilm);
   }
 
+  filmsByIds(ids: string[]): Map<string, Film> {
+    const map = new Map<string, Film>();
+    if (ids.length === 0) return map;
+    const unique = [...new Set(ids)];
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(`SELECT * FROM films WHERE id IN (${placeholders})`)
+        .all<FilmRow>(...chunk);
+      for (const row of rows) map.set(row.id, rowToFilm(row));
+    }
+    return map;
+  }
+
+  tvSnapshotSignature(): string {
+    const rows = this.db
+      .prepare(
+        `SELECT id, external_id, title, original_title, metadata_updated_at
+         FROM films WHERE media_type = 'tv' ORDER BY id ASC`,
+      )
+      .all<{
+        id: string;
+        external_id: string | null;
+        title: string;
+        original_title: string | null;
+        metadata_updated_at: string | null;
+      }>();
+    return JSON.stringify(
+      rows.map((r) => [r.id, r.external_id, r.title, r.original_title, r.metadata_updated_at]),
+    );
+  }
+
   listCloudResources(filmId?: string): import('../../../src/shared/quarkSync').QuarkCloudResource[] {
     return this.db.prepare(`SELECT scope || ':' || file_id AS id, film_id AS filmId, file_id AS fileId, name, path, season, episode,
       size_bytes AS size, technical_json AS technical,
@@ -516,20 +549,29 @@ export class LibraryRepository {
     const placeholders = collectionIds.map(() => '?').join(', ');
     const rows = this.db
       .prepare(
-        `SELECT cf.collection_id, f.poster_path
-         FROM collection_films cf
-         JOIN collection_entries e ON e.id = cf.collection_entry_id
-         JOIN films f ON f.id = e.film_id
-         WHERE cf.collection_id IN (${placeholders}) AND f.poster_path IS NOT NULL
-         ORDER BY cf.sort_order ASC`,
+        `SELECT collection_id, poster_path
+         FROM (
+           SELECT cf.collection_id, f.poster_path,
+                  ROW_NUMBER() OVER (PARTITION BY cf.collection_id ORDER BY cf.sort_order ASC) AS rn
+           FROM collection_films cf
+           JOIN collection_entries e ON e.id = cf.collection_entry_id
+           JOIN films f ON f.id = e.film_id
+           WHERE cf.collection_id IN (${placeholders}) AND f.poster_path IS NOT NULL
+         )
+         WHERE rn <= 4`,
       )
       .all<{ collection_id: string; poster_path: string }>(...collectionIds);
     for (const row of rows) {
       const list = map.get(row.collection_id) ?? [];
-      if (list.length < 4) list.push(row.poster_path);
+      list.push(row.poster_path);
       map.set(row.collection_id, list);
     }
     return map;
+  }
+
+  countCollections(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM collections').get<{ count: number }>();
+    return row?.count ?? 0;
   }
 
   /* ---------------------------------------------------------------- */

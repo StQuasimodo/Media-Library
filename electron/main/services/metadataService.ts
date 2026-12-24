@@ -56,8 +56,7 @@ export class MetadataService {
   private async resolveRelatedTv():Promise<{updated:number;failed:number}>{
     if(this.disposed||this.relationsPaused)return {updated:0,failed:0};
     const all=this.repo.listAllFilms(),targets=tvTargets(all);let updated=0,failed=0,index=0;
-    const version=(films:Film[])=>JSON.stringify(films.filter(f=>f.mediaType==='tv').map(f=>[f.id,f.externalId,f.title,f.originalTitle,f.metadataUpdatedAt]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
-    const snapshot=version(all),signature=JSON.stringify([targets,snapshot]),movies=all.filter(relationWritable);if(signature!==this.relationTargetsSignature||this.relatedAttempts.size>4096){this.relatedAttempts.clear();this.relationTargetsSignature=signature;}
+    const snapshot=this.repo.tvSnapshotSignature(),signature=JSON.stringify([targets,snapshot]),movies=all.filter(relationWritable);if(signature!==this.relationTargetsSignature||this.relatedAttempts.size>4096){this.relatedAttempts.clear();this.relationTargetsSignature=signature;}
     const worker=async()=>{while(index<movies.length&&!this.disposed&&!this.relationsPaused){const movie=movies[index++];
       if(franchise({...movie,series:movie.series?{...movie.series,relatedTv:undefined}:movie.series}))continue;
       const stored=validRelationshipHints(movie.series?.relationshipHints)?movie.series.relationshipHints:null;
@@ -69,7 +68,7 @@ export class MetadataService {
           if(hints.cast.length)for(const tv of candidates){if(this.disposed||this.relationsPaused)break;const match=relatedTvCandidate(movie,tv,hints,tv.hints??await this.provider.relationshipHints(tv.id,'tv'));if(match)matches.push(match);}related=chooseRelatedTv(matches);
         }
         if(this.disposed)return;const current=this.repo.getFilm(movie.id);if(!current||!relationWritable(current)||current.externalId!==movie.externalId||current.title!==movie.title||current.originalTitle!==movie.originalTitle||current.metadataUpdatedAt!==movie.metadataUpdatedAt)continue;
-        const fresh=this.repo.listAllFilms();if(version(fresh)!==snapshot)continue;if(related&&!tvTargets(fresh).some(tv=>tv.id===related!.tvId))continue;
+        if(this.repo.tvSnapshotSignature()!==snapshot)continue;if(related&&!targets.some(tv=>tv.id===related!.tvId))continue;
         this.relatedAttempts.add(key);if(JSON.stringify(current.series?.relatedTv??null)===JSON.stringify(related))continue;
         const series={...(current.series??{key:'work:'+current.id,title:current.title,order:null})};if(related)series.relatedTv=related;else delete series.relatedTv;
         this.repo.updateFilm(current.id,{series:!related&&series.key.startsWith('work:')&&series.franchise===undefined?null:series});updated++;

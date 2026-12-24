@@ -79,16 +79,27 @@ function parse(name: string): QuarkResourceInfo {
   };
 }
 
+const parentInfoCache = new Map<string, QuarkResourceInfo>();
+function parseParentCached(name: string): QuarkResourceInfo {
+  const cached = parentInfoCache.get(name);
+  if (cached) return cached;
+  const parsed = parse(name);
+  if (parentInfoCache.size >= 512) parentInfoCache.clear();
+  parentInfoCache.set(name, parsed);
+  return parsed;
+}
+
 /** Per-field precedence: filename, nearest parent, then outer parent. No video download/probing. */
 export function inferResourceInfo(filename: string, parents: string[]=[]): QuarkResourceInfo {
   const result=parse(filename);
   for (const parent of [...parents].reverse()) {
-    const inherited=parse(parent);
+    const inherited=parseParentCached(parent);
     for (const key of Object.keys(result) as Array<keyof QuarkResourceInfo>) {
       const current=result[key];
       if (current===null || (Array.isArray(current) && !current.length)) {
         // Both records use the same field types; never mix or infer incompatible fields.
-        Object.assign(result,{[key]:inherited[key]});
+        const val = inherited[key];
+        Object.assign(result,{[key]:Array.isArray(val) ? [...val] : val});
       }
     }
   }

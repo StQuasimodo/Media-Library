@@ -50,6 +50,18 @@ final class Library extends SQLiteOpenHelper {
             if(!c.moveToFirst())throw new IllegalArgumentException("收藏记录不存在。");return new Item(film,Json.object(c.getString(0)));
         }
     }
+    synchronized String tvSnapshot(){
+        List<String> versions=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,json FROM films",null)){
+            while(c.moveToNext()){
+                JSONObject film=Json.object(c.getString(1));
+                if(Json.text(film,"mediaType").equals("tv"))
+                    versions.add(c.getString(0)+":"+Json.text(film,"externalId")+":"+Json.text(film,"title")+":"+Json.text(film,"originalTitle")+":"+Json.text(film,"metadataUpdatedAt"));
+            }
+        }
+        Collections.sort(versions);
+        return versions.toString();
+    }
     synchronized List<Item> list(String query,String status,String collection,String series,String sort){
         return list(query,status,collection,series,sort,0);
     }
@@ -67,8 +79,10 @@ final class Library extends SQLiteOpenHelper {
                 if(!collection.isEmpty()&&!membership.contains(item.id()))continue;
                 if(!series.isEmpty()&&!series.equals(item.seriesKey()))continue;
                 if(year>0&&item.film.optInt("year",0)!=year)continue;
-                String haystack=item.title()+" "+Json.text(item.film,"originalTitle")+" "+Json.text(item.film,"overview")+" "+Json.text(item.entry,"favoriteReason")+" "+Json.text(item.entry,"personalReview");
-                if(!term.isEmpty()&&!haystack.toLowerCase(LocaleCompat.ROOT).contains(term))continue;
+                if(!term.isEmpty()){
+                    String haystack=item.title()+" "+Json.text(item.film,"originalTitle")+" "+Json.text(item.film,"overview")+" "+Json.text(item.entry,"favoriteReason")+" "+Json.text(item.entry,"personalReview");
+                    if(!haystack.toLowerCase(LocaleCompat.ROOT).contains(term))continue;
+                }
                 items.add(item);
             }
         }

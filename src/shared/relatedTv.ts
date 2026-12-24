@@ -16,13 +16,29 @@ export function tvTargets(films:Film[]):TvTarget[]{
   const target=targets.get(id)!;if(validRelationshipHints(film.series?.relationshipHints)&&(!target.hints||(film.metadataUpdatedAt??'')>(target.hintsAt??''))){target.hints=film.series.relationshipHints;target.hintsAt=film.metadataUpdatedAt??'';}
  }return [...targets.values()].sort((a,b)=>a.id.localeCompare(b.id));
 }
+interface NormalizedAlias { name: string; distinctive: boolean }
+const normalizedAliasCache = new WeakMap<TvTarget, NormalizedAlias[]>();
+function getNormalizedAliases(tv: TvTarget): NormalizedAlias[] {
+  const cached = normalizedAliasCache.get(tv);
+  if (cached) return cached;
+  const computed: NormalizedAlias[] = [];
+  for (const alias of tv.aliases) {
+    const name = words(alias);
+    if (!name || name.length < 2) continue;
+    const tokens = name.split(' ').filter(t => !stop.has(t));
+    const distinctive = /[\u3400-\u9fff]{3}/.test(name) || tokens.length >= 2 || tokens.some(t => t.length >= 8);
+    computed.push({ name, distinctive });
+  }
+  normalizedAliasCache.set(tv, computed);
+  return computed;
+}
 export function titleEvidence(movie:Pick<Film,'title'|'originalTitle'>,tv:TvTarget):{matches:number;distinctive:boolean}{
- const titles=[movie.title,movie.originalTitle??''].map(words);let distinctive=false;const matches=new Set<string>();
- for(const alias of tv.aliases){const name=words(alias);if(!name||name.length<2)continue;
-  if(titles.some(title=>` ${title} `.includes(` ${name} `))){matches.add(name);const tokens=name.split(' ').filter(t=>!stop.has(t));if(/[\u3400-\u9fff]{3}/.test(name)||tokens.length>=2||tokens.some(t=>t.length>=8))distinctive=true;}
+ const titles=[movie.title,movie.originalTitle??''].map(t => ` ${words(t)} `);let distinctive=false;const matches=new Set<string>();
+ for(const alias of getNormalizedAliases(tv)){
+  if(titles.some(title=>title.includes(` ${alias.name} `))){matches.add(alias.name);if(alias.distinctive)distinctive=true;}
  }return {matches:matches.size,distinctive};
 }
-const overlap=(a:number[],b:number[])=>[...new Set(a.filter(id=>Number.isSafeInteger(id)&&id>0))].filter(id=>b.includes(id)).length;
+const overlap=(a:number[],b:number[])=>{if(!a.length||!b.length)return 0;const bSet=new Set(b);const seen=new Set<number>();let count=0;for(const id of a){if(Number.isSafeInteger(id)&&id>0&&!seen.has(id)){seen.add(id);if(bSet.has(id))count++;}}return count;};
 export const hasContinuationHint=(h:RelationshipHints)=>h.keywords.some(k=>['spin off','based on tv series','based on television series','continuation of tv series','sequel to tv series','改编自电视剧','电视剧衍生'].includes(words(k)));
 export function relatedTvCandidate(movie:Pick<Film,'title'|'originalTitle'>,tv:TvTarget,movieHints:RelationshipHints,tvHints:RelationshipHints):RelatedTv|null{
  const names=titleEvidence(movie,tv);

@@ -92,13 +92,12 @@ export class LibraryService {
 
   getStats(): LibraryStats {
     const statusCounts = this.repo.countByStatus();
-    const collections = this.repo.listCollections();
     return {
       totalFilms: statusCounts.total,
       watchedFilms: statusCounts.watched ?? 0,
       watchingFilms: statusCounts.watching ?? 0,
       wantFilms: statusCounts.want ?? 0,
-      collectionCount: collections.length,
+      collectionCount: this.repo.countCollections(),
       resourceCount: this.repo.countResources(),
     };
   }

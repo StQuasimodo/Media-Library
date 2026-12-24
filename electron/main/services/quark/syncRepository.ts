@@ -63,6 +63,20 @@ export class SyncRepository {
     return row ? { filmId: row.film_id, ignored: Boolean(row.ignored), hold: Boolean(row.auto_hold), query: row.query_json ? JSON.parse(row.query_json) : null,
       cache:row.cache_json ? JSON.parse(row.cache_json) : null } : null;
   }
+  choicesByRoot(scope: string, root: string): Map<string, { filmId: string | null; ignored: boolean; hold: boolean; query: QuarkMatchQuery | null; cache: MatchCache | null }> {
+    const rows = this.db.prepare('SELECT group_key,film_id,ignored,query_json,auto_hold,cache_json FROM quark_match_choices WHERE scope=? AND root_id=?').all<any>(scope, root);
+    const map = new Map<string, { filmId: string | null; ignored: boolean; hold: boolean; query: QuarkMatchQuery | null; cache: MatchCache | null }>();
+    for (const row of rows) {
+      map.set(row.group_key, {
+        filmId: row.film_id,
+        ignored: Boolean(row.ignored),
+        hold: Boolean(row.auto_hold),
+        query: row.query_json ? JSON.parse(row.query_json) : null,
+        cache: row.cache_json ? JSON.parse(row.cache_json) : null,
+      });
+    }
+    return map;
+  }
   setQuery(scope: string, root: string, key: string, query: QuarkMatchQuery) {
     this.db.prepare(`INSERT INTO quark_match_choices(scope,root_id,group_key,query_json) VALUES(?,?,?,?)
       ON CONFLICT(scope,root_id,group_key) DO UPDATE SET query_json=excluded.query_json`)

@@ -640,6 +640,8 @@ final class PlaybackController implements PlaybackSession {
         health.reset();player.setTime(target);
         return true;
     }
+    @Override public PlaybackCapabilities capabilities(){return PlaybackCapabilities.LIBVLC;}
+    @Override public boolean setAudioPreset(PlaybackAudioPreset preset){return false;}
     @Override public List<PlaybackChapter> chapters(){
         if(!loaded||player==null)return Collections.emptyList();
         MediaPlayer.Chapter[] chapters=player.getChapters(player.getTitle());

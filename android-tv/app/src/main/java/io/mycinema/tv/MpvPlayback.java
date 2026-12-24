@@ -176,6 +176,8 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             int primaryDelay=subtitleTiming.delay(false),secondaryDelay=subtitleTiming.delay(true);
             if(primaryDelay!=0)option(subtitleDelayProperty(false),Double.toString(primaryDelay/1000.0));
             if(secondaryDelay!=0)option(subtitleDelayProperty(true),Double.toString(secondaryDelay/1000.0));
+            PlaybackAudioPreset audioPreset=PlaybackAudioPreset.fromKey(activity.getPreferences(0).getString("audioPreset","original"));
+            if(!audioPreset.mpvFilter.isEmpty())option("af",audioPreset.mpvFilter);
             MPVLib.init();
             initialized=true;
             attachVideo();
@@ -256,6 +258,16 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         if(time!=null&&time>=0)listener.progress((long)(time*1000),duration);
     }
 
+    @Override public PlaybackCapabilities capabilities(){return PlaybackCapabilities.MPV;}
+    @Override public boolean setAudioPreset(PlaybackAudioPreset preset){
+        if(closed||!initialized||preset==null)return false;
+        try{
+            MPVLib.setPropertyString("af",preset.mpvFilter);
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
     @Override public PlaybackController.Snapshot snapshot(){return snapshot;}
     @Override public void reconnect(){activity.reopenMpv(this);}
     @Override public void toggle(){setPaused(!wantPaused);}

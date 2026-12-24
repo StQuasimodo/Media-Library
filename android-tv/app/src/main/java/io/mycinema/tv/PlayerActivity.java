@@ -37,6 +37,7 @@ public final class PlayerActivity extends Activity {
         |View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
     private static final String AUTO_NEXT="autoNextEpisode";
+    private static final String AUDIO_PRESET="audioPreset";
     private static final int NEXT_EPISODE_SECONDS=8;
     static final String OPEN_PANEL="openPlaybackPanel", OPEN_AUDIO="audio", OPEN_SUBTITLES="subtitles", OPEN_SECONDARY="secondary";
     private String pendingPanel="";
@@ -54,6 +55,9 @@ public final class PlayerActivity extends Activity {
     private SubtitleTiming subtitleTiming;
     private SubtitleAppearance subtitleAppearance;
     private PlaybackSegments segments;
+    private PlaybackBookmarks bookmarks;
+    private SleepTimerPolicy.Mode sleepMode=SleepTimerPolicy.Mode.OFF;
+    private long sleepDeadline;
     private PlaybackSegments.Kind offeredSegment;
     private long segmentSeekAt;
     private long cloudBitrate;
@@ -129,6 +133,7 @@ public final class PlayerActivity extends Activity {
         subtitleTiming=new SubtitleTiming(this,key,selector);
         subtitleAppearance=new SubtitleAppearance(this,key,selector);
         segments=new PlaybackSegments(this,key,selector);
+        bookmarks=new PlaybackBookmarks(this,key,selector);
         if(!selector.isEmpty()){
             Json.put(file,"_cloudVariant",selector);
             if(variantBitrate>0)Json.put(file,"_cloudBitrate",variantBitrate);
@@ -757,8 +762,14 @@ public final class PlayerActivity extends Activity {
     }
 
     private void showNextEpisode(PlaybackSession ended){
-        if(!active||isFinishing()||ended!=session||ended.snapshot().state!=PlaybackController.State.ENDED
-            ||!hasWindowFocus()||qualityScope!=null||nextEpisodeDialog!=null||detail==null||!autoNextEnabled())return;
+        if(!active||isFinishing()||ended!=session||ended.snapshot().state!=PlaybackController.State.ENDED)return;
+        if(sleepMode==SleepTimerPolicy.Mode.END_OF_EPISODE){
+            cancelSleepTimer();
+            Toast.makeText(this,"本集已播完，睡眠定时退出播放",Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        if(!hasWindowFocus()||qualityScope!=null||nextEpisodeDialog!=null||detail==null||!autoNextEnabled())return;
         DetailPlayback.Episode next=detail.nextContinuousEpisode(currentResource);
         if(next==null)return;
         String title="下一集 · "+next.label(detail.season<0);
@@ -868,49 +879,169 @@ public final class PlayerActivity extends Activity {
         openMedia(key,selector,snapshot.position,paused,bitrate);
     }
     private void tracks(){
+        if(session==null)return;
+        PlaybackCapabilities caps=session.capabilities();
+        List<String> labels=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
         if(mpv!=null){
-            RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-                .setItems(new String[]{"选择音轨","主字幕","副字幕","取流诊断","解码设置","重新连接","返回常规播放","退出播放","自动连播","片段标记","章节"},
-                    (dialog,index)->{
-                        if(mpv==null)return;
-                        switch(index){
-                            case 0: mpv.chooseAudio();break;
-                            case 1: mpv.choose(0);break;
-                            case 2: mpv.choose(1);break;
-                            case 3: showStreamDiagnostics();break;
-                            case 4: decoderOptions();break;
-                            case 5: retry();break;
-                            case 6: switchEngine(false);break;
-                            case 7: finish();break;
-                            case 8: autoNextOptions();break;
-                            case 9: segmentOptions();break;
-                            case 10: chapterOptions();break;
-                        }
-                    }).setNegativeButton("返回",null),0);
-            return;
+            labels.add("选择音轨");actions.add(()->{if(mpv!=null)mpv.chooseAudio();});
+            labels.add("主字幕");actions.add(()->{if(mpv!=null)mpv.choose(0);});
+            labels.add("副字幕");actions.add(()->{if(mpv!=null)mpv.choose(1);});
+            labels.add("取流诊断");actions.add(this::showStreamDiagnostics);
+            labels.add("解码设置");actions.add(this::decoderOptions);
+            labels.add("重新连接");actions.add(this::retry);
+            labels.add("返回常规播放");actions.add(()->switchEngine(false));
+            labels.add("退出播放");actions.add(this::finish);
+            labels.add("自动连播");actions.add(this::autoNextOptions);
+            labels.add("片段标记");actions.add(this::segmentOptions);
+            labels.add("章节");actions.add(this::chapterOptions);
+        }else{
+            if(controller==null)return;
+            if(controller.engine()==null){showStreamDiagnostics();return;}
+            labels.add("选择音轨");actions.add(()->selectTracks(true));
+            labels.add("选择字幕轨道");actions.add(()->selectTracks(false));
+            labels.add("选择外挂字幕");actions.add(this::chooseExternalSubtitle);
+            if(caps.audioSync){labels.add("调整音频同步");actions.add(this::adjustAudioDelay);}
+            labels.add("调整字幕同步");actions.add(this::showSubtitleTiming);
+            if(caps.playbackSpeed){labels.add("播放速度");actions.add(this::selectSpeed);}
+            labels.add("播放信息");actions.add(this::playbackInfo);
+            labels.add("取流诊断");actions.add(this::showStreamDiagnostics);
+            labels.add("双字幕播放");actions.add(()->switchEngine(true));
+            if(caps.aspectRatio){labels.add("画面比例");actions.add(this::displayOptions);}
+            labels.add("解码设置");actions.add(this::decoderOptions);
+            labels.add("重新连接");actions.add(this::retry);
+            labels.add("退出播放");actions.add(this::finish);
+            labels.add("自动连播");actions.add(this::autoNextOptions);
+            labels.add("片段标记");actions.add(this::segmentOptions);
+            labels.add("章节");actions.add(this::chapterOptions);
         }
-        if(controller==null)return;
-        if(controller.engine()==null){showStreamDiagnostics();return;}
+        if(caps.bookmarks){labels.add("时间点收藏");actions.add(this::bookmarkOptions);}
+        if(caps.sleepTimer){
+            labels.add(SleepTimerPolicy.menuLabel(sleepMode,sleepDeadline,SystemClock.elapsedRealtime()));
+            actions.add(this::sleepTimerOptions);
+        }
+        if(caps.audioPresets){
+            labels.add("音频预设 · "+currentAudioPreset().label);
+            actions.add(this::audioPresetOptions);
+        }
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
-            .setItems(new String[]{"选择音轨","选择字幕轨道","选择外挂字幕","调整音频同步","调整字幕同步","播放速度","播放信息","取流诊断","双字幕播放","画面比例","解码设置","重新连接","退出播放","自动连播","片段标记","章节"},
-                (dialog,index)->{
-                    if(index<2)selectTracks(index==0);
-                    else if(index==2)chooseExternalSubtitle();
-                    else if(index==3)adjustAudioDelay();
-                    else if(index==4)showSubtitleTiming();
-                    else if(index==5)selectSpeed();
-                    else if(index==6)playbackInfo();
-                    else if(index==7)showStreamDiagnostics();
-                    else if(index==8)switchEngine(true);
-                    else if(index==9)displayOptions();
-                    else if(index==10)decoderOptions();
-                    else if(index==11)retry();
-                    else if(index==12)finish();
-                    else if(index==13)autoNextOptions();
-                    else if(index==14)segmentOptions();
-                    else chapterOptions();
-                })
+            .setItems(labels.toArray(new String[0]),(dialog,index)->actions.get(index).run())
             .setNegativeButton("返回",null),0);
+    }
+
+    private PlaybackAudioPreset currentAudioPreset(){
+        return PlaybackAudioPreset.fromKey(getPreferences(0).getString(AUDIO_PRESET,PlaybackAudioPreset.ORIGINAL.key));
+    }
+
+    private void audioPresetOptions(){
+        PlaybackSession current=session;
+        if(current==null||!current.capabilities().audioPresets)return;
+        PlaybackAudioPreset[] presets=PlaybackAudioPreset.values();
+        String[] labels=new String[presets.length];
+        PlaybackAudioPreset activePreset=currentAudioPreset();
+        int selected=0;
+        for(int i=0;i<presets.length;i++){
+            labels[i]=presets[i].label;
+            if(presets[i]==activePreset)selected=i;
+        }
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("音频预设")
+            .setSingleChoiceItems(labels,selected,(d,index)->{
+                PlaybackAudioPreset next=presets[index];
+                getPreferences(0).edit().putString(AUDIO_PRESET,next.key).apply();
+                if(session!=null&&session.setAudioPreset(next))showHint("音频预设 · "+next.label);
+                else showHint("将在下次播放生效 · "+next.label);
+                d.dismiss();
+            }).setNegativeButton("返回",null),selected);
+    }
+
+    private final Runnable sleepTimerFire=()->{
+        sleepMode=SleepTimerPolicy.Mode.OFF;
+        sleepDeadline=0;
+        if(!active||isFinishing())return;
+        if(session!=null)session.setPaused(true);
+        Toast.makeText(this,"睡眠定时已到，已暂停并退出播放",Toast.LENGTH_SHORT).show();
+        finish();
+    };
+
+    private void cancelSleepTimer(){
+        remote.removeCallbacks(sleepTimerFire);
+        sleepMode=SleepTimerPolicy.Mode.OFF;
+        sleepDeadline=0;
+    }
+
+    private void sleepTimerOptions(){
+        SleepTimerPolicy.Mode[] modes=SleepTimerPolicy.Mode.values();
+        String[] labels=new String[modes.length];
+        int selected=0;
+        for(int i=0;i<modes.length;i++){
+            labels[i]=modes[i].label;
+            if(modes[i]==sleepMode)selected=i;
+        }
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("睡眠定时")
+            .setSingleChoiceItems(labels,selected,(d,index)->{
+                SleepTimerPolicy.Mode chosen=modes[index];
+                cancelSleepTimer();
+                sleepMode=chosen;
+                if(chosen.durationMs()>0){
+                    sleepDeadline=SystemClock.elapsedRealtime()+chosen.durationMs();
+                    remote.postDelayed(sleepTimerFire,chosen.durationMs());
+                }
+                showHint(chosen==SleepTimerPolicy.Mode.OFF?"已关闭睡眠定时":"已开启 · "+chosen.label);
+                d.dismiss();
+            }).setNegativeButton("返回",null),selected);
+    }
+
+    private void bookmarkOptions(){
+        PlaybackSession current=session;
+        PlaybackBookmarks store=bookmarks;
+        if(current==null||store==null)return;
+        PlaybackController.Snapshot state=current.snapshot();
+        long nowPos=Math.max(0,state.position);
+        List<PlaybackBookmarks.Bookmark> saved=store.list();
+        List<String> labels=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
+        labels.add("收藏当前时间点 · "+clock(nowPos));
+        actions.add(()->{
+            if(store.add(nowPos,state.duration,"书签 "+(store.list().size()+1))){
+                showHint("已收藏时间点 · "+clock(nowPos));
+            }else{
+                showHint("时间点收藏已满（最多 "+PlaybackBookmarks.MAX_BOOKMARKS+" 条）");
+            }
+        });
+        for(PlaybackBookmarks.Bookmark item:saved){
+            String text=clock(item.positionMs)+(item.label.isEmpty()?"":" · "+item.label);
+            labels.add(text);
+            actions.add(()->{
+                if(session==current&&current.seekTo(item.positionMs))showHint("已跳到 "+clock(item.positionMs));
+                else showHint("当前无法定位");
+            });
+        }
+        if(!saved.isEmpty()){
+            labels.add("管理／删除时间点");
+            actions.add(()->manageBookmarks(store));
+        }
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("时间点收藏")
+            .setItems(labels.toArray(new String[0]),(d,index)->actions.get(index).run())
+            .setNegativeButton("返回",null),0);
+    }
+
+    private void manageBookmarks(PlaybackBookmarks store){
+        List<PlaybackBookmarks.Bookmark> saved=store.list();
+        if(saved.isEmpty())return;
+        List<String> labels=new ArrayList<>();
+        for(PlaybackBookmarks.Bookmark item:saved){
+            labels.add("删除 · "+clock(item.positionMs)+(item.label.isEmpty()?"":" · "+item.label));
+        }
+        labels.add("清空全部时间点");
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("删除时间点")
+            .setItems(labels.toArray(new String[0]),(d,index)->{
+                if(index==saved.size()){
+                    store.clear();
+                    showHint("已清空当前片源时间点收藏");
+                }else if(store.removeAt(index)){
+                    showHint("已删除时间点");
+                }
+            }).setNegativeButton("返回",null),0);
     }
     private void displayOptions(){
         MediaPlayer.ScaleType[] modes={MediaPlayer.ScaleType.SURFACE_BEST_FIT,MediaPlayer.ScaleType.SURFACE_FIT_SCREEN,
@@ -1228,7 +1359,7 @@ public final class PlayerActivity extends Activity {
         prompt.setOnShowListener(d->prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());prompt.show();
     }
     @Override protected void onStop(){
-        active=false;remote.removeCallbacksAndMessages(null);centerCaptured=false;previewAt=-1;
+        active=false;cancelSleepTimer();remote.removeCallbacksAndMessages(null);centerCaptured=false;previewAt=-1;
         if(qualityScope!=null){qualityScope.close();qualityScope=null;}
         if(seekFeedback!=null)UiMotion.visibility(seekFeedback,false);
         if(session!=null){returnPaused=session.paused();closeSession();}

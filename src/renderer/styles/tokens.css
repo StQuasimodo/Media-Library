@@ -13,6 +13,12 @@
   --bg-hover: #282f3b;
   --bg-raised: #1b2029;
   --bg-input: #12161d;
+  --control-white: #f0eee8;
+  --glass-clear: rgb(17 22 31 / .68);
+  --glass-dark: rgb(21 26 35 / .91);
+  --glass-lightweight: rgb(29 35 47 / .83);
+  --glass-reflection: rgb(248 252 255 / .24);
+  --poster-halo: rgb(138 180 255 / .17);
 
   /* Lines */
   --line: #353b47;
@@ -78,13 +84,17 @@
   --r-sm: 6px;
   --r-md: 9px;
   --r-lg: 14px;
+  --r-poster: 8px;
+  --r-glass: 20px;
   --r-pill: 999px;
 
   /* Motion */
   --dur-fast: 140ms;
   --dur-base: 170ms;
   --dur-page: 200ms;
-  --dur-hero: 260ms;
+  --dur-hero: 360ms;
+  --dur-focus: 185ms;
+  --dur-navigation: 300ms;
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 
   /* Layout */

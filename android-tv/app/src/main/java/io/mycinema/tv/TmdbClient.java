@@ -58,6 +58,9 @@ final class TmdbClient {
         try{JSONObject result=task.get();if(result==null)galleries.remove(path,task);return result;}catch(Exception ignored){return null;}
     }
     TmdbClient(SecretStore secrets,String language){this.language=language;transport=(path,params)->request(secrets.read(),path,params);}
+    TmdbClient(SecretStore secrets,String language,NetworkScope scope){
+        this((path,params)->request(secrets.read(),path,params,scope),language);
+    }
     TmdbClient(Transport transport,String language){this.transport=transport;this.language=language;}
     private JSONObject get(String path) throws Exception {Map<String,String> params=new HashMap<>();params.put("language",language);return transport.get(path,params);}
     static byte[] read(InputStream input,int maximum) throws Exception {
@@ -66,6 +69,9 @@ final class TmdbClient {
         }
     }
     static JSONObject request(String key,String path,Map<String,String> params) throws Exception {
+        return request(key,path,params,null);
+    }
+    private static JSONObject request(String key,String path,Map<String,String> params,NetworkScope scope) throws Exception {
         key=key.trim();if(key.isEmpty())throw new IllegalArgumentException("请先在设置中配置TMDB API Key。");
         if(!path.matches("/[A-Za-z0-9/_]+"))throw new IllegalArgumentException("资料地址无效。");
         boolean bearer=key.startsWith("eyJ");StringBuilder query=new StringBuilder();
@@ -74,33 +80,52 @@ final class TmdbClient {
         for(int attempt=0;attempt<2;attempt++){
             HttpsURLConnection connection=null;
             try{
-                connection=(HttpsURLConnection)new URL((attempt==0?"https://api.tmdb.org/3":"https://api.themoviedb.org/3")+path+"?"+query.substring(1)).openConnection();
+                String address=(attempt==0?"https://api.tmdb.org/3":"https://api.themoviedb.org/3")+path+"?"+query.substring(1);
+                if(scope!=null){
+                    scope.check();
+                    okhttp3.Request.Builder request=new okhttp3.Request.Builder().url(address).header("Accept","application/json");
+                    if(bearer)request.header("Authorization","Bearer "+key);
+                    try(NetworkScope.Exchange exchange=scope.open(MediaSources.HTTP,request.build())){
+                        checkResponse(exchange.response.code());
+                        if(exchange.response.body()==null)throw new java.io.IOException();
+                        return Json.object(new String(read(exchange.response.body().byteStream(),4*1024*1024),StandardCharsets.UTF_8));
+                    }
+                }
+                connection=(HttpsURLConnection)new URL(address).openConnection();
                 connection.setConnectTimeout(12000);connection.setReadTimeout(12000);connection.setInstanceFollowRedirects(false);connection.setRequestProperty("Accept","application/json");
                 if(bearer)connection.setRequestProperty("Authorization","Bearer "+key);
                 int status=connection.getResponseCode();
-                if(status==401||status==403)throw new IllegalArgumentException("TMDB凭据无效或没有访问权限。");
-                if(status==429)throw new IllegalArgumentException("TMDB请求过于频繁，请稍后重试。");
-                if(status==404)throw new IllegalArgumentException("TMDB没有这项资料，可手动添加。");
-                if(status!=200)throw new java.io.IOException();
+                checkResponse(status);
                 return Json.object(new String(read(connection.getInputStream(),4*1024*1024),StandardCharsets.UTF_8));
             }catch(IllegalArgumentException error){throw error;}
             catch(SocketTimeoutException error){if(attempt==1)throw new IllegalStateException("连接TMDB超时，请检查电视网络。");}
-            catch(Exception error){if(attempt==1)throw new IllegalStateException("无法连接TMDB，请检查电视网络、时间与证书。",error);}
+            catch(Exception error){if(scope!=null)scope.check();if(attempt==1)throw new IllegalStateException("无法连接TMDB，请检查电视网络、时间与证书。",error);}
             finally{if(connection!=null)connection.disconnect();}
         }
         throw new IllegalStateException("无法连接TMDB。");
     }
+    private static void checkResponse(int status)throws java.io.IOException {
+        if(status==401||status==403)throw new IllegalArgumentException("TMDB凭据无效或没有访问权限。");
+        if(status==429)throw new IllegalArgumentException("TMDB请求过于频繁，请稍后重试。");
+        if(status==404)throw new IllegalArgumentException("TMDB没有这项资料，可手动添加。");
+        if(status!=200)throw new java.io.IOException();
+    }
+
     static void verifyKey(String key,String language) throws Exception {Map<String,String> params=new HashMap<>();params.put("language",language);request(key,"/configuration",params);}
-    List<JSONObject> search(String query,String type) throws Exception {
+    List<JSONObject> search(String query,String type) throws Exception {return search(query,type,true);}
+    List<JSONObject> search(String query,String type,boolean galleries) throws Exception {
         if(query.trim().isEmpty()||query.length()>200)throw new IllegalArgumentException("请输入1至200字的片名。");
         Map<String,String> params=new HashMap<>();params.put("language",language);params.put("query",query.trim());params.put("include_adult","false");
         JSONArray rows=Json.array(transport.get("/search/"+(type.equals("tv")?"tv":"movie"),params),"results");List<JSONObject> result=new ArrayList<>();
         for(int i=0;i<rows.length();i++){JSONObject raw=rows.optJSONObject(i);if(raw==null||raw.optLong("id",0)<=0)continue;
-            JSONObject item=base(raw,type);Json.put(item,"externalId",String.valueOf(raw.optLong("id")));result.add(item);
+            JSONObject item=base(raw,type);Json.put(item,"externalId",String.valueOf(raw.optLong("id")));
+            if(!galleries)Json.put(item,"posterUrl",image(Json.text(raw,"poster_path"),true));
+            result.add(item);
         }
         // Bound optional image requests; a failed gallery never substitutes an
         // unclassified default poster. Actual metadata remains in the UI locale.
         if(result.size()>40)result=new ArrayList<>(result.subList(0,40));
+        if(!galleries)return result;
         ExecutorService workers=Executors.newFixedThreadPool(4);List<Future<?>> pending=new ArrayList<>();
         try{
             for(JSONObject item:result)pending.add(workers.submit(()->{

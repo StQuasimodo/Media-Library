@@ -45,10 +45,14 @@ final class NetworkScope implements Closeable {
         private final Call call;
         private boolean released;
         private Exchange(Call call,Response response){this.call=call;this.response=response;}
-        @Override public void close(){
+        /** Only for a response whose complete body was consumed or a bodyless HEAD. */
+        void complete(){release(false);}
+        @Override public void close(){release(true);}
+        private void release(boolean abandon){
             synchronized(this){if(released)return;released=true;}
-            // Cancel first: closing a discarded large response must not drain the movie.
-            call.cancel();response.close();synchronized(NetworkScope.this){calls.remove(call);}
+            synchronized(NetworkScope.this){calls.remove(call);}
+            if(abandon)call.cancel();
+            response.close();
         }
     }
 

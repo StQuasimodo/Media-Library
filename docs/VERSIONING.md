@@ -4,26 +4,28 @@
 
 ## 版本编号
 
-Windows版仍以根`package.json`为唯一版本来源。2026-10-27新增的独立Android电视端以`android-tv/app/build.gradle`的versionName/versionCode为来源，初始`0.1.0-alpha.1` / 1，Tag使用`tv-v<versionName>`，避免与Windows Tag混淆；每个向用户分发的新APK递增versionCode，保持应用ID与正式签名身份。电视开发预览与签名限制见[电视说明](ANDROID-TV.md)。
+Windows 以根目录的 `package.json` 为准。Android TV 的 `android-tv/version.json` 同时记录应用内显示的版本和安卓安装版本码。打包、发布和更新清单读取相同的版本来源。Windows Tag 为 `v<版本>`，电视 Tag 为 `tv-v<版本>`。
 
-2026-11-11：新增Windows`1.3.0-beta.1`与TV`0.3.0-alpha.1`/code9预览，原数据库schema不变；TV保留alpha.5固定签名并验证实际8→9覆盖升级。构建身份与验收见[专项报告](LIBRARY-UPDATES-VALIDATION-2026-11-11.md)。
-
-电视端已发布为`0.2.0-alpha.5` / 8；用户于2026-11-10明确授权[采用新固定签名](TV-FIXED-SIGNING-2026-11-10.md)，不能覆盖旧签名安装，已完成完整API22回归并发布开发预览。前一架构优化开发为`0.2.0-alpha.4` / 7，前一播放稳定性开发为`0.2.0-alpha.3` / 6，前一夸克转换开发为`0.2.0-alpha.2` / 5，上一播放开发为`0.2.0-alpha.1` / 4，此前沿用alpha.2起的开发签名；Windows当前正式版为`1.2.0`（schema v4），不再复用beta.2修订例外。alpha.1默认开发Keystore未成功缓存，无法用新签名覆盖；不移动原Tag、不替换旧资产、不要求用户盲目卸载。alpha.2起的旧证书存档为[旧固定公开指纹](../android-tv/legacy-development-signing.sha256)，原缓存缺失会使旧构建失败。当前[固定指纹](../android-tv/development-signing.sha256)已按本次授权更换，后续不得静默换签。正式beta前仍需私有固定发布签名及备份，不把CI缓存视为永久托管。APK构建源码、后续回归驱动源码与发布脚本源码分别记录；即使源码不同，也必须以实际字节哈希证明所测应用与交付应用相同，不能只核对版本号。
-
-`package.json` 的 `version` 是应用版本的唯一来源。安装包、免安装 ZIP、应用「关于」与 GitHub Tag 必须一致，Tag 使用 `v<version>`。`1.1.0` 正式版使用 schema v2；`1.2.0-beta.1` 新增云端资源关联，使用 schema v3，升级前自动保存一致快照。
-
-| 变更 | 编号 | 示例 |
+| 变更 | 规则 | 示例 |
 |---|---|---|
-| 向后兼容的修复、排版或打包修正 | PATCH | `1.1.0 → 1.1.1` |
-| 向后兼容的新增功能 | MINOR，PATCH归零 | `1.0.0 → 1.1.0` |
-| 破坏兼容性的变更 | MAJOR，其余归零 | `1.1.0 → 2.0.0` |
-| 向用户提供的预览包 | 下一目标版本加 `alpha.N`、`beta.N` 或 `rc.N`，N从1递增 | `1.1.1-beta.1 → 1.1.1-beta.2 → 1.1.1` |
+| 新的修复包、日常预览包 | 第三段加一，保留当前发布阶段 | `0.3.0-alpha.22 → 0.3.1-alpha.1 → 0.3.2-alpha.1` |
+| 新一代向后兼容功能 | 第二段加一，第三段归零 | `1.3.4-beta.1 → 1.4.0-beta.1` |
+| 破坏兼容性的版本 | 第一段加一，后两段归零 | `1.4.2 → 2.0.0` |
+| 同一目标版本晋级 | 主版本号保持不变，发布阶段前进 | `1.3.1-beta.1 → 1.3.1-rc.1 → 1.3.1` |
 
-- **每次分发含新内容的安装包或预览包，先更新版本号。** 普通源码提交不必升版；已发布的相同产物可以重复下载。
-- 不得用同一个版本号发布不同内容，不覆盖既有 Tag、Release 或其资产。此前多个 `1.0.0` Actions 预览属于历史遗留，从本规则起停止复用。
-- 未发布的失败构建可在相同源码上重试。分发过的预览包若改动内容，必须递增预览编号；正式版不沿用预览后缀。
-- Windows发布线的新版本须高于该线已发布版本。预览用 GitHub prerelease，不设为 Latest；正式版设为 Latest。
-- 应用版本与数据库 schema 独立。升版不代表迁移数据库；保持 appId、productName、userData 和凭据格式稳定，除非有经过验证的迁移方案。
+```sh
+node scripts/release-version.mjs bump windows
+node scripts/release-version.mjs bump tv
+node scripts/release-version.mjs bump windows minor beta
+node scripts/release-version.mjs bump windows promote stable
+```
+
+默认执行 `patch`。新预览基线从对应的 `.1` 开始，旧 `alpha.22`、`beta.7` 等编号仍可比较和升级。TV 每次升版同步加一安装版本码。首个新版为 Windows `1.3.1-beta.1` 和电视 `0.3.1-alpha.1`（安装版本码 `31`，上一测试 APK 为 `30`）。
+
+- 只在分发新的安装包时升版。失败构建可以重试，已验收的原包可以重复下载。
+- 测试安装包发布到 GitHub Prerelease，方便在同一处下载。正式版才标记为 Latest。
+- 构建前检查公开版本、Tag 和电视的安装版本码。已生成的电视安装包版本会在 GitHub Actions 中绑定构建源码。同一版本的构建产物发生变更时，升版后重新验证。
+- 应用版本、数据库 schema 和签名身份独立管理。当前固定签名指纹和升级兼容性见[电视签名说明](TV-FIXED-SIGNING-2026-11-10.md)。
 
 ## 本次明确授权的例外
 
@@ -35,14 +37,14 @@ Windows版仍以根`package.json`为唯一版本来源。2026-10-27新增的独�
 
 ## 发布步骤
 
-1. 检查 Git 状态，保留已有修改。确定 PATCH / MINOR / MAJOR 或新的预览编号，修改 `package.json`。
+1. 检查 Git 状态，保留已有修改。使用升版脚本更新对应端的版本。
 2. 更新 [RELEASE-NOTES.md](RELEASE-NOTES.md)，写明变化与未完成的验收。更新当前使用说明；历史报告保留原版本和哈希。
 3. 提交并推送源码。记录构建 commit；Tag 必须指向该 commit，不把后续文档提交冒充构建源码。
 4. 运行 [Windows release](../.github/workflows/release.yml)。流程先执行 `scripts/check-release-version.mjs`，阻止复用已有 Tag/Release，检查版本递增与编号格式。
 5. 测试、类型检查、构建、真实 Electron 和 Windows 加密凭据兼容检查通过后，打包并核对包内版本/资源/原生模块，生成 `SHA256SUMS.txt`。
 6. 发布安装包、免安装 ZIP 和校验文件，记录工作流、commit、下载链接与真实结果。构建成功不等于个人电脑或真实 TMDB/夸克账号验收成功。
 
-常规打包和发布脚本都从 `package.json` 读取版本，不手工改名旧安装包。当前 pnpm 锁文件不记录根包版本，单纯升版无需重写依赖锁文件。
+Windows 打包读取 `package.json`，电视 Gradle 和发布流程读取 `android-tv/version.json`。当前 pnpm 锁文件不记录根包版本，单纯升版无需重写依赖锁文件。
 
 仅构建 Actions 集成预览时使用 [Integrated Quark preview](../.github/workflows/integrated-preview.yml)，它要求预览后缀并检查已有 Tag/Release。Actions 产物不自动创建版本占位 Tag；维护者仍须为已分发的新预览递增编号，不能靠重复运行绕过规则。
 
@@ -62,7 +64,7 @@ TV固定签名须从私有Secret `TV_DEVELOPMENT_KEYSTORE_BASE64`恢复**当前�
 
 ## 自动更新清单
 
-Windows1.3预览与TV0.3预览开始使用`updates/{platform}-{channel}.json`。它是可更新的发行索引，不改变历史Tag或包字节；仅在通过原有验证并发布资产后，由`update-feeds.yml`使用固定签名生成。稳定渠道排除prerelease，预览渠道选择最高版本，客户端不允许降级；TV还要求versionCode高于已安装。
+Windows1.3预览与TV0.3预览开始使用`updates/{platform}-{channel}.json`。它是可更新的发行索引，不改变历史Tag或包字节；仅在通过原有验证并发布资产后，由`update-feeds.yml`使用固定签名生成。稳定渠道排除prerelease，预览渠道按三段版本和预览阶段选择最高版本，签名清单禁止降级。TV 同时要求新版本的安装版本码递增。
 
 清单签名公钥随应用发布。私钥不得放入仓库、发行资产、日志或CI缓存；替换签名需要明确迁移方案。更新清单签名不代表Windows已有Authenticode。TV沿用固定be6ca6证书，可覆盖alpha.5；不能据此覆盖更旧的其他签名安装。
 

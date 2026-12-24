@@ -294,7 +294,7 @@ export function SettingsPage() {
           <div className="setting-row">
             <div className="setting-label">
               <div className="setting-name">海报密度</div>
-              <div className="setting-help">紧凑模式在同一屏展示更多收藏。</div>
+              <div className="setting-help">高密度模式仅展示海报，同屏可浏览更多收藏。</div>
             </div>
             <div className="setting-control">
               <select
@@ -307,7 +307,7 @@ export function SettingsPage() {
                 aria-label="海报密度"
               >
                 <option value="comfortable">舒适</option>
-                <option value="compact">紧凑</option>
+                <option value="compact">高密度</option>
               </select>
             </div>
           </div>

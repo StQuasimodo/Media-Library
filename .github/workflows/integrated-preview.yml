@@ -45,7 +45,7 @@ jobs:
             pnpm test:desktop --quark-fixture --quark-web-probe
           } else {
             Write-Host "UI regression with controlled Quark data; external login availability is not tested."
-            pnpm test:desktop --quark-fixture
+            pnpm test:desktop --quark-fixture --visual-fixture
           }
       - name: Check controlled Quark scan, matching, resource details and incremental updates
         run: pnpm test:desktop --quark-sync-fixture

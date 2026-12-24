@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import is.xyz.mpv.MPVLib;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
@@ -21,7 +22,7 @@ import org.videolan.libvlc.MediaPlayer;
 final class ExternalSubtitleScenario {
     private final Instrumentation test;
     private final Context context;
-    private final Field controller;
+    private final Field controller, session;
     private PlayerActivity activity;
 
     ExternalSubtitleScenario(Instrumentation test) throws Exception {
@@ -29,6 +30,8 @@ final class ExternalSubtitleScenario {
         context=test.getTargetContext();
         controller=PlayerActivity.class.getDeclaredField("controller");
         controller.setAccessible(true);
+        session=PlayerActivity.class.getDeclaredField("session");
+        session.setAccessible(true);
     }
 
     interface Condition {boolean check() throws Exception;}
@@ -61,11 +64,51 @@ final class ExternalSubtitleScenario {
         activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class)
             .putExtra("mediaKey",video.key()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
-    private void finish() {
+    private void finish() throws Exception {
         if(activity==null)return;
-        test.runOnMainSync(activity::finish);
-        test.waitForIdleSync();
+        PlayerActivity closing=activity;
+        test.runOnMainSync(closing::finish);
+        await(closing::isDestroyed,"previous player releases its decoder and subtitle copies");
         activity=null;
+    }
+
+    private void verifyTrackPreferences(MediaSources.Entry video,int chineseAudio,JSONObject report)throws Exception{
+        context.getSharedPreferences(PlaybackTrackPreferences.STORE,Context.MODE_PRIVATE).edit().clear().apply();
+        PlaybackTrackPreferences settings=new PlaybackTrackPreferences(context,"","test",ignored->{});
+        settings.configure(false,PlaybackTracks.Slot.AUDIO,PlaybackTracks.Preference.language("zh"));
+        settings.configure(false,PlaybackTracks.Slot.PRIMARY,PlaybackTracks.Preference.language("en"));
+        PlaybackTrackPreferences first=new PlaybackTrackPreferences(context,"test-series","test-episode-1",ignored->{});
+        first.configure(true,PlaybackTracks.Slot.PRIMARY,PlaybackTracks.Preference.language("zh"));
+        first.remember(PlaybackTracks.Slot.PRIMARY,PlaybackTracks.OFF);
+        PlaybackTrackPreferences reopened=new PlaybackTrackPreferences(context,"test-series","test-episode-1",ignored->{});
+        PlaybackTrackPreferences next=new PlaybackTrackPreferences(context,"test-series","test-episode-2",ignored->{});
+        PlaybackTrackPreferences other=new PlaybackTrackPreferences(context,"other-series","other-episode",ignored->{});
+        require(reopened.choices(PlaybackTracks.Slot.PRIMARY).get(0).kind==PlaybackTracks.Preference.Kind.OFF
+            &&"zh".equals(next.choices(PlaybackTracks.Slot.PRIMARY).get(0).language)
+            &&"en".equals(other.choices(PlaybackTracks.Slot.PRIMARY).get(0).language),
+            "the remembered episode choice, series setting and global setting stay scoped");
+        launch(video);
+        await(()->engine()!=null&&engine().isPlaying()&&engine().getAudioTrack()==chineseAudio
+            &&engine().getSpuTrack()>=0&&noCopies(),"LibVLC restores preferred audio and embedded subtitles instead of loading the default sidecar");
+        finish();
+
+        settings.configure(false,PlaybackTracks.Slot.SECONDARY,PlaybackTracks.Preference.language("zh"));
+        launch(video);
+        await(()->{
+            boolean[] selected=new boolean[1];
+            test.runOnMainSync(()->{
+                PlaybackSession current;
+                try{current=(PlaybackSession)session.get(activity);}
+                catch(IllegalAccessException failure){throw new AssertionError(failure);}
+                if(!(current instanceof MpvPlayback)||current.snapshot().state!=PlaybackController.State.PLAYING)return;
+                selected[0]="My Cinema controlled playback test".equals(MPVLib.getPropertyString("sub-text"))
+                    &&"副字幕测试 / SECONDARY EMBEDDED TEST".equals(MPVLib.getPropertyString("secondary-sub-text"))
+                    &&"2".equals(MPVLib.getPropertyString("aid"));
+            });
+            return selected[0];
+        },"mpv restores both languages and the requested audio when opening the same resource");
+        finish();
+        Json.put(report,"trackLanguagePreferencesVerified",true);
     }
     private boolean styledDialog(String label,String screenshot) throws Exception {
         AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
@@ -73,15 +116,21 @@ final class ExternalSubtitleScenario {
         Bitmap image=test.getUiAutomation().takeScreenshot();
         if(image==null)return false;
         try{
-            int surface=0,focus=0;
+            int surface=0,highlights=0,shadows=0,focus=0;
             for(int y=image.getHeight()/8;y<image.getHeight()*7/8;y+=2){
                 for(int x=image.getWidth()/8;x<image.getWidth()*7/8;x+=2){
                     int pixel=image.getPixel(x,y);
-                    if(pixel==0xff171a21)surface++;
-                    if(pixel==0xff8ab4ff)focus++;
+                    int red=Color.red(pixel),green=Color.green(pixel),blue=Color.blue(pixel);
+                    // The opaque dialog is rendered as a cool gradient from #252B36 to #171C26.
+                    if(red>=22&&red<=38&&green-red>=4&&green-red<=7&&blue-green>=9&&blue-green<=12){
+                        surface++;
+                        if(red>=32)highlights++;
+                        if(red<=28)shadows++;
+                    }
+                    if(pixel==MainActivity.ACCENT)focus++;
                 }
             }
-            if(surface<1000||focus<35)return false;
+            if(surface<1000||highlights<180||shadows<180||focus<35)return false;
             try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),screenshot))){
                 image.compress(Bitmap.CompressFormat.PNG,100,out);
             }
@@ -133,8 +182,14 @@ final class ExternalSubtitleScenario {
             MediaSources.Entry video=null;
             for(MediaSources.Entry file:directory)if(file.video())video=file;
             require(video!=null,"controlled season video is present");
-            new DetailPlaybackScenario(test).run(video);
+            control("autoplay=on");
+            try{new DetailPlaybackScenario(test).run(video);}
+            finally{control("autoplay=off");}
             Json.put(report,"detailPlaybackControlsVerified",true);
+            Json.put(report,"nextEpisodeCountdownVerified",true);
+            Json.put(report,"mpvNextEpisodeVerified",true);
+            Json.put(report,"playbackSegmentsVerified",true);
+            Json.put(report,"dualEngineChaptersVerified",true);
             launch(video);
             await(()->engine()!=null&&engine().isPlaying()&&engine().getSpuTrack()>=0
                 && painted(239,83,183,"q04-auto-subtitle.png"),"matched ASS text is drawn");
@@ -160,9 +215,29 @@ final class ExternalSubtitleScenario {
                 &&engine().getAudioTrack()==alternateAudio
                 &&engine().getSpuTrack()>=0&&painted(242,162,40,"q05-manual-subtitle.png"),
                 "manual ASS text replaces matching subtitle at the same playback position");
-            long returnPosition=new DualSubtitleScenario(test).run();
-            await(()->engine()!=null&&engine().isPlaying()&&Math.abs(engine().getTime()-returnPosition)<3000,
-                "return resumes original player at the new position");
+            SubtitleTiming timing=new SubtitleTiming(context,video.key(),"");
+            timing.save(true,100);
+            SubtitleAppearance appearance=new SubtitleAppearance(context,video.key(),"");
+            appearance.save(SubtitleAppearance.Setting.SECONDARY_POSITION,13);
+            long returnPosition=new DualSubtitleScenario(test,activity).run((PlaybackController)controller.get(activity));
+            await(()->engine()!=null&&!engine().isPlaying()&&engine().getTime()>0&&Math.abs(engine().getTime()-returnPosition)<2000,
+                "return preserves the pause and position in the same player");
+            await(()->engine().getSpuDelay()==500000,"LibVLC restores the saved primary delay on the same version");
+            SubtitleTiming reopened=new SubtitleTiming(context,video.key(),"");
+            SubtitleTiming otherVersion=new SubtitleTiming(context,video.key(),"timing-test-variant");
+            SubtitleTiming otherResource=new SubtitleTiming(context,video.key()+"-other","");
+            require(reopened.delay(false)==500&&reopened.delay(true)==-100
+                &&otherVersion.delay(false)==0&&otherVersion.delay(true)==0&&otherResource.delay(false)==0,
+                "subtitle timing remains scoped to the original resource and version");
+            Json.put(report,"independentSubtitleTimingVerified",true);
+            SubtitleAppearance scoped=new SubtitleAppearance(context,video.key(),"");
+            SubtitleAppearance otherAppearance=new SubtitleAppearance(context,video.key(),"appearance-test-variant");
+            require(scoped.value(SubtitleAppearance.Setting.PRIMARY_POSITION)==85
+                &&scoped.value(SubtitleAppearance.Setting.SECONDARY_POSITION)==18
+                &&scoped.value(SubtitleAppearance.Setting.TEXT_SIZE)==130&&scoped.preservesAss()
+                &&otherAppearance.value(SubtitleAppearance.Setting.TEXT_SIZE)==100&&!otherAppearance.preservesAss(),
+                "subtitle appearance remains scoped to the original resource and version");
+            Json.put(report,"subtitleAppearanceVerified",true);
             finish();
             await(this::noCopies,"Quark subtitle copies are removed on exit");
             Json.put(report,"dualSubtitleFourCombinationsVerified",true);
@@ -182,8 +257,11 @@ final class ExternalSubtitleScenario {
             Json.put(report,"styledPlaybackDialogsAndDpadVerified",true);
             Json.put(report,"externalDavSrtTrackVerified",true);
             Json.put(report,"subtitleCopiesRemovedOnExit",true);
+            verifyTrackPreferences(video,alternateAudio,report);
         }finally{
             finish();
+            context.getSharedPreferences(PlaybackTrackPreferences.STORE,Context.MODE_PRIVATE).edit().clear().apply();
+            context.getSharedPreferences(SubtitleTiming.STORE,Context.MODE_PRIVATE).edit().clear().apply();
             manager.stop();
             control("mode=normal&subtitles=off");
         }

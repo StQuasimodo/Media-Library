@@ -376,6 +376,7 @@ export class StudioPreviewService {
         folder: state.folder,
         autoRead: state.autoRead,
         autoImport: state.autoImport,
+        matchMode: state.matchMode,
         lastScanAt: state.lastScanAt,
       },
       busy: false,
@@ -384,6 +385,7 @@ export class StudioPreviewService {
       error: null,
       groups: [],
       videos: 3,
+      history: [],
     };
   }
 

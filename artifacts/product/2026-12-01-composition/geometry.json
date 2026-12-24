@@ -1,0 +1,178 @@
+{
+  "home-1440": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1428,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "firstShelf": 495,
+    "secondShelf": 823.375,
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/"
+  },
+  "library-1440": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1428,
+    "overflow": false,
+    "broken": 0,
+    "columns": "168.625px 168.625px 168.625px 168.641px 168.625px 168.625px 168.641px",
+    "backdrop": "",
+    "logo": false,
+    "at": "#/library"
+  },
+  "detail-1440": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1428,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/film/92f69a0e-7172-4494-bcd1-f66fbc727e21"
+  },
+  "home-1920": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "width": 1908,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "firstShelf": 594,
+    "secondShelf": 993.875,
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/"
+  },
+  "library-1920": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "width": 1920,
+    "overflow": false,
+    "broken": 0,
+    "columns": "176px 176px 176px 176px 176px 176px 176px 176px 176px",
+    "backdrop": "",
+    "logo": false,
+    "at": "#/library"
+  },
+  "detail-1920": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "width": 1908,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/film/92f69a0e-7172-4494-bcd1-f66fbc727e21"
+  },
+  "home-1024": {
+    "resolution": [
+      1024,
+      680
+    ],
+    "width": 1012,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "firstShelf": 387.59375,
+    "secondShelf": 649.28125,
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/"
+  },
+  "library-1024": {
+    "resolution": [
+      1024,
+      680
+    ],
+    "width": 1012,
+    "overflow": false,
+    "broken": 0,
+    "columns": "141.359px 141.375px 141.375px 141.359px 141.375px 141.375px",
+    "backdrop": "",
+    "logo": false,
+    "at": "#/library"
+  },
+  "detail-1024": {
+    "resolution": [
+      1024,
+      680
+    ],
+    "width": 1012,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/film/92f69a0e-7172-4494-bcd1-f66fbc727e21"
+  },
+  "seasons": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1440,
+    "overflow": false,
+    "broken": 0,
+    "columns": "170.344px 170.344px 170.344px 170.344px 170.344px 170.344px 170.344px",
+    "focused": "film:a773bd88-a410-4e4d-bfb4-565ee147e5c4",
+    "backdrop": "",
+    "logo": false,
+    "at": "#/library"
+  },
+  "filters": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1428,
+    "overflow": false,
+    "broken": 0,
+    "columns": "168.625px 168.625px 168.625px 168.641px 168.625px 168.625px 168.641px",
+    "backdrop": "",
+    "logo": false,
+    "at": "#/library"
+  },
+  "detail-seasons": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1428,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "backdrop": "",
+    "logo": true,
+    "at": "#/film/a773bd88-a410-4e4d-bfb4-565ee147e5c4"
+  },
+  "credits": {
+    "resolution": [
+      1440,
+      900
+    ],
+    "width": 1428,
+    "overflow": false,
+    "broken": 0,
+    "columns": "none",
+    "backdrop": "url(\"/images/backdrop/3e/3ea4b6801cf866690c6922b88cdae3829c78ba9e.jpg\")",
+    "logo": true,
+    "at": "#/film/92f69a0e-7172-4494-bcd1-f66fbc727e21"
+  }
+}

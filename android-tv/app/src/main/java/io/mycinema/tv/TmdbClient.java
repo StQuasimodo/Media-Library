@@ -48,7 +48,7 @@ final class TmdbClient {
             try{
                 Map<String,String> params=new HashMap<>();params.put("language","en-US");params.put("include_image_language","zh,en,null");
                 JSONObject result=transport.get(path+"/images",params);
-                if(result.optJSONArray("posters")==null&&result.optJSONArray("backdrops")==null)throw new IllegalArgumentException("Invalid image gallery");
+                if(result.optJSONArray("posters")==null&&result.optJSONArray("backdrops")==null&&result.optJSONArray("logos")==null)throw new IllegalArgumentException("Invalid image gallery");
                 return result;
             }catch(Exception ignored){galleryRetryAt=System.currentTimeMillis()+30000;return null;}
         });
@@ -63,6 +63,47 @@ final class TmdbClient {
     }
     TmdbClient(Transport transport,String language){this.transport=transport;this.language=language;}
     private JSONObject get(String path) throws Exception {Map<String,String> params=new HashMap<>();params.put("language",language);return transport.get(path,params);}
+    JSONObject presentation(String external,String type) throws Exception {
+        String[] parts=external.split(":season:",2);
+        validateId(parts[0]);
+        if(!type.equals("tv")&&!type.equals("movie"))throw new IllegalArgumentException("资料类型无效。");
+        String base="/"+type+"/"+parts[0];
+        JSONObject gallery=images(base);
+        if(gallery==null)throw new java.io.IOException("图片库暂不可用");
+        JSONObject data=new JSONObject();
+        String logo=ArtworkPolicy.logo(Json.array(gallery,"logos"));
+        if(logo!=null)Json.put(data,"logoUrl","https://image.tmdb.org/t/p/w500"+logo);
+        JSONObject credits=get(base+"/credits");
+        JSONArray people=new JSONArray();
+        for(String field:new String[]{"crew","cast"}){
+            JSONArray rows=Json.array(credits,field);
+            for(int i=0,added=0;i<rows.length()&&added<(field.equals("crew")?3:12);i++){
+                JSONObject row=rows.optJSONObject(i);
+                if(row==null||Json.text(row,"name").isEmpty()||field.equals("crew")&&!Json.text(row,"job").equals("Director"))continue;
+                JSONObject person=new JSONObject();Json.put(person,"name",Json.text(row,"name"));
+                Json.put(person,"role",field.equals("crew")?"导演":Json.text(row,"character"));
+                String portrait=Json.text(row,"profile_path");
+                if(portrait.matches("/[A-Za-z0-9_-]{1,180}\\.(jpg|png|webp)"))Json.put(person,"profileUrl","https://image.tmdb.org/t/p/w185"+portrait);
+                people.put(person);added++;
+            }
+        }
+        Json.put(data,"credits",people);
+        JSONArray episodes=new JSONArray();
+        if(type.equals("tv")){
+            String season=parts.length==2?parts[1]:"1";
+            if(!season.matches("[0-9]{1,4}"))throw new IllegalArgumentException("季号无效。");
+            JSONArray rows=Json.array(get(base+"/season/"+season),"episodes");
+            for(int i=0;i<Math.min(rows.length(),200);i++){
+                JSONObject row=rows.optJSONObject(i);
+                if(row==null||row.optInt("episode_number",-1)<0)continue;
+                JSONObject episode=new JSONObject();
+                Json.put(episode,"number",row.optInt("episode_number"));Json.put(episode,"title",Json.text(row,"name"));
+                Json.put(episode,"overview",Json.text(row,"overview"));Json.put(episode,"runtime",row.optInt("runtime",0));episodes.put(episode);
+            }
+        }
+        Json.put(data,"episodes",episodes);
+        return data;
+    }
     static byte[] read(InputStream input,int maximum) throws Exception {
         try(InputStream stream=input;ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buffer=new byte[8192];int size;while((size=stream.read(buffer))!=-1){if(out.size()+size>maximum)throw new IllegalArgumentException("返回内容过大。");out.write(buffer,0,size);}return out.toByteArray();
@@ -146,13 +187,31 @@ final class TmdbClient {
         Json.put(item,"runtime",tv?Json.array(raw,"episode_run_time").optInt(0,0):raw.optInt("runtime",0));Json.put(item,"metadataSource","tmdb");
         JSONArray genres=new JSONArray();for(int i=0;i<Json.array(raw,"genres").length();i++){JSONObject genre=Json.array(raw,"genres").optJSONObject(i);if(genre!=null)genres.put(Json.text(genre,"name"));}Json.put(item,"genres",genres);return item;
     }
+    List<String> matchAliases(String id,String type)throws Exception{
+        validateId(id);
+        if(!"movie".equals(type)&&!"tv".equals(type))return Collections.emptyList();
+        JSONArray rows=Json.array(get("/"+type+"/"+id+"/alternative_titles"),"tv".equals(type)?"results":"titles");
+        List<String> aliases=new ArrayList<>();
+        for(int i=0;i<Math.min(rows.length(),120);i++){
+            JSONObject row=rows.optJSONObject(i);
+            String title=row==null?"":Json.text(row,"title");
+            if(!title.isEmpty()&&title.length()<=200)aliases.add(title);
+        }
+        return aliases;
+    }
     JSONObject seasonList(String id) throws Exception {validateId(id);JSONObject raw=get("/tv/"+id);if(raw.optJSONArray("seasons")==null||Json.text(raw,"name").isEmpty())throw new IllegalArgumentException("TMDB没有有效季列表，可手动添加。");return raw;}
     private static void validateId(String id){if(!id.matches("[1-9][0-9]{0,9}"))throw new IllegalArgumentException("TMDB标识无效。");}
     JSONObject candidate(String externalId,String type) throws Exception {
+        return candidate(externalId,type,null);
+    }
+    JSONObject candidate(String externalId,String type,Map<String,JSONObject> shows) throws Exception {
         if(!type.equals("movie")&&!type.equals("tv"))throw new IllegalArgumentException("作品类型无效。");
         String[] parts=externalId.split(":",-1);String id=parts[0];validateId(id);int season=-1;
         if(parts.length!=1){if(parts.length!=3||!type.equals("tv")||!parts[1].equals("season")||!parts[2].matches("0|[1-9][0-9]{0,3}"))throw new IllegalArgumentException("季标识无效。");season=Integer.parseInt(parts[2]);}
-        String path="/"+type+"/"+id;Map<String,String> detailsParams=new HashMap<>();detailsParams.put("language",language);detailsParams.put("append_to_response","credits,keywords");JSONObject raw=transport.get(path,detailsParams);JSONObject film=base(raw,type);
+        String path="/"+type+"/"+id;Map<String,String> detailsParams=new HashMap<>();detailsParams.put("language",language);detailsParams.put("append_to_response","credits,keywords");
+        JSONObject raw=shows==null||!type.equals("tv")?null:shows.get(id);
+        if(raw==null){raw=transport.get(path,detailsParams);if(shows!=null&&type.equals("tv"))shows.put(id,raw);}
+        JSONObject film=base(raw,type);
         if(Json.text(film,"title").isEmpty())throw new IllegalArgumentException("TMDB返回的片名无效。");
         Json.put(film,"externalId",externalId);Json.put(film,"metadataUpdatedAt",Json.now());
         if(season>=0){

@@ -50,7 +50,8 @@ final class PlaybackRelay implements Closeable {
         void resumed(){resumePending=false;}
         private final Set<NetworkScope> owned=new HashSet<>();private boolean ended;
         private Session(String fileId,HttpUrl url,boolean directory){this.fileId=fileId;this.directory=directory;auth="Basic "+Base64.encodeToString(((directory?"listing:":"playback:")+UUID.randomUUID()).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);Map<String,String> headers=new LinkedHashMap<>();headers.put("Authorization",auth);endpoint=new MediaSources.Lease(url,headers);}
-        private boolean mayPrefetch(long requestStart){return !resumePending||requestStart>0;}
+        // Demuxers also read the file prefix from small nonzero offsets.
+        private boolean mayPrefetch(long requestStart){return !resumePending||requestStart>=MediaTransfer.SEGMENT_BYTES;}
         private synchronized void attach(NetworkScope scope) throws IOException {if(ended)throw new IOException("Playback session ended");if(background)scope.background();owned.add(scope);}
         private synchronized void detach(NetworkScope scope){owned.remove(scope);}
         @Override public void close(){

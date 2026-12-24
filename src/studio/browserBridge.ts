@@ -76,16 +76,19 @@ export function createStudioCinemaApi(options: StudioBridgeOptions = {}): Cinema
     },
     quarkSync: {
       status: () => invoke('quark-sync:status'),
-      configure: (folderId, autoRead, autoImport) =>
-        invoke('quark-sync:configure', folderId, autoRead, autoImport),
+      configure: (folderId, autoRead, autoImport, mode) =>
+        invoke('quark-sync:configure', folderId, autoRead, autoImport, mode),
       scan: () => invoke('quark-sync:scan'),
       match: () => invoke('quark-sync:match'),
       search: (key, query) => invoke('quark-sync:search', key, query),
       confirm: (key, externalId, mediaType) => invoke('quark-sync:confirm', key, externalId, mediaType),
+      confirmBatch: (items) => invoke('quark-sync:confirmBatch', items),
       createManual: (key, query) => invoke('quark-sync:createManual', key, query),
       confirmHigh: () => invoke('quark-sync:confirmHigh'),
       linkExisting: (key, filmId) => invoke('quark-sync:linkExisting', key, filmId),
       ignore: (key, ignored) => invoke('quark-sync:ignore', key, ignored),
+      undo: (id) => invoke('quark-sync:undo', id),
+      rematch: (key) => invoke('quark-sync:rematch', key),
       cancel: () => invoke('quark-sync:cancel'),
     },
     quarkWeb: {

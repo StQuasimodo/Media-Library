@@ -49,6 +49,7 @@ final class PlaybackLoadScenario {
 
     private static final class FrameSample {
         long time,buffered;
+        PlaybackHealth.Cause health=PlaybackHealth.Cause.UNKNOWN;
         int pictures,lost,episodes;
         String state="CONNECTING";
         StreamMetrics.Snapshot stream;
@@ -64,6 +65,7 @@ final class PlaybackLoadScenario {
                 result.buffered=playback.rebufferMs();
                 result.episodes=playback.bufferEpisodes();
                 result.stream=playback.streamSnapshot();
+                result.health=playback.health();
                 MediaPlayer engine=playback.engine();
                 if(engine==null)return;
                 result.time=Math.max(0,engine.getTime());
@@ -95,10 +97,12 @@ final class PlaybackLoadScenario {
         activity=(PlayerActivity)test.startActivitySync(new Intent(context,PlayerActivity.class)
             .putExtra("mediaKey",selected.key()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         FrameSample current=sample();
+        java.util.EnumSet<PlaybackHealth.Cause> causes=java.util.EnumSet.of(current.health);
         while(current.pictures==0&&!current.state.equals("ERROR")
             &&SystemClock.elapsedRealtime()-opened<((mode.equals("load_outage")||mode.equals("load_shared_link"))?25000:FIRST_FRAME_LIMIT_MS)){
             Thread.sleep(200);
             current=sample();
+            causes.add(current.health);
         }
         boolean started=current.pictures>0;
         long start=SystemClock.elapsedRealtime(),firstFrameMs=started?start-opened:-1;
@@ -107,6 +111,7 @@ final class PlaybackLoadScenario {
         while(started&&!current.state.equals("ERROR")&&SystemClock.elapsedRealtime()-start<OBSERVE_MS){
             Thread.sleep(200);
             FrameSample next=sample();
+            causes.add(next.health);
             long now=SystemClock.elapsedRealtime();
             longestGap=Math.max(longestGap,now-lastNewFrame);
             if(next.pictures>current.pictures)lastNewFrame=now;
@@ -132,6 +137,8 @@ final class PlaybackLoadScenario {
         Json.put(result,"bufferEpisodes",current.episodes);
         Json.put(result,"bufferAfterStartMs",current.buffered);
         Json.put(result,"finalState",current.state);
+        Json.put(result,"upstreamIdentified",causes.contains(PlaybackHealth.Cause.UPSTREAM));
+        Json.put(result,"videoIdentified",causes.contains(PlaybackHealth.Cause.VIDEO));
         android.os.Debug.MemoryInfo memory=new android.os.Debug.MemoryInfo();
         android.os.Debug.getMemoryInfo(memory);
         Json.put(result,"endPssKiB",memory.getTotalPss());
@@ -150,11 +157,11 @@ final class PlaybackLoadScenario {
         return result;
     }
 
-    private void verifyResumeAtOpen() throws Exception {
-        control("load_clean&fault=resume_early_delay");
+    private JSONObject measureResumeAtOpen(long target,boolean obstructPrefix) throws Exception {
+        control("load_clean&fault="+(obstructPrefix?"resume_early_delay":"resume_trace"));
+        long limit=obstructPrefix?8_000:FIRST_FRAME_LIMIT_MS;
         try{
             String key="quark:load-1080";
-            long target=12_000;
             try(MediaCatalog catalog=new MediaCatalog(context)){
                 require(catalog.get(key)!=null,"1080p fixture is already indexed");
                 catalog.progress(key,target,28_000);
@@ -165,7 +172,7 @@ final class PlaybackLoadScenario {
                 .putExtra("mediaKey",key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             FrameSample current=sample();
             while(!atResumeTarget(current,target)&&!current.state.equals("ERROR")
-                &&SystemClock.elapsedRealtime()-opened<7900){
+                &&SystemClock.elapsedRealtime()-opened<limit-100){
                 Thread.sleep(100);
                 current=sample();
             }
@@ -184,12 +191,17 @@ final class PlaybackLoadScenario {
             Json.put(result,"displayedFrames",current.pictures);
             Json.put(result,"state",current.state);
             Json.put(result,"ranges",ranges);
-            Json.put(report,"openAtSavedPosition",result);
+            if(obstructPrefix)Json.put(report,"openAtSavedPosition",result);
             boolean requestedTarget=false;
-            for(int i=0;i<ranges.length();i++)if(ranges.getJSONArray(i).getLong(0)>=20*1024*1024)requestedTarget=true;
-            require(requestedTarget&&atResumeTarget(current,target)&&elapsed<8000,
-                "opening must decode at the saved position before the simulated 8-second prefix delay");
+            for(int i=0;i<ranges.length();i++){
+                long start=ranges.getJSONArray(i).getLong(0);
+                if(start>=20*1024*1024&&start<50*1024*1024)requestedTarget=true;
+            }
+            require(!obstructPrefix||requestedTarget,"resume must request the target past the delayed prefix");
+            require(atResumeTarget(current,target)&&elapsed<limit,
+                "1080p did not show the first frames near "+target+" ms (prefix delay: "+obstructPrefix+")");
             Json.put(result,"verified",true);
+            return result;
         }finally{closePlayer();control("load_clean");}
     }
 
@@ -234,10 +246,13 @@ final class PlaybackLoadScenario {
             &&!copied[0].contains("__puus")&&!copied[0].contains("load-1080"),"clipboard contains only safe playback metrics");
     }
 
-    private void closePlayer(){
+    private void closePlayer() throws InterruptedException {
         if(activity==null)return;
-        test.runOnMainSync(activity::finish);
-        test.waitForIdleSync();
+        PlayerActivity closing=activity;
+        test.runOnMainSync(closing::finish);
+        long until=SystemClock.elapsedRealtime()+5000;
+        while(!closing.isDestroyed()&&SystemClock.elapsedRealtime()<until)Thread.sleep(50);
+        require(closing.isDestroyed(),"previous playback closes before the next network profile");
         activity=null;
     }
 
@@ -265,10 +280,16 @@ final class PlaybackLoadScenario {
             JSONObject baseline=measure("load-1080","load_clean",30);
             Json.put(report,"highBitrate1080p",baseline);
             closePlayer();
-            verifyResumeAtOpen();
+            org.json.JSONArray starts=new org.json.JSONArray();
+            Json.put(report,"resumeByPosition",starts);
+            // The 28-second fixture restarts from zero within the last 15 seconds.
+            for(long target:new long[]{0,4_000,8_000,12_000})starts.put(measureResumeAtOpen(target,false));
+            measureResumeAtOpen(12_000,true);
             writeReport();
 
             Json.put(report,"hevcMain10Capability",measure("load-4k","load_clean",24));
+            closePlayer();
+            Json.put(report,"hevc4kLowerBitrate",measure("load-4k-light","load_clean",24));
             closePlayer();
             writeReport();
 
@@ -315,12 +336,15 @@ final class PlaybackLoadScenario {
             require(capped1080.optLong("firstFrameMs",-1)>=0 && !capped1080.optString("playbackQuality").equals("continuous"),
                 "expected actual 1080p playback to exceed the shared link budget");
             require(reproduced,"the delayed range case did not reproduce a measurable stall");
+            require(delayed.optBoolean("upstreamIdentified"),"diagnostics missed the sustained upstream outage");
             Json.put(report,"result","passed");
             result.putString("result","passed");
         }catch(Throwable failure){
+            String reason=failure instanceof AssertionError?failure.getMessage():failure.getClass().getSimpleName();
             Json.put(report,"result","failed");
-            Json.put(report,"failure",failure instanceof AssertionError?failure.getMessage():failure.getClass().getSimpleName());
+            Json.put(report,"failure",reason);
             result.putString("result","failed");
+            result.putString("error",reason);
         }finally{
             closePlayer();
             if(anchor!=null)test.runOnMainSync(anchor::finish);

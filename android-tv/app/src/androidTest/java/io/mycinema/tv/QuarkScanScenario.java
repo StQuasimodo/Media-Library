@@ -7,11 +7,15 @@ import android.graphics.Bitmap;
 import android.view.KeyEvent;
 import android.widget.TextView;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import okhttp3.Request;
 import okhttp3.Response;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 final class QuarkScanScenario {
     private final Instrumentation test;
@@ -49,11 +53,33 @@ final class QuarkScanScenario {
         return new File(new File(context.getFilesDir(),"images"),Json.text(film,kind+"Path"));
     }
 
+    private int verifyPolicy()throws Exception{
+        String fixtures=new String(TmdbClient.read(test.getContext().getAssets().open("quark-match-cases.json"),20_000),StandardCharsets.UTF_8);
+        JSONObject policy=Json.object(new String(TmdbClient.read(context.getAssets().open("quark-match-policy.json"),4096),StandardCharsets.UTF_8));
+        JSONArray cases=new JSONArray(fixtures);
+        for(int i=0;i<cases.length();i++){
+            JSONObject sample=cases.getJSONObject(i);
+            JSONArray candidates=sample.getJSONArray("candidates");
+            List<JSONObject> rows=new ArrayList<>();
+            for(int j=0;j<candidates.length();j++)rows.add(candidates.getJSONObject(j));
+            for(String mode:new String[]{"cautious","smart","fast"}){
+                JSONObject top=QuarkMatch.rank(rows,sample.getJSONObject("hint"),mode,policy).getJSONObject(0);
+                boolean eligible=false;
+                JSONArray expected=sample.getJSONArray("auto");
+                for(int n=0;n<expected.length();n++)eligible|=mode.equals(expected.getString(n));
+                check(Json.text(top,"externalId").equals(Json.text(sample,"top"))&&top.optBoolean("high")==eligible,
+                    "shared matching fixture "+Json.text(sample,"name")+" "+mode+" "+top);
+            }
+        }
+        return cases.length();
+    }
+
     void run(JSONObject report)throws Exception{
         QuarkDavManager mount=CinemaApplication.dav(context);
         SecretStore secret=new SecretStore(context);
         String priorKey=secret.read(),priorRoot=mount.rootId(),priorName=mount.name();
         boolean priorEnabled=mount.enabled(),automatic=scanner.enabled(),importing=scanner.autoImport();
+        String priorMode=scanner.mode();
         int interval=scanner.interval();
         QuarkScanActivity dashboard=null;
         try(MediaCatalog catalog=new MediaCatalog(context);Library library=new Library(context)){
@@ -61,6 +87,8 @@ final class QuarkScanScenario {
             mount.enable(ROOT,"影视");
             secret.save("tv-fixture-android-quark-scan");
             scanner.configure(false,true,60);
+            scanner.mode("smart");
+            Json.put(report,"quarkSharedMatchCases",verifyPolicy());
             QuarkScanStore store=new QuarkScanStore(catalog);
             catalog.put(new MediaSources.Entry("quark","scan-manual","Manual.Source.2001.mp4","scan-a",false,1),"");
             catalog.associate(MANUAL,"manually-selected-film");
@@ -143,6 +171,20 @@ final class QuarkScanScenario {
             scanner.checkAutomatic();
             check(complete(store,"完成").optInt("parsed",-1)==0,"scheduled scan uses incremental index");
             scanner.configure(false,true,60);
+            JSONObject lastMatch=store.matchHistory(ROOT).getJSONObject(0);
+            check(lastMatch.optInt("count")==1&&!lastMatch.optBoolean("created"),"records later additions separately");
+            check(scanner.undo(lastMatch.optLong("id")),"undo automatic association");
+            await(()->!scanner.busy(),"undo finishes");
+            check(Json.text(catalog.get("quark:scan-added"),"filmId").isEmpty()&&
+                seasonId.equals(Json.text(catalog.get(EPISODE),"filmId")),"undo keeps earlier seasonal associations");
+            check(scanner.scan(false),"scan after undo");
+            complete(store,"完成");
+            check(Json.text(catalog.get("quark:scan-added"),"filmId").isEmpty(),"incremental scan respects undo");
+            String group=store.index(ROOT).get("quark:scan-added").group;
+            check(scanner.rematch(group),"explicit rematch");
+            await(()->!scanner.busy(),"rematch finishes");
+            check(seasonId.equals(Json.text(catalog.get("quark:scan-added"),"filmId")),"rematch reuses season");
+            Json.put(report,"quarkMatchUndoAndRematch",true);
             test.waitForIdleSync();
             Bitmap screenshot=test.getUiAutomation().takeScreenshot();
             check(screenshot!=null,"scan dashboard screenshot");
@@ -156,6 +198,7 @@ final class QuarkScanScenario {
             if(dashboard!=null)test.runOnMainSync(dashboard::finish);
             scanner.cancel();
             scanner.configure(automatic,importing,interval);
+            scanner.mode(priorMode);
             if(priorKey.isEmpty())secret.clear();else secret.save(priorKey);
             if(priorEnabled){control("mode=bridge_tree");mount.enable(priorRoot,priorName);}
             else mount.disable();

@@ -173,6 +173,30 @@ export const migrations: Migration[] = [
     name: 'persist_film_series_metadata',
     up: db => { db.exec('ALTER TABLE films ADD COLUMN series_json TEXT;'); },
   },
+  {
+    version: 5,
+    name: 'quark_match_memory_and_history',
+    up: db => { db.exec(`
+      ALTER TABLE quark_sync_source ADD COLUMN match_mode TEXT NOT NULL DEFAULT 'smart';
+      ALTER TABLE quark_cloud_files ADD COLUMN directory_title TEXT;
+      ALTER TABLE quark_cloud_files ADD COLUMN revision TEXT;
+      ALTER TABLE quark_cloud_files ADD COLUMN match_event INTEGER;
+      ALTER TABLE quark_match_choices ADD COLUMN auto_hold INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE quark_match_choices ADD COLUMN cache_json TEXT;
+      CREATE TABLE quark_match_memory (
+        scope TEXT NOT NULL, root_id TEXT NOT NULL, parent_id TEXT NOT NULL, alias TEXT NOT NULL,
+        film_id TEXT NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        PRIMARY KEY(scope,root_id,parent_id,alias,film_id)
+      );
+      CREATE INDEX quark_match_memory_alias ON quark_match_memory(scope,root_id,alias);
+      CREATE TABLE quark_match_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, root_id TEXT NOT NULL,
+        group_key TEXT NOT NULL, film_id TEXT NOT NULL, title TEXT NOT NULL, at TEXT NOT NULL,
+        files TEXT NOT NULL, created_snapshot TEXT, reason TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX quark_match_history_root ON quark_match_history(scope,root_id,id);
+    `); },
+  },
 ];
 
 export const SCHEMA_VERSION = migrations[migrations.length - 1].version;

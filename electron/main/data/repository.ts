@@ -165,6 +165,7 @@ export class LibraryRepository {
 
   listFilmsByIds(ids: string[]): Map<string, Film> {
     const map = new Map<string, Film>();
+    if (ids.length === 0) return map;
     const unique = [...new Set(ids)];
     for (let i = 0; i < unique.length; i += 500) {
       const chunk = unique.slice(i, i + 500);
@@ -175,6 +176,10 @@ export class LibraryRepository {
       for (const row of rows) map.set(row.id, rowToFilm(row));
     }
     return map;
+  }
+
+  filmsByIds(ids: string[]): Map<string, Film> {
+    return this.listFilmsByIds(ids);
   }
 
   /** Lightweight TV-only snapshot for relationship version checks without loading all movies. */

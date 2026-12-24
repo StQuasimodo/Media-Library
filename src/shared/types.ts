@@ -138,6 +138,12 @@ export interface LibraryStats {
   resourceCount: number;
 }
 
+export interface FilmPresentation {
+  logoPath: string | null;
+  credits: { id: number; name: string; role: string; profilePath: string | null }[];
+  episodes: { number: number; title: string; overview: string | null; runtime: number | null }[];
+}
+
 export interface HomePayload {
   /** Most recently collected title with a backdrop, used for the hero band. */
   featured: CollectionEntry | null;
@@ -163,6 +169,7 @@ export interface MetadataSearchResult {
   overview: string | null;
   posterUrl: string | null;
   popularity: number;
+  aliases?: string[];
 }
 
 export interface MetadataCandidate extends MetadataSearchResult {
@@ -183,6 +190,7 @@ export interface MetadataSearchOptions {
   query: string;
   mediaType: MediaType | 'all';
   year?: number | null;
+  includeArtwork?: boolean;
   /** Defaults to true; background matchers pass false to avoid redundant /images calls. */
   includePosters?: boolean;
 }

@@ -6,11 +6,12 @@ import type {
   MetadataSearchResult,
   MetadataSeasonList,
   FilmSeries,
+  FilmPresentation,
 } from '../../../../src/shared/types';
 import { AppError } from '../../errors';
 import { parseTmdbIdentity } from '../../../../src/shared/tmdbIdentity';
 import type { Logger } from '../logger';
-import { selectBackdrop, selectSeriesBackdrop, selectPoster, type TmdbImages } from './artwork';
+import { selectBackdrop, selectSeriesBackdrop, selectPoster, selectLogo, type TmdbImages } from './artwork';
 import type {RelationshipHints} from '../../../../src/shared/relatedTv';
 
 const POSTER_BASE = 'https://image.tmdb.org/t/p/w500';
@@ -128,6 +129,43 @@ export class TmdbProvider {
     this.touchLru(this.relationshipCache,key,pending);return pending;
   }
 
+  get presentationLanguage(): MetadataLanguage | null { return this.options.getConfig()?.language ?? null; }
+
+  async presentation(externalId: string, mediaType: MediaType, full: boolean) {
+    const identity = parseTmdbIdentity(externalId, mediaType);
+    if (!identity) throw new AppError('VALIDATION','影视资料标识无效。');
+    const config = this.requireConfig();
+    const path = `/${mediaType}/${identity.id}`;
+    const season = mediaType === 'tv' ? identity.season ?? 1 : null;
+    type Person = { id?:number; name?:string; character?:string; job?:string; profile_path?:string };
+    type Episode = { episode_number?:number; name?:string; overview?:string; runtime?:number };
+    const [images, names, episodeData] = await Promise.all([
+      this.images(path,config),
+      full ? this.request<{ cast?:Person[]; crew?:Person[] }>(`${path}/credits`,config) : Promise.resolve(null),
+      full && season !== null ? this.request<{ episodes?:Episode[] }>(`${path}/season/${season}`,config)
+        .catch((error:unknown) => {
+          if (error instanceof AppError && error.code === 'NOT_FOUND') return null;
+          throw error;
+        }) : Promise.resolve(null),
+    ]);
+    const logo = selectLogo(images?.logos);
+    const crew = (Array.isArray(names?.crew) ? names.crew : []).filter(person=>person?.job === 'Director').slice(0,3);
+    const cast = (Array.isArray(names?.cast) ? names.cast : []).slice(0,12);
+    const credits = [...crew,...cast].flatMap(person => {
+      if (!person || !person.name || typeof person.name!=='string' || !Number.isSafeInteger(person.id) || person.id!<=0) return [];
+      const profileUrl = typeof person.profile_path==='string' && /^\/[A-Za-z0-9_.-]+\.(jpg|png|webp)$/.test(person.profile_path)
+        ? `https://image.tmdb.org/t/p/w185${person.profile_path}` : null;
+      return [{id:person.id!,name:person.name,role:person.job==='Director'?'导演':typeof person.character==='string'?person.character:'演员',profileUrl}];
+    });
+    const episodes:FilmPresentation['episodes'] = (Array.isArray(episodeData?.episodes) ? episodeData.episodes : []).slice(0,400).flatMap(episode => {
+      const number = episode?.episode_number;
+      return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0
+        ? [{number,title:typeof episode.name==='string'?episode.name:`第 ${number} 集`,overview:typeof episode.overview==='string'?episode.overview:null,runtime:typeof episode.runtime==='number'?episode.runtime:null}]
+        : [];
+    });
+    return {logoUrl:logo ? `https://image.tmdb.org/t/p/w500${logo}` : null,logoResolved:images!==null,credits,episodes};
+  }
+
   private async images(path: string, config: TmdbConfig): Promise<TmdbImages | null> {
     const key = `${config.apiKey}:${path}`;
     const cached = this.galleries.get(key);
@@ -139,7 +177,7 @@ export class TmdbProvider {
     if (Date.now() < this.galleryRetryAt) return null;
     const value = this.request<TmdbImages>(`${path}/images`, { ...config, language: 'en-US' },
       { include_image_language: 'zh,en,null' }).then(payload => {
-        if (!Array.isArray(payload.posters) && !Array.isArray(payload.backdrops)) throw new Error('Invalid image gallery');
+        if (!Array.isArray(payload.posters) && !Array.isArray(payload.backdrops) && !Array.isArray(payload.logos)) throw new Error('Invalid image gallery');
         this.galleryFailures = 0;
         return payload;
       }).catch((error) => {
@@ -239,7 +277,7 @@ export class TmdbProvider {
 
     results.sort((a, b) => b.popularity - a.popularity);
     const visible = results.slice(0, 40);
-    if (options.includePosters !== false) {
+    if (options.includeArtwork !== false && options.includePosters !== false) {
       await this.withPosters(visible, item => `/${item.mediaType}/${item.externalId}`,
         (item, url) => { item.posterUrl = url; }, config);
     }
@@ -291,18 +329,29 @@ export class TmdbProvider {
     return {seriesId,title:payload.name,seasons};
   }
 
-  async getCandidate(externalId: string, mediaType: MediaType): Promise<MetadataCandidate> {
+  async matchAliases(externalId: string, mediaType: MediaType): Promise<string[]> {
+    const identity = parseTmdbIdentity(externalId, mediaType);
+    if (!identity || identity.season !== null) return [];
+    const raw = await this.request<{ titles?: Array<{title?: string}>; results?: Array<{title?: string}> }>(
+      `/${mediaType}/${externalId}/alternative_titles`, this.requireConfig());
+    return (Array.isArray(raw.titles) ? raw.titles : Array.isArray(raw.results) ? raw.results : [])
+      .slice(0, 120).flatMap(item => typeof item?.title === 'string' && item.title.length <= 200 ? [item.title] : []);
+  }
+
+  async getCandidate(externalId: string, mediaType: MediaType, shows?: Map<string, MetadataCandidate>): Promise<MetadataCandidate> {
     const config = this.requireConfig();
     const identity = parseTmdbIdentity(externalId, mediaType);
     if (!identity) throw new AppError('VALIDATION', '影视资料标识无效。');
     if (identity.season !== null) {
       const path = `/tv/${identity.id}/season/${identity.season}`;
       type Season = { season_number?: number; air_date?: string; overview?: string; poster_path?: string | null; episodes?: Array<{ runtime?: number; still_path?: string | null }> };
+      const cachedSeries = shows?.get(identity.id);
       const [series, season, seasonImages] = await Promise.all([
-        this.fetchCandidate(identity.id, 'tv', config.apiKey, config.language),
+        cachedSeries ? Promise.resolve(cachedSeries) : this.fetchCandidate(identity.id, 'tv', config.apiKey, config.language),
         this.request<Season>(path, config),
         this.images(path, config),
       ]);
+      shows?.set(identity.id, series);
       if (season.season_number !== identity.season) throw new AppError('BAD_RESPONSE', 'TMDB 季资料不完整，请手动建档或重试。');
       let overview = season.overview?.trim() ?? '';
       if (!overview && config.language !== 'en-US') {

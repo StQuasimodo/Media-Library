@@ -50,3 +50,7 @@
 Windows 可运行 `pnpm test:desktop --visual-fixture` 使用仓库样本，或用 `pnpm test:desktop --artwork-dir <目录>` 指定自己的样本图。自定义目录使用 `matrix-poster.jpg`、`matrix-backdrop.jpg`、`fight-poster.jpg`、`fight-backdrop.jpg`。Chromium 的黑白及彩色条带对照验证了实际边缘像素变化。降低透明度、增强对比度和强制颜色均验证了实色回退。
 
 此轮电视端交付设计 Token 和遥控器验收规范，现有播放器截图供下一轮比较。 [Token](tokens.json) · [现有 Android TV 控制层](../../../../artifacts/tv-player/0.3.4-alpha.1/controls.png)
+
+## Android TV 原生界面
+
+电视端已应用轻量材质，并同步使用背景过渡、等宽视图切换、海报密度、详情排版和播放器底部操作分组。后续改动以 API 22 的遥控器和触屏实跑作为界面验收。 [电视端截图与验收](../../../../docs/TV-FRONTEND-DESIGN.md)

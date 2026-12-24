@@ -32,22 +32,28 @@ final class Artwork implements AutoCloseable {
     private Artwork(Context context,TransientTransport transport,NetworkScope scope){scanScope=scope;root=new File(context.getFilesDir(),"images");transientTransport=transport;}
     private static byte[] readTransient(URL url) throws Exception {HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();try{connection.setUseCaches(false);connection.setRequestProperty("Cache-Control","no-store");connection.setConnectTimeout(12000);connection.setReadTimeout(12000);connection.setInstanceFollowRedirects(false);if(connection.getResponseCode()!=200)throw new java.io.IOException();return TmdbClient.read(connection.getInputStream(),8*1024*1024);}finally{connection.disconnect();}}
 
-    private File resolve(String path){return path.matches("(?:poster|backdrop)/(?:[a-f0-9]{64}|manual/[A-Za-z0-9_-]{1,180}\\.(?:jpg|png|webp)|(?:season/[0-9]+-[0-9]+|series/[0-9]+)/[a-f0-9]{64})\\.img")?new File(root,path):null;}
+    private File resolve(String path){return path.matches("(?:(?:poster|backdrop)/(?:[a-f0-9]{64}|manual/[A-Za-z0-9_-]{1,180}\\.(?:jpg|png|webp)|(?:season/[0-9]+-[0-9]+|series/[0-9]+)/[a-f0-9]{64})|logo/[a-f0-9]{64})\\.img")?new File(root,path):null;}
     private String store(String address,String kind) throws Exception {return store(address,kind,false);}
+    String storePresentation(String address,boolean logo,NetworkScope scope) throws Exception {
+        return store(address,logo?"logo":"poster",false,scope);
+    }
     String storeManual(String address,String kind) throws Exception {return store(address,kind,true);}
     private String manualUrl(String path,String kind){String prefix=kind+"/manual/";return path.startsWith(prefix)&&resolve(path)!=null?"https://image.tmdb.org/t/p/"+(kind.equals("poster")?"w780":"w1280")+"/"+path.substring(prefix.length(),path.length()-4):null;}
     private String store(String address,String kind,boolean manual) throws Exception {
+        return store(address,kind,manual,scanScope);
+    }
+    private String store(String address,String kind,boolean manual,NetworkScope scope) throws Exception {
         URL url=new URL(address);if(!url.getProtocol().equals("https")||!url.getHost().equals("image.tmdb.org")||url.getPort()!=-1)throw new IllegalArgumentException("图片地址无效。");
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(address.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder hash=new StringBuilder();for(byte value:digest)hash.append(String.format(java.util.Locale.US,"%02x",value&255));
         String filename=url.getPath().substring(url.getPath().lastIndexOf('/')+1);if(manual&&!filename.matches("[A-Za-z0-9_-]{1,180}\\.(jpg|png|webp)"))throw new IllegalArgumentException("图片标识无效。");
         String relative=kind+"/"+(manual?"manual/"+filename:hash.toString())+".img";File file=resolve(relative);if(file.isFile())return relative;
         byte[] bytes;
-        if(scanScope!=null){
+        if(scope!=null){
             okhttp3.Request request=new okhttp3.Request.Builder().url(address).build();
-            try(NetworkScope.Exchange exchange=scanScope.open(MediaSources.HTTP,request)){
+            try(NetworkScope.Exchange exchange=scope.open(MediaSources.HTTP,request)){
                 if(exchange.response.code()!=200||exchange.response.body()==null)throw new java.io.IOException();
                 bytes=TmdbClient.read(exchange.response.body().byteStream(),12*1024*1024);
-                scanScope.check();
+                scope.check();
             }
         }else{
             HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();
@@ -74,27 +80,52 @@ final class Artwork implements AutoCloseable {
             Json.put(result,kind+"Path",path);
         }return result;
     }
-    void load(ImageView target,String path,int width,int height){load(target,path,width,height,false,false);}
-    private void display(ImageView target,Bitmap bitmap,boolean fade){
-        android.graphics.drawable.Drawable old=target.getDrawable();
-        if(fade&&old!=null&&UiMotion.enabled(target.getContext())){
-            if(old instanceof android.graphics.drawable.TransitionDrawable){android.graphics.drawable.TransitionDrawable transition=(android.graphics.drawable.TransitionDrawable)old;old=transition.getDrawable(transition.getNumberOfLayers()-1);}
-            android.graphics.drawable.TransitionDrawable transition=new android.graphics.drawable.TransitionDrawable(new android.graphics.drawable.Drawable[]{old,new android.graphics.drawable.BitmapDrawable(target.getResources(),bitmap)});transition.setCrossFadeEnabled(true);target.setImageDrawable(transition);transition.startTransition(320);
-        }else target.setImageBitmap(bitmap);
+    void load(ImageView target,String path,int width,int height){
+        load(target,path,width,height,false,null);
     }
-    private void load(ImageView target,String path,int width,int height,boolean blur,boolean fade){
-        String key=path+(blur?":blur":"")+":"+width+":"+height;if(key.equals(target.getTag())&&target.getDrawable()!=null)return;target.setTag(key);if(!fade||path.isEmpty())target.setImageDrawable(null);
-        if(closed||path.isEmpty())return;Bitmap cached=bitmaps.get(key);if(cached!=null){display(target,cached,fade);return;}
+
+    interface Visibility {void changed(boolean ready);}
+
+    void load(ImageView target,String path,int width,int height,Visibility visibility){
+        load(target,path,width,height,false,visibility);
+    }
+
+    private void load(ImageView target,String path,int width,int height,boolean blur,Visibility visibility){
+        String key=imageKey(path,width,height,blur);
+        if(key.equals(target.getTag())&&target.getDrawable()!=null){
+            if(visibility!=null)visibility.changed(true);
+            return;
+        }
+        target.setTag(key);
+        target.setImageDrawable(null);
+        if(visibility!=null)visibility.changed(false);
+        decode(target,path,key,width,height,blur,bitmap->{
+            if(bitmap!=null)target.setImageBitmap(bitmap);
+            if(visibility!=null)visibility.changed(bitmap!=null);
+        });
+    }
+
+    private interface Ready {void show(Bitmap bitmap);}
+
+    private static String imageKey(String path,int width,int height,boolean blur){
+        return path+(blur?":blur":"")+":"+width+":"+height;
+    }
+
+    private void decode(ImageView target,String path,String key,int width,int height,boolean blur,Ready ready){
+        if(closed)return;
+        if(path.isEmpty()){ready.show(null);return;}
+        Bitmap cached=bitmaps.get(key);
+        if(cached!=null){ready.show(cached);return;}
         workers.execute(()->{
             if(closed||!key.equals(target.getTag()))return;File file=resolve(path);Bitmap bitmap=null;
             if(file!=null&&file.isFile()){
                 BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),options);
                 options.inSampleSize=1;while(options.outWidth/options.inSampleSize>width*2||options.outHeight/options.inSampleSize>height*2)options.inSampleSize*=2;
-                options.inJustDecodeBounds=false;options.inPreferredConfig=Bitmap.Config.RGB_565;bitmap=BitmapFactory.decodeFile(file.getPath(),options);
+                options.inJustDecodeBounds=false;options.inPreferredConfig=path.startsWith("logo/")?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;bitmap=BitmapFactory.decodeFile(file.getPath(),options);
                 if(bitmap!=null&&blur){Bitmap softened=softened(bitmap);bitmap.recycle();bitmap=softened;}
             }
-            if(closed){if(bitmap!=null)bitmap.recycle();return;}final Bitmap ready=bitmap;if(ready!=null)bitmaps.put(key,ready);
-            main.post(()->{if(!closed&&key.equals(target.getTag())){if(ready==null)target.setImageDrawable(null);else display(target,ready,fade);}});
+            if(closed){if(bitmap!=null)bitmap.recycle();return;}final Bitmap result=bitmap;if(result!=null)bitmaps.put(key,result);
+            main.post(()->{if(!closed&&key.equals(target.getTag()))ready.show(result);});
         });
     }
     static Bitmap softened(Bitmap source){
@@ -114,8 +145,17 @@ final class Artwork implements AutoCloseable {
         return Bitmap.createBitmap(pixels,width,height,Bitmap.Config.RGB_565);
     }
     static String backgroundPath(JSONObject film){String path=Json.text(film,"backdropPath"),external=Json.text(film,"externalId");if(!path.startsWith("backdrop/"))return "";if(external.matches("[0-9]+:season:[0-9]+")){String[] id=external.split(":");if(!path.startsWith("backdrop/manual/")&&!path.startsWith("backdrop/season/"+id[0]+"-"+id[2]+"/")&&!path.startsWith("backdrop/series/"+id[0]+"/"))return "";}return path;}
-    void background(ImageView view,JSONObject film){view.setAlpha(1f);load(view,backgroundPath(film),960,540,false,true);}
-    void blurredBackground(ImageView view,JSONObject film){load(view,backgroundPath(film),160,90,true,false);}
+    void background(BackdropView view,JSONObject film){
+        String path=backgroundPath(film),key=imageKey(path,960,540,false);
+        if(key.equals(view.getTag()))return;
+        view.setTag(key);
+        view.awaitingImage();
+        decode(view,path,key,960,540,false,bitmap->{
+            if(bitmap==null&&!path.isEmpty())view.setTag(null);
+            view.present(bitmap);
+        });
+    }
+    void blurredBackground(ImageView view,JSONObject film){load(view,backgroundPath(film),160,90,true,null);}
     void preview(ImageView view,String address,int width,int height){
         view.setImageDrawable(null);String key="preview:"+address;view.setTag(key);if(closed||address.isEmpty())return;
         workers.execute(()->{if(closed||!key.equals(view.getTag()))return;try{String path=store(address,"poster");main.post(()->{if(!closed&&key.equals(view.getTag()))load(view,path,width,height);});}catch(Exception ignored){}});

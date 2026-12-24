@@ -1,3 +1,4 @@
+import { backdropUrl } from '../lib/format';
 import { Link, useLocation, useNavigate, type LinkProps } from 'react-router-dom';
 import type { MouseEvent } from 'react';
 import type { Film } from '@shared/types';
@@ -5,7 +6,9 @@ export function BrowseLink(props: LinkProps) {
   const location = useLocation();
   return <Link {...props} state={{ ...(typeof props.state === 'object' ? props.state : {}), browseFrom: location.pathname + location.search }} />;
 }
-export function FilmLink({ film, ...props }: Omit<LinkProps, 'to'> & { film: Pick<Film, 'id'> }) { return <BrowseLink data-browse-key={`film:${film.id}`} {...props} to={`/film/${film.id}`} />; }
+export function FilmLink({ film, ...props }: Omit<LinkProps, 'to'> & { film: Pick<Film, 'id'> & Partial<Film> }) { return <BrowseLink data-browse-key={`film:${film.id}`} {...props}
+    state={{ ...(typeof props.state === 'object' ? props.state : {}), previewBackdrop: film.backdropPath && film.mediaType ? backdropUrl({backdropPath:film.backdropPath,mediaType:film.mediaType,externalId:film.externalId??null}) : null }}
+    to={`/film/${film.id}`} />; }
 export function useBrowseBack(fallback: string, fallbackLabel: string) {
   const location = useLocation(), navigate = useNavigate();
   const source: unknown = location.state?.browseFrom;

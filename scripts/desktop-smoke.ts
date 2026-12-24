@@ -9,6 +9,7 @@ import { LibraryService } from '../electron/main/services/library';
 import { ImageCache } from '../electron/main/services/imageCache';
 import { QuarkLibrary } from '../electron/main/services/quark/library';
 import { installQuarkSyncFixture } from './quark-sync-fixture';
+import { compositionImages, seedComposition } from './composition-fixture';
 
 const root = process.cwd();
 const output = mkdtempSync(join(root, '.harness', 'desktop-smoke-'));
@@ -141,10 +142,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal((await js('window.cinema.app.info()')).metadataCredentialState, quarkSyncFixture ? 'configured' : 'missing');
   assert.equal(await js('window.cinema.library.stats().then(stats => stats.totalFilms)'), 3);
   checks.push('real preload IPC and SQLite');
-  assert.equal(await js("document.querySelectorAll('.home .poster-card').length"), 0, 'home must not duplicate the focus rail');
+  assert.equal(await js("document.querySelectorAll('.focus-rail .rail-item').length"), 3, 'all three recent entries are represented in the focus rail');
   if (artworkDir || fixtureArtwork) {
     await waitFor("document.querySelector('.rail-art img')?.naturalWidth > 0");
-    if (artworkDir) await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
+    if (artworkDir) await waitFor("[...document.querySelectorAll('.hero-layer')].some(item=>item.style.backgroundImage)");
     checks.push('cached posters loaded through mycinema protocol');
   }
   await delay(550);
@@ -160,7 +161,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
   await waitFor(`document.querySelector('.hero-title')?.textContent === ${JSON.stringify(data.films[0].film.title)}`);
   if (artworkDir || fixtureArtwork) {
-    await waitFor("!!document.querySelector('.hero-layer:last-child')?.style.backgroundImage");
+    await waitFor("[...document.querySelectorAll('.hero-layer')].some(item=>item.style.backgroundImage)");
     checks.push('cached landscape loaded through mycinema protocol on rail focus');
   }
   checks.push('keyboard rail changes hero');
@@ -174,7 +175,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js("document.querySelector('.page').scrollTop"), 0, 'rail selection must not scroll the page vertically');
   await delay(550);
   await shot('02-home-focus');
-  await js("document.querySelector('.cinema-stage-bottom button').click()");
+  await js("document.querySelector('.home-curation').scrollIntoView({block:'start',behavior:'instant'})");
   await waitFor("document.querySelector('.page').scrollTop > 0");
   await delay(550);
   assert.equal(await js("document.querySelector('.app-shell').dataset.scrolled"), 'true');
@@ -206,6 +207,51 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(await js("document.querySelector('.page').scrollTop"), 0);
   checks.push('route change resets page scroll');
   await shot('03-library');
+  const segmentCentering = `(() => {
+    const control = document.querySelector('.library-view-switch');
+    const row = control.getBoundingClientRect();
+    return [...control.querySelectorAll('button')].map(button => {
+      const bounds = button.getBoundingClientRect();
+      const label = button.querySelector('span').getBoundingClientRect();
+      return { width: bounds.width, y: label.top + label.height / 2 - row.top - row.height / 2,
+        x: label.left + label.width / 2 - bounds.left - bounds.width / 2 };
+    });
+  })()`;
+  for (const [width, height] of [[1440, 900], [1024, 680]]) {
+    win.setContentSize(width, height);
+    await waitFor(`innerWidth === ${width}`);
+    const segments = await js(segmentCentering);
+    assert.equal(segments.length,3);
+    for (const label of segments) {
+      assert.ok(Math.abs(segments[0].width - label.width) < 1);
+      assert.ok(Math.abs(label.x) < 1 && Math.abs(label.y) < 1, JSON.stringify(label));
+    }
+  }
+  win.setContentSize(1440, 900);
+  await waitFor('innerWidth === 1440');
+  const viewMotion=await js(`new Promise(resolve => {
+    const control=document.querySelector('.library-view-switch'),cursor=control.querySelector('.library-view-indicator');
+    const [,wall,folders]=control.querySelectorAll('button'),start=performance.now();
+    const from=cursor.getBoundingClientRect().x,to=folders.getBoundingClientRect().x;
+    const frames=[];
+    folders.click();setTimeout(()=>wall.click(),80);setTimeout(()=>folders.click(),150);
+    function frame(now) {
+      const grid=document.querySelector('.poster-grid,.series-folder-grid');
+      frames.push({x:cursor.getBoundingClientRect().x,opacity:Number(getComputedStyle(grid).opacity)});
+      if(now-start<500)requestAnimationFrame(frame);else resolve({frames,from,to,mode:control.dataset.view});
+    }
+    requestAnimationFrame(frame);
+  })`);
+  assert.equal(viewMotion.mode,'folders');
+  assert.ok(Math.abs(viewMotion.frames.at(-1).x-viewMotion.to)<1);
+  assert.ok(viewMotion.frames.some((frame:any)=>frame.x>viewMotion.from+2&&frame.x<viewMotion.to-2),'view indicator has intermediate positions');
+  assert.ok(viewMotion.frames.every((frame:any)=>frame.opacity>=.89),'view switch keeps the grid visible');
+  await shot('24-library-view-folders');
+  await js("document.documentElement.dataset.motion='reduce';document.querySelector('.library-view-switch [aria-pressed=false]').click()");
+  await waitFor("!!document.querySelector('.poster-grid')");
+  assert.equal(await js("getComputedStyle(document.querySelector('.poster-grid')).opacity"),'1');
+  await js("document.documentElement.dataset.motion='full'");
+  checks.push('equal and centered library segments at two widths, interrupted animation, and reduced motion');
   if (artworkDir || fixtureArtwork) {
     const fightCard = "[...document.querySelectorAll('.poster-card')].find(poster=>poster.title==='搏击俱乐部')";
     await waitFor(`!!(${fightCard})?.querySelector('img.is-loaded')`);
@@ -214,6 +260,19 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     assert.match(await js(`getComputedStyle((${fightCard}), '::before').backgroundImage`), /mycinema:\/\/image\/poster\//);
     await shot('23-library-cached-artwork-focus');
     checks.push('focused poster reuses cached artwork for its color halo and landscape background');
+    const fade=await js(`new Promise(resolve=>{
+      [...document.querySelectorAll('.poster-card')].find(card=>card.title==='没有剧照的收藏').focus({preventScroll:true});
+      const started=performance.now(),states=[];
+      function frame(now){
+        const photo=document.querySelector('.library-atmosphere .hero-layer[style]');
+        states.push(photo ? Number(getComputedStyle(photo).opacity) : null);
+        if(now-started<700)requestAnimationFrame(frame);else resolve(states);
+      }
+      requestAnimationFrame(frame);
+    })`);
+    assert.ok(fade.some((opacity:number|null)=>opacity!==null&&opacity>.01&&opacity<.99),'a missing landscape fades the outgoing artwork before removing it');
+    assert.equal(fade.at(-1),null);
+    checks.push('missing library landscape removes the previous artwork through intermediate frames');
   }
   assert.equal(await js("!document.querySelector('.poster-card .glass-layers')"), true, 'poster artwork stays free of glass layers');
   checks.push('decorative navigation material samples the background and leaves poster artwork clean');
@@ -233,7 +292,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     poster.focus();
     poster.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true}));
   })()`);
-  await waitFor("document.activeElement.matches('.poster-context [role=menuitem]')");
+  await waitFor("document.activeElement?.matches('.poster-context [role=menuitem]')");
   await shot('22-poster-context');
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
@@ -244,7 +303,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     search.focus();
     search.click();
   })()`);
-  await waitFor("document.activeElement.matches('.palette-input')");
+  await waitFor("document.activeElement?.matches('.palette-input')");
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Tab'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Tab'});
   await waitFor("document.activeElement === document.querySelectorAll('.palette-item')[0]");
@@ -269,11 +328,11 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   assert.equal(picker.background,'rgb(27, 32, 41)');assert.equal(picker.color,'rgb(233, 236, 242)');
   win.webContents.sendInputEvent({type:'mouseDown',x:picker.x,y:picker.y,button:'left',clickCount:1});
   win.webContents.sendInputEvent({type:'mouseUp',x:picker.x,y:picker.y,button:'left',clickCount:1});
-  await waitFor("document.querySelector('[aria-label=按观看状态筛选]').matches(':open')");
+  await waitFor("document.querySelector('[aria-label=按观看状态筛选]')?.matches(':open') === true");
   await shot('20-library-filter-menu');
   win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
   win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
-  await waitFor("!document.querySelector('[aria-label=按观看状态筛选]').matches(':open')");
+  await waitFor("document.querySelector('[aria-label=按观看状态筛选]')?.matches(':open') === false");
   checks.push('real expanded library select uses dark themed picker and readable text; mouse opens and Escape dismisses');
   await js(`(() => {
     const input = document.querySelector('[aria-label="搜索影视库"]');
@@ -283,6 +342,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await waitFor("document.querySelector('.result-count')?.textContent === '1 部' && document.querySelector('.poster-title')?.textContent === '黑客帝国'");
   await js("document.querySelector('.active-filters button').click()");
   await waitFor("document.querySelector('.result-count')?.textContent === '3 部'");
+  await js("if(!document.querySelector('.library-filter-panel'))document.querySelector('[aria-controls=library-filters]').click()");
   await js(`(() => {
     const select = document.querySelector('[aria-label="按年份筛选"]');
     select.value = '2001'; select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -312,10 +372,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await shot('library-1024', 1024, 680);
   win.setContentSize(1440, 900);
   await route(`/film/${data.films[0].film.id}`, "!!document.querySelector('.film-title')");
-  assert.equal(await js("document.querySelector('.film-section-head')?.textContent.includes('我的记录')"), true);
+  assert.equal(await js("document.querySelector('.personal-section .film-section-head')?.textContent.includes('我的记录')"), true);
   await shot('04-film');
   const detailOpening=await js(`({hero:document.querySelector('.film-stage').getBoundingClientRect().height,title:document.querySelector('.film-title').getBoundingClientRect().top,height:innerHeight,scroll:document.querySelector('.page').scrollTop})`);
-  assert.ok(detailOpening.hero>=detailOpening.height*.9&&detailOpening.title>detailOpening.height*.45&&detailOpening.scroll===0,'detail preserves most of first viewport for artwork');
+  assert.ok(detailOpening.hero>=detailOpening.height*.65&&detailOpening.hero<detailOpening.height*.85&&detailOpening.title>detailOpening.height*.29&&detailOpening.scroll===0,'detail preserves most of first viewport for artwork');
   const previousMotion = await js("document.documentElement.dataset.motion");
   await js("document.documentElement.dataset.motion='full';document.querySelector('.page').scrollTo({top:320,behavior:'instant'})");
   await waitFor("parseFloat(getComputedStyle(document.querySelector('.film-copy')).getPropertyValue('--detail-title-shift')) > 0");
@@ -434,6 +494,10 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     await waitFor("[...document.querySelectorAll('#quark button')].some(b=>b.textContent==='文件夹 · 验证影视')");
     await js("[...document.querySelectorAll('#quark button')].find(b=>b.textContent==='文件夹 · 验证影视').click()");
     await waitFor("[...document.querySelectorAll('#quark button')].some(b=>b.textContent==='使用当前目录并开始匹配' && !b.disabled)");
+    const autoImportInput = "document.querySelectorAll('.quark-sync-options input[type=checkbox]')[1]";
+    assert.equal(await js(`${autoImportInput}.checked`),true,'new sources default to automatic admission');
+    assert.equal(await js("document.querySelector('[aria-label=匹配模式]').value"),'smart');
+    await js(`${autoImportInput}.click()`);
     await js("[...document.querySelectorAll('#quark button')].find(b=>b.textContent==='使用当前目录并开始匹配').click()");
     await waitFor("document.querySelectorAll('.quark-match-group[data-match-state=review]').length===2");
     let sync=await js('window.cinema.quarkSync.status()');
@@ -478,12 +542,22 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     await js("document.querySelector('#resources').scrollIntoView({block:'start',behavior:'instant'})");
     assert.equal(await js("document.querySelector('.cloud-resources').textContent.includes('H.265 / HEVC')"),true);
     await shot('16-quark-cloud-resources');
-    cloudFixture.addSeasons();await js('window.cinema.quarkSync.scan()');
-    await waitFor('window.cinema.quarkSync.status().then(s=>!s.busy)');
     await route('/settings',"!!document.querySelector('#quark')");
-    await waitFor("[...document.querySelectorAll('#quark button')].some(b=>b.textContent==='确认导入第2季并关联' && !b.disabled)");
-    await js("[...document.querySelectorAll('#quark button')].find(b=>b.textContent==='确认导入第2季并关联').click()");
+    await waitFor(`!!${autoImportInput}`);
+    await js(`${autoImportInput}.click();`);
+    await js("[...document.querySelectorAll('#quark button')].find(b=>b.textContent==='保存同步选项').click()");
+    await waitFor("window.cinema.quarkSync.status().then(s=>s.source.autoImport)");
+    cloudFixture.addSeasons();
+    await js("[...document.querySelectorAll('#quark button')].find(b=>b.textContent==='读取增量并匹配').click()");
+    await waitFor("window.cinema.quarkSync.status().then(s=>!s.busy && s.groups.some(g=>g.season===2 && g.film))");
+    await waitFor("document.querySelector('.quark-sync-panel > details')?.textContent.includes('暗黑 · 第2季')");
+    await js("document.querySelector('.quark-sync-panel > details').open=true");
+    await js("[...document.querySelectorAll('.quark-sync-panel > details button')].find(b=>b.parentElement.textContent.includes('暗黑 · 第2季')).click()");
+    await waitFor("window.cinema.quarkSync.status().then(s=>s.groups.some(g=>g.season===2 && !g.film))");
+    await waitFor("[...document.querySelectorAll('.quark-match-group')].some(g=>g.textContent.includes('第 2 季') && [...g.querySelectorAll('button')].some(b=>b.textContent==='重新匹配'&&!b.disabled))");
+    await js("[...document.querySelectorAll('.quark-match-group')].filter(g=>g.textContent.includes('第 2 季')).flatMap(g=>[...g.querySelectorAll('button')]).find(b=>b.textContent==='重新匹配').click()");
     await waitFor("window.cinema.quarkSync.status().then(s=>s.groups.some(g=>g.season===2 && g.film))");
+    checks.push('smart mode automatically admits a new season and UI history supports scoped undo and rematch');
     await waitFor("[...document.querySelectorAll('#quark button')].some(b=>b.textContent==='手动创建第3季并关联' && !b.disabled)");
     await js("[...document.querySelectorAll('#quark button')].find(b=>b.textContent==='手动创建第3季并关联').click()");
     await waitFor("window.cinema.quarkSync.status().then(s=>s.groups.some(g=>g.season===3 && g.film))");
@@ -599,7 +673,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     assert.equal((await js(`window.cinema.library.detail(${JSON.stringify(tv.id)})`)).film.series.franchise.title,'关联剧集与衍生电影（系列）');
     await js("[...document.querySelectorAll('.series-folder-card')].find(b=>b.textContent.includes('关联剧集与衍生电影')).click()");
     await waitFor("document.querySelectorAll('.poster-title').length===3");await shot('26-universe-contents');
-    await js("[...document.querySelectorAll('[aria-label=影视库视图] button')].find(b=>b.textContent.trim()==='海报墙').click()");
+    await js("[...document.querySelectorAll('[aria-label=影视库视图] button')].find(b=>b.textContent.trim()==='逐季').click()");
     await route('/settings',"!!document.querySelector('#updates')");assert.equal((await js('window.cinema.updates.status()')).preferences.automatic,true);
     assert.equal((await js('window.cinema.updates.status()')).preferences.mirror,'auto');
     const timedOut=await js('window.cinema.updates.check()');assert.equal(timedOut.phase,'error');assert.ok(timedOut.error.includes('检查更新连接超时'),timedOut.error);
@@ -726,6 +800,58 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
   await route('/', "!!document.querySelector('.hero-empty-title')");
   assert.equal(await js("document.querySelectorAll('.rail-item').length"), 0);
   await shot('10-home-empty');
+  if (fixtureArtwork) {
+    const {db}=openLibraryDatabase(join(profile,'library.db'));
+    const repo=new LibraryRepository(db),images=compositionImages(profile);
+    const ids=await seedComposition(new LibraryService({repo,images}),images);
+    db.close();
+    win.webContents.reload();
+    await route('/',"document.querySelector('.hero-title')?.textContent==='沙丘 2'");
+    await waitFor("document.querySelector('.rail-item[aria-current=true] img')?.naturalWidth > 0");
+    const rail = await js(`window.cinema.library.home().then(({recent}) => recent.map(({film}) => film.title))`);
+    assert.equal(rail.length, 12);
+    assert.equal(rail.filter((title: string) => title.startsWith('绝命毒师')).length, 3);
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.home-curation h2'),heading=>heading.textContent)"), ['专题', '想看']);
+    for(const [width,height] of [[1440,900],[1920,1080],[1024,680]]){
+      await shot(`composition-home-${width}`,width,height);
+      const home = await js(`({
+        stage: document.querySelector('.hero-stage').getBoundingClientRect().bottom,
+        rail: document.querySelector('.focus-rail-wrap').getBoundingClientRect().top,
+        title: document.querySelector('.hero-title').getBoundingClientRect().top,
+        curation: document.querySelector('.home-curation').getBoundingClientRect().top,
+      })`);
+      assert.ok(home.rail < home.title && home.title < home.stage && home.stage >= height - 1,
+        'the recent rail and focused title share the original full-window stage');
+      assert.ok(home.curation >= home.stage - 1, 'collections and watchlist follow the stage');
+    }
+    win.setContentSize(1440,900);
+    await route('/library',"!!document.querySelector('.editorial-library')");
+    await js("document.querySelector('.library-view-switch button:first-of-type').click()");
+    await waitFor("document.querySelectorAll('.work-card').length===2");
+    for(const [width,height] of [[1440,900],[1920,1080],[1024,680]])await shot(`composition-library-${width}`,width,height);
+    win.setContentSize(1440,900);
+    await js("document.querySelector('.work-card').focus();document.querySelector('.work-card').click()");
+    await waitFor("!!document.querySelector('.folder-breadcrumb')&&document.querySelectorAll('a.poster-card').length===3");
+    await shot('composition-work-seasons');
+    await js("document.querySelector('.folder-breadcrumb button').click()");
+    await waitFor("document.activeElement?.matches('button.work-card')");
+    await js("document.querySelector('[aria-controls=library-filters]').click()");
+    await waitFor("document.querySelector('.library-filter-panel select')===document.activeElement");
+    await shot('composition-filter');
+    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+    win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+    await waitFor("document.activeElement?.matches('[aria-controls=library-filters]')");
+    await route(`/film/${ids.dune2}`,"document.querySelector('.film-title')?.textContent==='沙丘 2'");
+    await waitFor("document.querySelector('.feature-logo')?.naturalWidth > 0 && !!document.querySelector('.credit-strip')");
+    await waitFor("!!document.querySelector('.film-related-link')");
+    for(const [width,height] of [[1440,900],[1920,1080],[1024,680]])await shot(`composition-detail-${width}`,width,height);
+    win.setContentSize(1440,900);
+    await route(`/film/${ids.breaking1}`,"!!document.querySelector('.film-episode-list')");
+    await waitFor("document.querySelectorAll('.film-season-links .chip').length===3");
+    await js("document.getElementById('seasons').scrollIntoView({block:'start',behavior:'instant'})");
+    await shot('composition-detail-seasons');
+    checks.push('original full-window home and recent-season order, grouped library and detail with cached TMDB logos, resource facts, focus restoration, anchored filters and credits');
+  }
   assert.deepEqual(errors, []);
   writeFileSync(join(output, 'report.json'), JSON.stringify({ platform:process.platform, headless:process.argv.includes('--headless'), sandboxDisabled:process.argv.includes('--no-sandbox'), artworkDir, quarkFixture, quarkSyncFixture, actualAccountVerified:false, checks, errors, geometry }, null, 2));
   console.log('[desktop-smoke] PASS', JSON.stringify({ output, checks }));

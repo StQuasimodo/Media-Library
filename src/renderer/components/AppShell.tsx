@@ -5,7 +5,7 @@ import { browseMemory } from '../lib/browseMemory';
 import { GlassLayers } from './Glass';
 import { Icon } from './icons';
 import { NAV_ITEMS } from './navigation';
-import { prefersReducedMotion } from '../lib/motion';
+import { motionTiming, prefersReducedMotion } from '../lib/motion';
 
 export function AppShell({
   onOpenPalette,
@@ -26,7 +26,8 @@ export function AppShell({
   const title = resolveTitle(location.pathname);
   const homeMode = location.pathname === '/';
   const filmMode = location.pathname.startsWith('/film/');
-  const immersive = homeMode || filmMode || location.pathname.startsWith('/collections/');
+  const libraryMode = location.pathname === '/library';
+  const immersive = homeMode || filmMode || libraryMode || location.pathname.startsWith('/collections/');
   const material = immersive && !pageScrolled ? 'clear' : 'lightweight';
 
   // POP returns wait for asynchronously loaded cards, then restore location and focus.
@@ -73,14 +74,10 @@ export function AppShell({
       cursor.style.opacity = '1';
       cursor.dataset.ready = 'true';
       if (animate) {
-        const style = getComputedStyle(nav);
-        const time = style.getPropertyValue('--dur-navigation').trim();
-        // Chromium may serialize the 300ms token as .3s.
-        const duration = parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
         cursorAnimation.current = cursor.animate([
           { transform: `translate3d(${previousLeft}px, -50%, 0) scaleX(${previous.width / target.width})` },
           { transform: `translate3d(${target.left}px, -50%, 0) scaleX(1)` },
-        ], { duration: Number.isFinite(duration) ? duration : 300, easing: style.getPropertyValue('--ease').trim() });
+        ], motionTiming(nav, '--dur-navigation', 300));
       }
     };
     const schedule = () => { if (live && !frame) frame = requestAnimationFrame(place); };
@@ -107,7 +104,7 @@ export function AppShell({
   useEffect(() => { document.title = `${title} · My Cinema`; }, [title]);
 
   return (
-    <div className="app-shell" data-immersive={immersive} data-home={homeMode} data-scrolled={pageScrolled}>
+    <div className="app-shell" data-immersive={immersive} data-home={homeMode} data-library={libraryMode} data-scrolled={pageScrolled}>
       <div className="main">
         <header className="topbar">
           <NavLink to="/" className="cinema-brand" aria-label="My Cinema 首页">

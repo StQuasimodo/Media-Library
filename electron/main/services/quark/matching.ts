@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MetadataSearchResult } from '../../../../src/shared/types';
-import type { QuarkMatchCandidate, QuarkMatchQuery } from '../../../../src/shared/quarkSync';
+import type { QuarkMatchCandidate, QuarkMatchMode, QuarkMatchQuery } from '../../../../src/shared/quarkSync';
+import policy from '../../../../src/shared/data/quark-match-policy.json';
 
 export const normalTitle = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 export function groupIdentity(query: QuarkMatchQuery, season: number | null = null) {
@@ -9,53 +10,64 @@ export function groupIdentity(query: QuarkMatchQuery, season: number | null = nu
   if (season !== null) identity.push(season);
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
-function bigramDice(a: string, b: string): number {
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  if (a.length < 2 || b.length < 2) return 0;
-  const counts = new Map<string, number>();
-  for (let i = 0; i < a.length - 1; i++) {
-    const gram = a.slice(i, i + 2);
-    counts.set(gram, (counts.get(gram) ?? 0) + 1);
-  }
-  let shared = 0;
-  for (let i = 0; i < b.length - 1; i++) {
-    const gram = b.slice(i, i + 2);
-    const remaining = counts.get(gram) ?? 0;
-    if (remaining > 0) {
-      shared++;
-      counts.set(gram, remaining - 1);
-    }
-  }
-  return (2 * shared) / (a.length - 1 + (b.length - 1));
+export interface MatchEvidence {
+  season?: number | null;
+  episode?: number | null;
+  directoryTitle?: string | null;
+  mode?: QuarkMatchMode;
 }
 
-function titleScore(queryNorm: string, candidateNorm: string): number {
-  if (!queryNorm || !candidateNorm) return 0;
-  if (queryNorm === candidateNorm) return 100;
-  if (candidateNorm.startsWith(queryNorm) || queryNorm.startsWith(candidateNorm)) return 55;
-  if (candidateNorm.includes(queryNorm) || queryNorm.includes(candidateNorm)) return 40;
-  return Math.round(bigramDice(queryNorm, candidateNorm) * 35);
+function bigrams(value: string): Set<string> {
+  const chars = Array.from(value);
+  return new Set(chars.slice(1).map((char, index) => chars[index] + char));
 }
 
-export function rankMatches(results: MetadataSearchResult[], query: QuarkMatchQuery): QuarkMatchCandidate[] {
+export function rankMatches(results: MetadataSearchResult[], query: QuarkMatchQuery, evidence: MatchEvidence = {}): QuarkMatchCandidate[] {
   const seen = new Set<string>();
-  const queryNorm = normalTitle(query.title);
-  const ranked = results.filter(result => {
+  const title = normalTitle(query.title);
+  const folder = normalTitle(evidence.directoryTitle ?? '');
+  const tokens = bigrams(title);
+  const mode = evidence.mode ?? 'smart';
+  const ranked = results.flatMap(result => {
     const identity = `${result.mediaType}:${result.externalId}`;
-    if (seen.has(identity) || (query.mediaType !== 'all' && query.mediaType !== result.mediaType)) return false;
-    seen.add(identity); return true;
-  }).map(result => {
-    const mainNorm = normalTitle(result.title);
-    const origNorm = result.originalTitle ? normalTitle(result.originalTitle) : '';
-    const exact = queryNorm === mainNorm || Boolean(origNorm && queryNorm === origNorm);
-    const bestTitle = exact ? 100 : Math.max(titleScore(queryNorm, mainNorm), origNorm ? titleScore(queryNorm, origNorm) : 0);
-    const exactYear = query.year !== null && query.year === result.year;
-    const nearYear = !exactYear && query.year !== null && result.year !== null && Math.abs(query.year - result.year) === 1;
-    const popularityTie = Math.min(Math.max(result.popularity ?? 0, 0), 500) / 1000;
-    const score = bestTitle + (exactYear ? 25 : nearYear ? 12 : 0) + popularityTie;
-    return { result, high: exact && exactYear, score };
-  }).sort((a, b) => b.score - a.score);
-  const unique = ranked.filter(result => result.high).length === 1;
-  return ranked.slice(0, 20).map(({ result, high }) => ({ ...result, confidence: high && unique ? 'high' : 'review' }));
+    if (seen.has(identity) || (query.mediaType !== 'all' && query.mediaType !== result.mediaType)) return [];
+    seen.add(identity);
+    const main = [result.title, result.originalTitle ?? ''].map(normalTitle);
+    const aliases = (result.aliases ?? []).map(normalTitle).filter(Boolean);
+    const names = [...main, ...aliases].filter(Boolean);
+    const primary = title.length >= 2 && main.includes(title);
+    const alias = !primary && title.length >= 2 && aliases.includes(title);
+    const exact = primary || alias;
+    const year = query.year != null && query.year === result.year;
+    const season = result.mediaType === 'tv' && evidence.season != null;
+    const wrongYear = query.year != null && result.year != null && !year && !season;
+    const nearYear = wrongYear && Math.abs(query.year! - result.year!) === 1;
+    const directory = folder.length >= 2 && names.includes(folder);
+    const type = query.mediaType !== 'all';
+    const fuzzy = exact ? 0 : Math.max(0, ...names.map(name => {
+      const other = bigrams(name);
+      const common = [...tokens].filter(token => other.has(token)).length;
+      return common ? Math.round(96 * common / (tokens.size + other.size)) : 0;
+    }));
+    const score = (primary ? 76 : alias ? 72 : fuzzy) + (year ? 22 : nearYear ? -8 : wrongYear ? -32 : 0)
+      + Number(type) * 8 + Number(season) * 14 + Number(directory) * 10;
+    const strong = exact && !wrongYear && !(result.mediaType === 'tv' && evidence.episode != null && !season)
+      && !(/^[a-z0-9]{1,2}$/.test(title) && !year)
+      && (mode !== 'cautious' || year || directory && type);
+    const reasons = [primary ? '片名或原名一致' : alias ? '别名一致' : '片名待核对'];
+    if (year) reasons.push('年份一致');
+    if (wrongYear) reasons.push('年份冲突');
+    if (directory) reasons.push('目录一致');
+    if (type) reasons.push('类型一致');
+    if (season) reasons.push('有明确季号');
+    else if (result.mediaType === 'tv' && evidence.episode != null) reasons.push('季号不明');
+    return [{ result, strong, score, reason: reasons.join(' · ') }];
+  }).sort((a,b) => b.score - a.score);
+  const { score: threshold, margin } = policy[mode];
+  return ranked.slice(0,20).map(({result,strong,score,reason}, index) => {
+    const gap = ranked[1] ? score - ranked[1].score : Infinity;
+    const high = index === 0 && strong && score >= threshold && gap >= margin;
+    return { ...result, score, confidence: high ? 'high' : 'review',
+      reason: index === 0 && gap < margin ? `${reason} · 候选分差小` : reason };
+  });
 }

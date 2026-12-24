@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+    <title>电视登录布局测试</title>
+    <style>
+        body { margin: 0; background: #ebeff7; font: 20px sans-serif; }
+        #responsive { min-width: 1440px; }
+        .first-screen { display: flex; width: 1440px; height: 470px; margin: 16px auto; }
+        .left { flex: 0 0 1020px; background: #d8e5fb; }
+        .right { flex: 0 0 400px; }
+        .LoginComponent--modal--fixture { width: 400px; height: 440px; margin: 0; background: white; text-align: center; }
+        h2 { margin: 0; padding: 36px 0 22px; }
+        .qrcode-display { width: 180px; height: 180px; margin: 0 auto; border: 8px solid white; }
+        #wide-fallback { display: none; width: 3000px; height: 880px; }
+    </style>
+</head>
+<body data-fixture="quark-login">
+    <div id="responsive">
+        <header>受控桌面页面</header>
+        <div class="first-screen">
+            <div class="left">左栏宣传区域</div>
+            <div class="right" id="login-container"></div>
+        </div>
+    </div>
+    <div id="wide-fallback">通用宽页面</div>
+    <script>
+        window.fixtureVisits = Number(sessionStorage.getItem('fixtureVisits') || '0') + 1;
+        sessionStorage.setItem('fixtureVisits', String(window.fixtureVisits));
+        if (location.pathname === '/tv-layout-unknown') {
+            document.body.removeChild(document.getElementById('responsive'));
+            document.getElementById('wide-fallback').style.display = 'block';
+        } else {
+            setTimeout(function () {
+                document.getElementById('login-container').innerHTML =
+                    '<div class="LoginComponent--modal--fixture"><h2>扫码布局测试</h2>' +
+                    '<div class="scan-area"><canvas class="qrcode-display" width="180" height="180"></canvas></div>' +
+                    '<p>仅测试图案</p></div>';
+                // A synthetic checkerboard has no QR payload or authorization data.
+                var canvas = document.querySelector('canvas').getContext('2d');
+                for (var y = 0; y < 18; y++) for (var x = 0; x < 18; x++) {
+                    if ((x + y) % 2 === 0) canvas.fillRect(x * 10, y * 10, 10, 10);
+                }
+            }, 600);
+        }
+    </script>
+</body>
+</html>

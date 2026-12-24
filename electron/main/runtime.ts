@@ -151,7 +151,7 @@ export class AppRuntime {
       fetchImpl: this.options.fetchImpl,
       hosts: this.options.tmdbHosts,
     });
-    const metadata = new MetadataService(tmdb, repo, library);
+    const metadata = new MetadataService(tmdb, repo, library, this.images);
 
     this.core = { db, repo, library, metadata, tmdb, schemaVersion: SCHEMA_VERSION };
     // Access codes must never reach the log file, including in error text.

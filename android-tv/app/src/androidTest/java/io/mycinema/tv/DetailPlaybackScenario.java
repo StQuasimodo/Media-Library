@@ -3,6 +3,7 @@ package io.mycinema.tv;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.SystemClock;
@@ -27,6 +28,7 @@ final class DetailPlaybackScenario {
     private final Instrumentation test;
     private final Context context;
     private final Field controllerField;
+    private final Field sessionField;
     private MainActivity detail;
     private PlayerActivity player;
 
@@ -35,6 +37,8 @@ final class DetailPlaybackScenario {
         context=test.getTargetContext();
         controllerField=PlayerActivity.class.getDeclaredField("controller");
         controllerField.setAccessible(true);
+        sessionField=PlayerActivity.class.getDeclaredField("session");
+        sessionField.setAccessible(true);
     }
 
     private interface Condition {boolean met()throws Exception;}
@@ -78,6 +82,34 @@ final class DetailPlaybackScenario {
 
     private PlaybackController controller()throws Exception{
         return player==null?null:(PlaybackController)controllerField.get(player);
+    }
+
+    private PlaybackSession session()throws Exception{return (PlaybackSession)sessionField.get(player);}
+
+    private void tap(String label)throws Exception{
+        await(()->{
+            AccessibilityNodeInfo root=test.getUiAutomation().getRootInActiveWindow();
+            if(root==null)return false;
+            for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
+                CharSequence text=node.getText();
+                if(text==null||!node.isVisibleToUser()||!text.toString().equals(label)&&!text.toString().startsWith(label+" ·"))continue;
+                for(AccessibilityNodeInfo target=node;target!=null;target=target.getParent()){
+                    if(target.isClickable()&&target.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+                }
+            }
+            scrollForward(root);
+            return false;
+        },label);
+        test.waitForIdleSync();
+    }
+
+    private boolean scrollForward(AccessibilityNodeInfo node){
+        if(node.isScrollable()&&node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true;
+        for(int index=0;index<node.getChildCount();index++){
+            AccessibilityNodeInfo child=node.getChild(index);
+            if(child!=null&&scrollForward(child))return true;
+        }
+        return false;
     }
 
     private void selectPlayer(String expectedKey,String panel)throws Exception{
@@ -192,7 +224,7 @@ final class DetailPlaybackScenario {
                 key(KeyEvent.KEYCODE_DPAD_RIGHT);
                 check(focused().equals("字幕"),"subtitles follow audio");
                 selectPlayer(video.key(),PlayerActivity.OPEN_SUBTITLES);
-                await(()->visible("选择内嵌字幕")&&visible("选择同目录外挂字幕")&&visible("主副字幕"),
+                await(()->visible("选择内嵌字幕")&&visible("选择同目录外挂字幕")&&visible("副字幕"),
                     "subtitle entry exposes embedded, sidecar and dual subtitles");
                 key(KeyEvent.KEYCODE_BACK);
                 closePlayer();
@@ -212,17 +244,174 @@ final class DetailPlaybackScenario {
                 selectPlayer(video.key(),"");
                 await(()->controller()!=null&&controller().engine()!=null&&controller().engine().isPlaying(),
                     "episode card starts actual playback");
+                verifySegmentMarks(video.key());
+                verifyNextEpisode(catalog,video.key());
                 closePlayer();
                 await(()->focused().equals("第 1 集"),"player exit restores the exact episode");
             }finally{
                 closePlayer();
                 if(detail!=null)test.runOnMainSync(detail::finish);
+                PlaybackSegments marks=new PlaybackSegments(context,video.key(),"");
+                for(PlaybackSegments.Kind kind:PlaybackSegments.Kind.values())marks.clear(kind);
                 catalog.associate(video.key(),originalFilm);
                 catalog.progress(video.key(),originalPosition,180000);
                 library.remove(currentSeason);
                 library.remove(otherSeason);
             }
         }
+    }
+
+    private void seek(PlaybackSession current,long time)throws Exception{
+        test.runOnMainSync(()->check(current.seekTo(time),"seek to requested point"));
+        await(()->Math.abs(current.snapshot().position-time)<1200,"playhead reaches the selected point");
+    }
+
+    private void mark(String kind,String command)throws Exception{
+        await(player::hasWindowFocus,"player focus returns after editing");
+        key(KeyEvent.KEYCODE_MENU);
+        tap("片段标记");
+        tap(kind);
+        tap(command);
+    }
+
+    private void skipWithRemote(String label)throws Exception{
+        await(()->visible(label),"the current marked segment offers a skip");
+        test.runOnMainSync(()->player.findViewById(R.id.player_timeline).requestFocus());
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        View focused=player.getCurrentFocus();
+        check(focused!=null&&focused.getId()==R.id.player_skip_segment,"remote reaches the segment skip");
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+    }
+
+    private void verifyChapters(PlaybackSession current,String shotName)throws Exception{
+        seek(current,36_000);
+        key(KeyEvent.KEYCODE_MENU);
+        tap("章节");
+        await(()->visible("序幕 · 00:00")&&visible("第一幕 · 00:32 · 当前章节")&&visible("尾声 · 02:35"),
+            "embedded chapters show names, timestamps and the current chapter");
+        screenshot(shotName);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        await(()->player.hasWindowFocus()&&Math.abs(current.snapshot().position-90_000)<1200&&current.paused(),
+            "remote starts on the current chapter, jumps to the next chapter and preserves pause");
+    }
+
+    private void verifySegmentMarks(String key)throws Exception{
+        PlaybackSession current=session();
+        key(KeyEvent.KEYCODE_MEDIA_PAUSE);
+        await(()->current.snapshot().state==PlaybackController.State.PAUSED,"pauses to mark exact positions");
+        check(!visible("跳过片头"),"unmarked playback offers no skip");
+        verifyChapters(current,"playback-chapters-libvlc");
+        seek(current,12_000);
+        mark("片头","标为起点");
+        seek(current,26_000);
+        mark("片头","标为终点");
+        seek(current,21_000);
+        mark("前情","标为起点");
+        seek(current,23_000);
+        mark("前情","标为终点");
+        await(()->visible("此区间与其他片段重叠"),"overlapping segment is rejected");
+        mark("前情","清除此段");
+        seek(current,150_000);
+        mark("片尾","标为起点");
+        mark("片尾","终点设为视频末尾");
+        long duration=current.snapshot().duration;
+        PlaybackSegments saved=new PlaybackSegments(context,key,"");
+        PlaybackSegments.Range intro=saved.range(PlaybackSegments.Kind.INTRO,duration);
+        check(intro.complete()&&Math.abs(intro.start-12_000)<1200&&Math.abs(intro.end-26_000)<1200,
+            "intro points restore from storage");
+        PlaybackSegments.Range credits=saved.range(PlaybackSegments.Kind.CREDITS,duration);
+        check(credits.complete()&&credits.end==duration,"credits end at the real duration");
+        check(saved.range(PlaybackSegments.Kind.RECAP,duration).start==PlaybackSegments.UNSET,"cleared recap has no points");
+        check(new PlaybackSegments(context,key,"other-version").active(15_000,duration)==null
+            &&new PlaybackSegments(context,key+"-second","").active(15_000,duration)==null
+            &&saved.active(15_000,duration+10_000)==null,"new resource, version and shifted timeline cannot reuse the intro");
+        seek(current,15_000);
+        await(()->visible("跳过片头"),"intro appears only inside the saved interval");
+        screenshot("playback-segment-skip");
+        skipWithRemote("跳过片头");
+        await(()->Math.abs(current.snapshot().position-intro.end)<1200&&current.paused()&&!visible("跳过片头"),
+            "LibVLC skip reaches the exact end and remains paused");
+        key(KeyEvent.KEYCODE_MEDIA_PLAY);
+        await(()->current.snapshot().state==PlaybackController.State.PLAYING,"resumes after marking");
+    }
+
+    private void seekToCredits(PlaybackSession current)throws Exception{
+        await(()->current.seekable()&&current.snapshot().duration>10_000,"episode is seekable");
+        test.runOnMainSync(()->check(current.seekTo(current.snapshot().duration-2000),"seek near real end of episode"));
+        await(()->current.snapshot().state==PlaybackController.State.ENDED,"episode reaches real end of file");
+    }
+
+    private void verifyNextEpisode(MediaCatalog catalog,String firstKey)throws Exception{
+        SharedPreferences settings=player.getPreferences(Context.MODE_PRIVATE);
+        boolean stored=settings.contains("autoNextEpisode"),previous=settings.getBoolean("autoNextEpisode",false);
+        settings.edit().remove("autoNextEpisode").commit();
+        try{
+            PlaybackController first=controller();
+            key(KeyEvent.KEYCODE_MENU);
+            await(()->visible("播放选项"),"playback options open");
+            for(int row=0;row<13;row++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(()->visible("开启 · 播完倒计时 8 秒")&&visible("关闭"),"autoplay is available from the remote");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(()->settings.getBoolean("autoNextEpisode",false)&&player.hasWindowFocus(),"viewer opts in");
+
+            seekToCredits(first);
+            await(()->visible("下一集 · 第 2 集")&&visible("取消连播"),"real EOF opens a cancellable countdown");
+            screenshot("next-episode-countdown");
+            key(KeyEvent.KEYCODE_BACK);
+            await(()->player.hasWindowFocus()&&!visible("取消连播"),"remote Back dismisses the countdown");
+            Thread.sleep(8200);
+            check(controller()==first&&first.snapshot().state==PlaybackController.State.ENDED&&catalog.position(firstKey)==0,
+                "cancelled countdown stays on the finished episode and preserves completion");
+
+            test.runOnMainSync(first::reconnect);
+            await(()->first.engine()!=null&&first.engine().isPlaying(),"finished episode can be replayed");
+            seekToCredits(first);
+            await(()->visible("下一集 · 第 2 集"),"replay offers the next episode again");
+            await(()->controller()!=null&&controller()!=first&&controller().engine()!=null
+                &&controller().engine().isPlaying()&&visible("第 2 集"),"countdown opens the next real resource in the same player");
+            PlaybackController second=controller();
+            seekToCredits(second);
+            test.waitForIdleSync();
+            check(!visible("取消连播")&&controller()==second,"a gap before episode 10 stops autoplay");
+            verifyMpvContinuation(firstKey);
+        }finally{
+            SharedPreferences.Editor edit=settings.edit();
+            if(stored)edit.putBoolean("autoNextEpisode",previous);else edit.remove("autoNextEpisode");
+            edit.commit();
+        }
+    }
+
+    private void verifyMpvContinuation(String firstKey)throws Exception{
+        key(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+        await(()->controller()!=null&&controller().snapshot().state==PlaybackController.State.PLAYING
+            &&visible("第 1 集"),"returns to the first episode");
+        key(KeyEvent.KEYCODE_MENU);
+        tap("双字幕播放");
+        await(()->session() instanceof MpvPlayback&&session().snapshot().state==PlaybackController.State.PLAYING
+            &&session().seekable(),"first episode is playing in mpv");
+        await(()->visible("选择副字幕"),"engine switch opens the existing subtitle picker");
+        key(KeyEvent.KEYCODE_BACK);
+        await(player::hasWindowFocus,"returns to playback from the subtitle picker");
+        PlaybackSession first=session();
+        key(KeyEvent.KEYCODE_MEDIA_PAUSE);
+        await(()->first.paused()&&first.snapshot().state==PlaybackController.State.PAUSED,"mpv pauses for the intro check");
+        verifyChapters(first,"playback-chapters-mpv");
+        seek(first,15_000);
+        skipWithRemote("跳过片头");
+        PlaybackSegments marks=new PlaybackSegments(context,firstKey,"");
+        long introEnd=marks.range(PlaybackSegments.Kind.INTRO,first.snapshot().duration).end;
+        await(()->Math.abs(first.snapshot().position-introEnd)<1200&&first.paused(),"mpv restores the same marks and preserves pause");
+        seek(first,155_000);
+        skipWithRemote("跳过片尾");
+        key(KeyEvent.KEYCODE_MEDIA_PLAY);
+        await(()->first.snapshot().state==PlaybackController.State.ENDED&&visible("下一集 · 第 2 集"),
+            "mpv reaches actual EOF after skipping the credits");
+        tap("立即播放");
+        await(()->session() instanceof MpvPlayback&&session()!=first&&session().snapshot().state==PlaybackController.State.PLAYING
+            &&visible("第 2 集")&&!visible("跳过片头"),"mpv opens the next resource without reusing the first episode's marks");
     }
 
     private void verifyFirstScreen(){

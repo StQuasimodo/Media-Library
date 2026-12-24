@@ -90,6 +90,14 @@ final class DetailPlayback {
 
     Episode episode(Resource resource){return resource==null?null:byResource.get(resource.key);}
 
+    Episode nextContinuousEpisode(Resource resource){
+        Episode current=episode(resource);
+        int index=episodes.indexOf(current);
+        if(index<0||index+1>=episodes.size())return null;
+        Episode next=episodes.get(index+1);
+        return next.season==current.season&&next.number==current.number+1?next:null;
+    }
+
     Resource initial(String previousKey){
         for(Resource resource:files)if(resource.key.equals(previousKey))return resource;
         if(!episodes.isEmpty()){

@@ -42,7 +42,7 @@ SUBTITLE_FILES = {
     'subtitle-second-b': ('附加B.srt', b'1\n00:00:00,000 --> 00:02:55,000\nSECONDARY SIDECAR TEST\n'),
     'subtitle-external': (DAV_VIDEO_NAME[:-4]+'.srt', b'1\n00:00:00,000 --> 00:02:55,000\nEXTERNAL WEBDAV SUBTITLE\n'),
 }
-LOAD_FILES = {'load-1080-moderate': 'load-1080-moderate.mp4', 'load-720': 'load-720.mp4', 'load-1080': 'load-1080.mp4', 'load-4k': 'load-4k.mp4', 'load-1080-hevc': 'load-1080-hevc.mp4'}
+LOAD_FILES = {'load-1080-moderate': 'load-1080-moderate.mp4', 'load-720': 'load-720.mp4', 'load-1080': 'load-1080.mp4', 'load-4k': 'load-4k.mp4', 'load-4k-light': 'load-4k-light.mp4', 'load-1080-hevc': 'load-1080-hevc.mp4'}
 
 
 def png(color, width=160, height=240):
@@ -61,7 +61,7 @@ def prepare(root):
     for command in commands:
         subprocess.run(command, check=True, capture_output=True)
     ext = root / 'extensions.cnf'
-    ext.write_text('subjectAltName=DNS:api.tmdb.org,DNS:api.themoviedb.org,DNS:image.tmdb.org,DNS:drive-pc.quark.cn,DNS:drive.quark.cn\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n')
+    ext.write_text('subjectAltName=DNS:api.tmdb.org,DNS:api.themoviedb.org,DNS:image.tmdb.org,DNS:drive-pc.quark.cn,DNS:drive.quark.cn,DNS:pan.quark.cn\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n')
     subprocess.run(['openssl', 'x509', '-req', '-in', str(root / 'server.csr'), '-CA', str(root / 'ca.pem'), '-CAkey', str(root / 'ca.key'), '-CAcreateserial', '-days', '2', '-sha256', '-extfile', str(ext), '-out', str(root / 'server.pem')], check=True, capture_output=True)
     for name in ['ca.key', 'server.key']:
         (root / name).chmod(0o600)
@@ -96,10 +96,10 @@ def serve(root, log):
         def log_message(self, *_args):
             pass  # Do not log query strings or authorization headers.
 
-        def reply(self, payload, status=200):
+        def reply(self, payload, status=200, content_type=None):
             body = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(status)
-            self.send_header('Content-Type', 'image/png' if isinstance(payload, bytes) else 'application/json; charset=utf-8')
+            self.send_header('Content-Type', content_type or ('image/png' if isinstance(payload, bytes) else 'application/json; charset=utf-8'))
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -166,6 +166,9 @@ def serve(root, log):
                     return
                 if state.get('subtitles') and len(fids)==1 and fids[0] in SUBTITLE_FILES:
                     self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/'+fids[0]}]})
+                    return
+                if state.get('autoplay') and fids == ['movie-file-second']:
+                    self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/movie.mp4'}]})
                     return
                 if state['mode'].startswith('scan_') and fids == ['scan-matrix']:
                     self.reply({'status':200,'code':0,'data':[{'download_url':'https://drive-pc.quark.cn/stream/movie.mp4'}]})
@@ -354,13 +357,13 @@ def serve(root, log):
                 start=int(match[1]);end=min(int(match[2]) if match[2] else end,end)
                 if start>end:
                     self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.send_header('Content-Length','0');self.end_headers();return
-            if load_source and name=='load-1080.mp4' and fault=='resume_early_delay':
+            if load_source and name=='load-1080.mp4' and fault in ('resume_early_delay','resume_trace'):
                 with lock:
                     if len(state['resumeRanges'])<32:
                         state['resumeRanges'].append([start,end])
                 # The MP4 header is accessible, but opening sequentially past the first
                 # 4 MiB stalls. The 12-second seek target lies past 20 MiB.
-                if 4*1024*1024<=start<20*1024*1024:
+                if fault=='resume_early_delay' and 4*1024*1024<=start<20*1024*1024:
                     time.sleep(8)
             shared_link = load_source and state['mode'] == 'load_shared_link'
             if load_source and state['mode'] in ('load_delayed','load_outage') and start>=4*1024*1024:
@@ -428,7 +431,7 @@ def serve(root, log):
                     state['cloudMode']=cloud
                     mode = query.get('mode', [state['mode']])[0]
                     fault=query.get('fault',['none'])[0]
-                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400','resume_early_delay']:
+                    if mode not in ['normal', 'offline', 'season3', 'rate_limit', 'images_fail', 'bridge_tree','scan_initial','scan_changed','scan_partial','load_clean','load_delayed','load_outage','load_shared_link'] or fault not in ['none','drop_expire','drop_always','bad_resume','bounded_only','expire_concurrent','slow_download','wrong_initial','slow_list','slow_dav','cloud_expire','cloud_expire_pair','cloud_drop_expire','cloud_slow_manifest','redirect_stream','deny_download','deny_stream','download_compat','download_both_400','download_auth_400','resume_early_delay','resume_trace']:
                         self.reply({'error': 'invalid fixture mode'}, 400)
                         return
                     target=None
@@ -446,6 +449,7 @@ def serve(root, log):
                     with lock:
                         state['mode'] = mode
                         if 'subtitles' in query:state['subtitles']=query['subtitles']==['on']
+                        if 'autoplay' in query:state['autoplay']=query['autoplay']==['on']
                         state['fault']=fault
                         state['drops']=0
                         state['expiredLease']=state['downloads'] if fault=='expire_concurrent' else -1
@@ -464,6 +468,18 @@ def serve(root, log):
                 return
             if uri.path.startswith('/cloud/'):
                 self.cloud_media(uri, self.command=='HEAD')
+                return
+            if self.headers.get('Host') == 'pan.quark.cn':
+                if uri.path == '/list':
+                    self.send_response(302)
+                    self.send_header('Location', '/')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                elif uri.path in ('/', '/tv-layout-unknown'):
+                    fixture = Path(__file__).with_name('tv-login-fixture.html').read_bytes()
+                    self.reply(fixture, content_type='text/html; charset=utf-8')
+                else:
+                    self.reply({},404)
                 return
             if uri.path.startswith('/stream/') or uri.path.startswith('/dav/') or uri.path.startswith('/public-dav/') or uri.path == '/cdn/movie.mp4':
                 self.media(uri)
@@ -486,6 +502,8 @@ def serve(root, log):
                         elif parent=='tv-root':rows=[{'fid':'season2','file_name':'第2季 #目录','file':False}]
                         elif parent=='season2':
                             rows=[{'fid':'movie-file','file_name':QUARK_VIDEO_NAME,'file':True,'size':(root/'sample.mp4').stat().st_size}]
+                            if state.get('autoplay'):
+                                rows.append({'fid':'movie-file-second','file_name':'Breaking.Bad.S02E02-720p.mkv','file':True,'size':(root/'sample.mp4').stat().st_size})
                             if state.get('subtitles'):
                                 rows.extend({'fid':fid,'file_name':name,'file':True,'size':len(data)}
                                             for fid,(name,data) in SUBTITLE_FILES.items() if fid!='subtitle-external')
@@ -551,7 +569,12 @@ def serve(root, log):
                 self.reply({'posters': [
                     {'file_path': '/traditional-poster.png', 'iso_639_1': 'zh', 'width': 1000, 'height': 1500},
                     {'file_path': poster, 'iso_639_1': 'en', 'width': 1000, 'height': 1500}],
-                    **({} if n is not None else {'backdrops': [{'file_path': f'/s{i}-promo.png', 'iso_639_1': 'en', 'width': 1920, 'height': 1080} for i in [1, 2, 3]]})})
+                    **({} if n is not None else {
+                        'backdrops': [{'file_path': f'/s{i}-promo.png', 'iso_639_1': 'en', 'width': 1920, 'height': 1080} for i in [1, 2, 3]],
+                        'logos': [{'file_path': '/title-logo.png', 'iso_639_1': 'en', 'width': 960, 'height': 360}]})})
+            elif path.endswith('/credits'):
+                self.reply({'crew': [{'id': 11, 'name': '验收导演', 'job': 'Director'}],
+                            'cast': [{'id': 12, 'name': '验收演员', 'character': '角色'}]})
             elif path == '/configuration':
                 self.reply({'images': {'secure_base_url': 'https://image.tmdb.org/t/p/'}})
             elif path in ('/tv/60574', '/movie/900001'):
@@ -569,7 +592,7 @@ def serve(root, log):
                 if mode == 'season3' and n == 3:
                     self.reply({}, 503)
                 else:
-                    self.reply({'season_number': n, 'air_date': f'{2007+n}-01-20', 'overview': f'独立第{n}季资料', 'poster_path': f'/s{n}-poster.png', 'episodes': [{'runtime': 48, 'still_path': f'/s{n}-still.png'}]})
+                    self.reply({'season_number': n, 'air_date': f'{2007+n}-01-20', 'overview': f'独立第{n}季资料', 'poster_path': f'/s{n}-poster.png', 'episodes': [{'episode_number': 1, 'name': f'第{n}季试播集', 'overview': '受控分集简介', 'runtime': 48, 'still_path': f'/s{n}-still.png'}]})
             elif path == '/movie/603':
                 self.reply(movie)
             else:

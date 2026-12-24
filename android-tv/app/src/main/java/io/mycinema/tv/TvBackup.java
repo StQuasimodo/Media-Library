@@ -144,6 +144,8 @@ final class TvBackup {
                         db.delete(MEDIA+".scan_files",null,null);
                         db.delete(MEDIA+".scan_groups",null,null);
                         db.delete(MEDIA+".scan_history",null,null);
+                        db.delete(MEDIA+".scan_match_memory",null,null);
+                        db.delete(MEDIA+".scan_match_history",null,null);
                     }
                 }
                 if(cloud!=null)restoreCloud(db,cloud);check();db.setTransactionSuccessful();

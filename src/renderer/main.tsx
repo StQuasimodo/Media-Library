@@ -13,6 +13,7 @@ import './styles/gallery.css';
 import './styles/home.css';
 import './styles/glass.css';
 import './styles/cinema.css';
+import './styles/composition.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container missing');

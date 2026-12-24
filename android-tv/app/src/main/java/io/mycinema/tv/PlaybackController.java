@@ -5,10 +5,10 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
-import java.io.Closeable;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,8 +21,11 @@ import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
 import org.videolan.libvlc.interfaces.IMedia;
 
+import static io.mycinema.tv.PlaybackTracks.Slot;
+import static io.mycinema.tv.PlaybackTracks.Track;
+
 /** Owns a single decoder session. The Activity renders state and handles remote focus only. */
-final class PlaybackController implements Closeable {
+final class PlaybackController implements PlaybackSession {
     enum State {STOPPED,CONNECTING,BUFFERING,PLAYING,PAUSED,ENDED,ERROR}
     static final class Snapshot {
         final State state;final long position,duration;final float buffered;final String message;
@@ -59,6 +62,8 @@ final class PlaybackController implements Closeable {
     private String subtitleId="";
     private boolean subtitleChecked, preferExternal=true, subtitlesOff;
     private SubtitleResumeOptions subtitleResumeOptions;
+    private PlaybackTrackPreferences trackPreferences;
+    private SubtitleTiming subtitleTiming;
     private LibVLC vlc;private volatile MediaPlayer player;private VLCVideoLayout video;
     private PausedRestore pausedRestore;
     private int generation,ticks,loginAttempts;private long position,duration,restoreAt=-1;
@@ -74,10 +79,31 @@ final class PlaybackController implements Closeable {
     private int cacheMs=3000;
     private long lastBufferStart;
     private double measuredMbps;
+    private final PlaybackHealth health=new PlaybackHealth();
+
+    @Override public boolean paused(){return wantPaused;}
+    @Override public boolean seekable(){return player!=null&&restoreAt<0&&!restoreFailed&&player.isSeekable();}
+    @Override public PlaybackHealth.Cause health(){return health.cause();}
+
+    private void observeHealth(){
+        StreamMetrics.Snapshot stream=streamSnapshot();
+        double bitrate=originalAverageMbps();
+        if(bitrate<=0)bitrate=file.optLong("_cloudBitrate")/1_000_000.0;
+        long shown=-1,lost=-1;
+        IMedia media=player.getMedia();
+        if(media!=null)try{
+            IMedia.Stats stats=media.getStats();
+            if(stats!=null){shown=stats.displayedPictures;lost=stats.lostPictures;}
+        }finally{media.release();}
+        // VLC caching percentage is a target completion estimate rather than measured bytes ahead.
+        health.sample(state==State.BUFFERING,state==State.PLAYING&&!wantPaused,bufferingMs(),
+            stream==null?0:stream.downloadMbps(),bitrate,PlaybackHealth.upstreamWait(stream),
+            stream==null?0:stream.downloadIdleMs,0,shown,lost);
+    }
     private volatile Snapshot snapshot=new Snapshot(State.STOPPED,0,0,0,"");
 
     PlaybackController(Context context,JSONObject file,Listener listener){this.context=context.getApplicationContext();this.file=Json.copy(file);this.listener=listener;}
-    Snapshot snapshot(){return snapshot;}
+    @Override public Snapshot snapshot(){return snapshot;}
     MediaPlayer engine(){return player;}
     private boolean current(int session,MediaPlayer engine){return session==generation&&engine==player&&!disposed;}
     private void publish(){snapshot=new Snapshot(state,position,duration,buffered,message);listener.changed(snapshot);}
@@ -93,18 +119,18 @@ final class PlaybackController implements Closeable {
         this.state=state;this.message=message;publish();
     }
     int bufferEpisodes(){return bufferEpisodes;}
-    long bufferingMs(){return android.os.SystemClock.elapsedRealtime()-lastBufferStart;}
+    @Override public long bufferingMs(){return android.os.SystemClock.elapsedRealtime()-lastBufferStart;}
     double originalAverageMbps(){
         long bytes=file.optLong("size",0);
         return duration>0&&bytes>0&&Json.text(file,"_cloudVariant").isEmpty()?bytes*8.0/(duration*1000.0):0;
     }
-    long estimatedBufferAheadMs(){return (long)(cacheMs*Math.max(0,Math.min(buffered,100))/100);}
+    @Override public long estimatedBufferAheadMs(){return (long)(cacheMs*Math.max(0,Math.min(buffered,100))/100);}
     private void rememberDownload(){
         StreamMetrics.Snapshot stream=streamSnapshot();
         if(stream!=null&&stream.received>=1024*1024&&stream.downloadMbps()>0)
             measuredMbps=measuredMbps==0?stream.downloadMbps():measuredMbps*.75+stream.downloadMbps()*.25;
     }
-    double measuredMbps(){
+    @Override public double measuredMbps(){
         StreamMetrics.Snapshot stream=streamSnapshot();
         return stream!=null&&stream.received>=1024*1024&&stream.downloadMbps()>0
             ?stream.downloadMbps():measuredMbps;
@@ -115,6 +141,10 @@ final class PlaybackController implements Closeable {
     void configure(boolean software,MediaPlayer.ScaleType display){
         softwarePreference=software;
         scale=display;
+    }
+    void configureTracks(PlaybackTrackPreferences preferences,SubtitleTiming timing){
+        trackPreferences=preferences;
+        subtitleTiming=timing;
     }
     void selectDecoder(boolean software){
         if(softwarePreference==software&&!softwareFallback)return;
@@ -128,7 +158,7 @@ final class PlaybackController implements Closeable {
         if(player!=null)player.setVideoScale(scale);
     }
     long rebufferMs(){return bufferedAfterStart+(bufferBegan==0?0:android.os.SystemClock.elapsedRealtime()-bufferBegan);}
-    StreamMetrics.Snapshot streamSnapshot(){
+    @Override public StreamMetrics.Snapshot streamSnapshot(){
         if(davSession!=null)return davSession.metrics.snapshot();
         if(hlsRelay!=null)return hlsRelay.metrics().snapshot();
         return relay==null?null:relay.metrics().snapshot();
@@ -145,7 +175,7 @@ final class PlaybackController implements Closeable {
         }
     }
 
-    String streamDiagnostics(){
+    @Override public String streamDiagnostics(){
         boolean cloud=!Json.text(file,"_cloudVariant").isEmpty();
         String route=cloud?"云端 HLS":Json.text(file,"source").equals("quark")?"夸克原画":"外部 WebDAV";
         StringBuilder text=new StringBuilder(route).append(" · ").append(stateLabel(state));
@@ -182,7 +212,7 @@ final class PlaybackController implements Closeable {
                 }finally{media.release();}
             }
         }
-        text.append('\n');
+        text.append("\n卡顿判断 · ").append(health().label).append('\n');
         StreamMetrics.Snapshot stream=streamSnapshot();
         if(stream==null)return text.append("尚无取流统计。").toString();
         text.append(String.format(java.util.Locale.ROOT,
@@ -245,13 +275,13 @@ final class PlaybackController implements Closeable {
             if(restoreAt<0&&!restoreFailed)listener.progress(position,duration);
         }
     }
-    private final Runnable timer=new Runnable(){@Override public void run(){if(player==null||disposed)return;sample();if(state==State.PLAYING)rememberDownload();if(wantPaused&&loaded&&!restoreFailed&&restoreAt<0&&state!=State.PAUSED&&state!=State.ENDED&&state!=State.ERROR)pauseWhenRestored();publish();if(++ticks%5==0)save();main.postDelayed(this,1000);}};
+    private final Runnable timer=new Runnable(){@Override public void run(){if(player==null||disposed)return;sample();observeHealth();if(state==State.PLAYING)rememberDownload();if(wantPaused&&loaded&&!restoreFailed&&restoreAt<0&&state!=State.PAUSED&&state!=State.ENDED&&state!=State.ERROR)pauseWhenRestored();publish();if(++ticks%5==0)save();main.postDelayed(this,1000);}};
 
     void start(VLCVideoLayout video,long resume,boolean paused){
         if(disposed)return;stop();this.video=video;position=Math.max(0,resume);restoreAt=position>0?position:-1;duration=0;wantPaused=paused;mutedForRestore=paused||restoreAt>=0;
         resumeFirstFramesAt=-1;resumeFallback=false;loaded=false;restoreApplied=false;buffered=0;loginAttempts=0;ticks=0;subtitleChecked=false;
         final long startAt=position;
-        playbackStarted=false;bufferBegan=0;bufferedAfterStart=0;bufferEpisodes=0;
+        health.reset();playbackStarted=false;bufferBegan=0;bufferedAfterStart=0;bufferEpisodes=0;
         final int session=++generation;network=new NetworkScope();final NetworkScope attempt=network;state(State.CONNECTING,"");
         try{
             connecting=connector.submit(()->{
@@ -340,12 +370,81 @@ final class PlaybackController implements Closeable {
     private void startSubtitles(MediaPlayer engine) {
         if (subtitleChecked) return;
         subtitleChecked = true;
+        if(subtitleTiming!=null){
+            int delayMs=subtitleTiming.delay(false);
+            if(delayMs!=0)setSubtitleDelay(false,delayMs);
+        }
+        applyAudioPreference(engine);
         if (subtitlesOff) {
             engine.setSpuTrack(-1);
-        } else if (preferExternal) {
-            if (subtitleFile != null) attachSubtitle(engine, subtitleFile);
-            else loadSubtitle(null, null);
+            return;
         }
+        if (preferExternal && subtitleFile != null) {
+            attachSubtitle(engine, subtitleFile);
+            return;
+        }
+        List<PlaybackTracks.Preference> preferences = preferences(Slot.PRIMARY);
+        Track preferred = preferences.isEmpty() ? null
+            : PlaybackTracks.choose(preferences, nativeTracks(engine, Slot.PRIMARY), true, -1, "");
+        if (preferred != null && preferred != PlaybackTracks.READ_SIDECARS) {
+            if (engine.setSpuTrack(preferred.id)) trackPreferences.reportChoice(Slot.PRIMARY, preferences, preferred);
+            else trackPreferences.showFallback(Slot.PRIMARY);
+        } else if (preferExternal || preferred == PlaybackTracks.READ_SIDECARS) loadSubtitle(null, null);
+    }
+
+    @Override public boolean setSubtitleDelay(boolean secondary,int delayMs){
+        MediaPlayer engine=player;
+        return !secondary&&loaded&&engine!=null&&engine.setSpuDelay(delayMs*1000L);
+    }
+
+    private List<PlaybackTracks.Preference> preferences(Slot slot) {
+        return trackPreferences == null ? java.util.Collections.emptyList() : trackPreferences.choices(slot);
+    }
+
+    private static List<Track> nativeTracks(MediaPlayer engine, Slot slot) {
+        boolean audio = slot == Slot.AUDIO;
+        MediaPlayer.TrackDescription[] descriptions = audio ? engine.getAudioTracks() : engine.getSpuTracks();
+        List<Track> result = new ArrayList<>();
+        if (descriptions == null) return result;
+        java.util.Map<Integer, IMedia.Track> metadata = new java.util.HashMap<>();
+        IMedia media = engine.getMedia();
+        if (media != null) try {
+            for (int index = 0; index < media.getTrackCount(); index++) {
+                IMedia.Track row = media.getTrack(index);
+                if (audio ? row instanceof IMedia.AudioTrack : row instanceof IMedia.SubtitleTrack) metadata.put(row.id, row);
+            }
+        } finally {
+            media.release();
+        }
+        for (MediaPlayer.TrackDescription description : descriptions) {
+            IMedia.Track row = metadata.get(description.id);
+            String title = row == null ? description.name : row.description;
+            result.add(new Track(description.id, row == null ? "" : row.language, title, ""));
+        }
+        return result;
+    }
+
+    private void applyAudioPreference(MediaPlayer engine) {
+        List<PlaybackTracks.Preference> choices = preferences(Slot.AUDIO);
+        if (choices.isEmpty()) return;
+        Track selected = PlaybackTracks.choose(choices, nativeTracks(engine, Slot.AUDIO), false, -1, "");
+        if (selected != null && engine.getAudioTrack() != selected.id && !engine.setAudioTrack(selected.id)) {
+            trackPreferences.showFallback(Slot.AUDIO);
+        } else trackPreferences.reportChoice(Slot.AUDIO, choices, selected);
+    }
+
+    private void rememberTrack(MediaPlayer engine, Slot slot, int id) {
+        if (trackPreferences == null) return;
+        for (Track track : nativeTracks(engine, slot)) {
+            if (track.id != id) continue;
+            trackPreferences.remember(slot, track);
+            return;
+        }
+    }
+
+    void selectAudioTrack(int id) {
+        MediaPlayer engine = player;
+        if (engine != null && engine.setAudioTrack(id)) rememberTrack(engine, Slot.AUDIO, id);
     }
 
     private NetworkScope beginSubtitleTask(boolean automatic) {
@@ -398,7 +497,8 @@ final class PlaybackController implements Closeable {
         cancelSubtitleTask();
         preferExternal = false;
         subtitlesOff = id == -1;
-        if (player != null) player.setSpuTrack(id);
+        MediaPlayer engine = player;
+        if (engine != null && engine.setSpuTrack(id)) rememberTrack(engine, Slot.PRIMARY, id);
     }
 
     private boolean attachSubtitle(MediaPlayer engine, File subtitle) {
@@ -419,19 +519,36 @@ final class PlaybackController implements Closeable {
         if (!automatic && subtitleFile != null && subtitleId.equals(chosen.id)) {
             preferExternal = true;
             subtitlesOff = false;
+            rememberSidecar(chosen);
             reconnectForSubtitle(engine);
             message.show("已选择外挂字幕。");
             return;
         }
+        List<PlaybackTracks.Preference> preferences = automatic ? preferences(Slot.PRIMARY) : java.util.Collections.emptyList();
+        List<Track> tracks = preferences.isEmpty() ? new ArrayList<>() : nativeTracks(engine, Slot.PRIMARY);
+        boolean useAutomaticMatch = preferExternal;
         NetworkScope scope = beginSubtitleTask(automatic);
         subtitleTask = connector.submit(() -> {
             try (NetworkScope owned = scope) {
                 MediaSources sources = new MediaSources(context).withScope(scope);
-                MediaSources.Entry entry = automatic
-                    ? SubtitleFiles.automatic(Json.text(file, "name"), SubtitleFiles.list(sources, file))
-                    : chosen;
+                List<MediaSources.Entry> entries = automatic ? SubtitleFiles.list(sources, file) : java.util.Collections.emptyList();
+                String videoName = Json.text(file, "name");
+                if (!preferences.isEmpty()) SubtitleFiles.addTracks(tracks, videoName, entries);
+                Track preferred = PlaybackTracks.choose(preferences, tracks, false, -1, "");
+                if (preferred != null && preferred.fileKey.isEmpty()) {
+                    main.post(() -> {
+                        if (!finishSubtitleTask(scope, engine)) return;
+                        if (engine.setSpuTrack(preferred.id)) trackPreferences.reportChoice(Slot.PRIMARY, preferences, preferred);
+                        else trackPreferences.showFallback(Slot.PRIMARY);
+                    });
+                    return;
+                }
+                MediaSources.Entry entry = !automatic ? chosen : preferred != null ? SubtitleFiles.byKey(entries, preferred.fileKey)
+                    : useAutomaticMatch ? SubtitleFiles.automatic(videoName, entries) : null;
                 if (entry == null) {
-                    main.post(() -> finishSubtitleTask(scope, engine));
+                    main.post(() -> {
+                        if (finishSubtitleTask(scope, engine) && !preferences.isEmpty()) trackPreferences.showFallback(Slot.PRIMARY);
+                    });
                     return;
                 }
                 File copy = SubtitleFiles.fetch(context, sources, entry, scope);
@@ -440,24 +557,34 @@ final class PlaybackController implements Closeable {
                         copy.delete();
                         return;
                     }
-                    applySubtitle(engine, copy, entry.id, message);
+                    boolean applied=applySubtitle(engine, copy, entry.id, message);
+                    if (applied && !automatic) rememberSidecar(entry);
+                    if (automatic && !preferences.isEmpty()) trackPreferences.reportChoice(Slot.PRIMARY, preferences, applied?preferred:null);
                 });
             } catch (Exception failure) {
                 main.post(() -> {
-                    if (finishSubtitleTask(scope, engine) && message != null) {
-                        message.show("未能加载字幕，请检查文件格式、大小或连接后重试。");
+                    if (!finishSubtitleTask(scope, engine)) return;
+                    if (message != null) message.show("未能加载字幕，请检查文件格式、大小或连接后重试。");
+                    else if (!preferences.isEmpty()) {
+                        Track fallback=PlaybackTracks.choose(preferences,nativeTracks(engine,Slot.PRIMARY),false,-1,"");
+                        if(fallback!=null)engine.setSpuTrack(fallback.id);
+                        trackPreferences.showFallback(Slot.PRIMARY);
                     }
                 });
             }
         });
     }
 
-    private void applySubtitle(MediaPlayer engine, File copy, String id, SubtitleMessage message) {
+    private void rememberSidecar(MediaSources.Entry entry) {
+        if (trackPreferences != null) trackPreferences.remember(Slot.PRIMARY, Track.sidecar("", entry.name, entry.key()));
+    }
+
+    private boolean applySubtitle(MediaPlayer engine, File copy, String id, SubtitleMessage message) {
         File previous = subtitleFile;
         if (previous == null && !attachSubtitle(engine, copy)) {
             copy.delete();
             if (message != null) message.show("播放器未能打开该字幕。");
-            return;
+            return false;
         }
         subtitleFile = copy;
         subtitleId = id;
@@ -469,6 +596,7 @@ final class PlaybackController implements Closeable {
             previous.delete();
         }
         if (message != null) message.show("已选择外挂字幕。");
+        return true;
     }
 
     private void reconnectForSubtitle(MediaPlayer engine) {
@@ -476,13 +604,13 @@ final class PlaybackController implements Closeable {
         reconnect();
     }
 
-    void reconnect(){if(video==null||disposed)return;save();long resume=state==State.ENDED?0:position;boolean paused=state!=State.ENDED&&wantPaused;start(video,resume,paused);}
+    @Override public void reconnect(){if(video==null||disposed)return;save();long resume=state==State.ENDED?0:position;boolean paused=state!=State.ENDED&&wantPaused;start(video,resume,paused);}
     private void pauseWhenRestored(){
         if(restoreFailed)return;
         if(!loaded||!restoreApplied||restoreAt>=0){state(State.BUFFERING,"正在恢复暂停位置…");return;}
         if(player!=null)player.pause();
     }
-    void toggle(){
+    @Override public void toggle(){
         if(player==null){if(state==State.CONNECTING){wantPaused=!wantPaused;message=wantPaused?"连接后保持暂停":"";publish();}else reconnect();return;}wantPaused=!wantPaused;
         if(!loaded)return;
         if(restoreFailed){if(!wantPaused)reconnect();return;}
@@ -492,7 +620,7 @@ final class PlaybackController implements Closeable {
             player.play();if(restoreAt<0&&player.isPlaying())state(State.PLAYING,"");
         }
     }
-    void setPaused(boolean paused){if(state==State.ERROR||state==State.STOPPED){wantPaused=paused;if(!paused)reconnect();return;}if(wantPaused!=paused)toggle();}
+    @Override public void setPaused(boolean paused){if(state==State.ERROR||state==State.STOPPED){wantPaused=paused;if(!paused)reconnect();return;}if(wantPaused!=paused)toggle();}
     float playbackRate(){return playbackRate;}
     boolean setPlaybackRate(float rate){
         if(player==null||!loaded||Float.isNaN(rate)||Float.isInfinite(rate)||rate<0.5f||rate>2f)return false;
@@ -505,12 +633,23 @@ final class PlaybackController implements Closeable {
         sample();
         return seekTo(position+delta);
     }
-    boolean seekTo(long target){
+    @Override public boolean seekTo(long target){
         if(player==null||restoreFailed||restoreAt>=0||!player.isSeekable())return false;
         target=Math.max(0,target);
         if(duration>0)target=Math.min(target,Math.max(0,duration-1000));
-        player.setTime(target);
+        health.reset();player.setTime(target);
         return true;
+    }
+    @Override public List<PlaybackChapter> chapters(){
+        if(!loaded||player==null)return Collections.emptyList();
+        MediaPlayer.Chapter[] chapters=player.getChapters(player.getTitle());
+        if(chapters==null)return Collections.emptyList();
+        List<PlaybackChapter> entries=new ArrayList<>(chapters.length);
+        for(MediaPlayer.Chapter chapter:chapters){
+            if(chapter!=null&&chapter.timeOffset>=0&&chapter.timeOffset<duration)
+                entries.add(new PlaybackChapter(chapter.timeOffset,chapter.name));
+        }
+        return entries;
     }
     private void localLogin(MediaSources.Lease endpoint,int session,MediaPlayer engine,Media media){
         if(!endpoint.url.host().equals("127.0.0.1")||!endpoint.url.scheme().equals("http"))throw new IllegalArgumentException("Local endpoint required");

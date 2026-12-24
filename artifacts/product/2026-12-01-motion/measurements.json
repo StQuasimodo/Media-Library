@@ -1,0 +1,1332 @@
+{
+  "before": {
+    "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/154.0.0.0 Safari/537.36",
+    "geometry": {
+      "1024": {
+        "overflow": false,
+        "buttons": [
+          {
+            "width": 61.515625,
+            "height": 28,
+            "offsetY": -4.1875,
+            "offsetX": 0
+          },
+          {
+            "width": 86.515625,
+            "height": 28,
+            "offsetY": -4.1875,
+            "offsetX": 0
+          }
+        ]
+      },
+      "1440": {
+        "overflow": false,
+        "buttons": [
+          {
+            "width": 61.515625,
+            "height": 28,
+            "offsetY": -4.1875,
+            "offsetX": 0
+          },
+          {
+            "width": 86.515625,
+            "height": 28,
+            "offsetY": -4.1875,
+            "offsetX": 0
+          }
+        ]
+      }
+    },
+    "viewSwitchFrames": [
+      {
+        "t": -4,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 46,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 62,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 79,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.325713,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 96,
+        "grid": "poster-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 129,
+        "grid": "poster-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 146,
+        "grid": "poster-grid is-view-entering",
+        "opacity": 0.326355,
+        "x": null,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 162,
+        "grid": "poster-grid is-view-entering",
+        "opacity": 0.577841,
+        "x": null,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 179,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 196,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 212,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.326998,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 229,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.577061,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 246,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.739668,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 262,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.840952,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 279,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.904839,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 296,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.94616,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 312,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.972428,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 329,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.988357,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 346,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.996849,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 362,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 0.999921,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 379,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 396,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 412,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 429,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 446,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 462,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 479,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 496,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 512,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 529,
+        "grid": "series-folder-grid is-view-entering",
+        "opacity": 1,
+        "x": null,
+        "active": "系列文件夹",
+        "empty": false
+      }
+    ],
+    "folderBackFocusRestored": false,
+    "artworkHasFadeToMissing": false,
+    "rapidArtworkReversal": [
+      [
+        -3,
+        "搏击俱乐部",
+        [
+          1
+        ]
+      ],
+      [
+        13,
+        "搏击俱乐部",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        30,
+        "搏击俱乐部",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        47,
+        "搏击俱乐部",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        97,
+        "搏击俱乐部",
+        [
+          1,
+          0.16
+        ]
+      ],
+      [
+        113,
+        "搏击俱乐部",
+        [
+          1,
+          0.309
+        ]
+      ],
+      [
+        130,
+        "黑客帝国",
+        [
+          1,
+          0.443
+        ]
+      ],
+      [
+        147,
+        "黑客帝国",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        163,
+        "黑客帝国",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        180,
+        "黑客帝国",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        230,
+        "黑客帝国",
+        [
+          1,
+          0.311
+        ]
+      ],
+      [
+        247,
+        "黑客帝国",
+        [
+          1,
+          0.443
+        ]
+      ],
+      [
+        263,
+        "黑客帝国",
+        [
+          1,
+          0.554
+        ]
+      ],
+      [
+        280,
+        "黑客帝国",
+        [
+          1,
+          0.645
+        ]
+      ],
+      [
+        297,
+        "黑客帝国",
+        [
+          1,
+          0.718
+        ]
+      ],
+      [
+        313,
+        "黑客帝国",
+        [
+          1,
+          0.776
+        ]
+      ],
+      [
+        330,
+        "黑客帝国",
+        [
+          1,
+          0.822
+        ]
+      ],
+      [
+        347,
+        "黑客帝国",
+        [
+          1,
+          0.86
+        ]
+      ],
+      [
+        363,
+        "黑客帝国",
+        [
+          1,
+          0.89
+        ]
+      ],
+      [
+        380,
+        "黑客帝国",
+        [
+          1,
+          0.915
+        ]
+      ],
+      [
+        397,
+        "黑客帝国",
+        [
+          1,
+          0.934
+        ]
+      ],
+      [
+        413,
+        "黑客帝国",
+        [
+          1,
+          0.951
+        ]
+      ],
+      [
+        430,
+        "黑客帝国",
+        [
+          1,
+          0.964
+        ]
+      ],
+      [
+        447,
+        "黑客帝国",
+        [
+          1,
+          0.974
+        ]
+      ],
+      [
+        463,
+        "黑客帝国",
+        [
+          1,
+          0.982
+        ]
+      ],
+      [
+        480,
+        "黑客帝国",
+        [
+          1,
+          0.989
+        ]
+      ],
+      [
+        497,
+        "黑客帝国",
+        [
+          1,
+          0.993
+        ]
+      ],
+      [
+        513,
+        "黑客帝国",
+        [
+          1,
+          0.997
+        ]
+      ],
+      [
+        530,
+        "黑客帝国",
+        [
+          1,
+          0.999
+        ]
+      ],
+      [
+        547,
+        "黑客帝国",
+        [
+          1,
+          1.0
+        ]
+      ],
+      [
+        563,
+        "黑客帝国",
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        580,
+        "黑客帝国",
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        597,
+        "黑客帝国",
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        613,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        630,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        647,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        663,
+        "黑客帝国",
+        [
+          1
+        ]
+      ]
+    ],
+    "detail": {
+      "t": 250,
+      "scroll": 320,
+      "progress": 0.6039,
+      "titleShift": 25.36231884057971
+    },
+    "returnFocus": {
+      "globalSearch": "打开全局搜索",
+      "importDialog": "添加影视作品",
+      "posterContextMenu": true
+    },
+    "appReducedMotionMinGridOpacity": 0,
+    "systemReducedMotionMinGridOpacity": 0,
+    "routeTransitions": [
+      {
+        "path": "/library",
+        "intermediateOpacity": true,
+        "cursorPositions": 17,
+        "headline": "全部收藏",
+        "end": {
+          "t": 434,
+          "opacity": 1,
+          "cursor": 653.984375,
+          "path": "#/library"
+        }
+      },
+      {
+        "path": "/collections",
+        "intermediateOpacity": true,
+        "cursorPositions": 19,
+        "headline": "我的专题",
+        "end": {
+          "t": 422,
+          "opacity": 1,
+          "cursor": 723.984375,
+          "path": "#/collections"
+        }
+      },
+      {
+        "path": "/watchlist",
+        "intermediateOpacity": true,
+        "cursorPositions": 19,
+        "headline": "想看清单",
+        "end": {
+          "t": 429,
+          "opacity": 1,
+          "cursor": 788.984375,
+          "path": "#/watchlist"
+        }
+      },
+      {
+        "path": "/settings",
+        "intermediateOpacity": true,
+        "cursorPositions": 1,
+        "headline": "放映室设置",
+        "end": {
+          "t": 431,
+          "opacity": 1,
+          "cursor": 788.984375,
+          "path": "#/settings"
+        }
+      },
+      {
+        "path": "/",
+        "intermediateOpacity": false,
+        "cursorPositions": 19,
+        "headline": "搏击俱乐部",
+        "end": {
+          "t": 431,
+          "opacity": 1,
+          "cursor": 588.984375,
+          "path": "#/"
+        }
+      }
+    ],
+    "filterPositionsDuringOpening": 1
+  },
+  "after": {
+    "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/154.0.0.0 Safari/537.36",
+    "geometry": {
+      "1024": {
+        "overflow": false,
+        "buttons": [
+          {
+            "width": 86.515625,
+            "height": 36,
+            "offsetY": -0.75,
+            "offsetX": 0
+          },
+          {
+            "width": 86.515625,
+            "height": 36,
+            "offsetY": -0.75,
+            "offsetX": 0
+          }
+        ]
+      },
+      "1440": {
+        "overflow": false,
+        "buttons": [
+          {
+            "width": 86.515625,
+            "height": 36,
+            "offsetY": -0.75,
+            "offsetX": 0
+          },
+          {
+            "width": 86.515625,
+            "height": 36,
+            "offsetY": -0.75,
+            "offsetX": 0
+          }
+        ]
+      }
+    },
+    "viewSwitchFrames": [
+      {
+        "t": 0,
+        "grid": "series-folder-grid",
+        "opacity": 0.9,
+        "x": 460,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 17,
+        "grid": "series-folder-grid",
+        "opacity": 0.9,
+        "x": 460,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 34,
+        "grid": "series-folder-grid",
+        "opacity": 0.9,
+        "x": 460,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 50,
+        "grid": "series-folder-grid",
+        "opacity": 0.932605,
+        "x": 482.7110290527344,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 67,
+        "grid": "series-folder-grid",
+        "opacity": 0.957763,
+        "x": 502.087158203125,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 84,
+        "grid": "series-folder-grid",
+        "opacity": 0.974003,
+        "x": 516.4745483398438,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 100,
+        "grid": "poster-grid",
+        "opacity": 0.9,
+        "x": 494.6644287109375,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 117,
+        "grid": "poster-grid",
+        "opacity": 0.9,
+        "x": 479.47515869140625,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 134,
+        "grid": "poster-grid",
+        "opacity": 0.9,
+        "x": 470.77972412109375,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 150,
+        "grid": "poster-grid",
+        "opacity": 0.932612,
+        "x": 465.8437805175781,
+        "active": "海报墙",
+        "empty": false
+      },
+      {
+        "t": 167,
+        "grid": "series-folder-grid",
+        "opacity": 0.9,
+        "x": 488.5511779785156,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 184,
+        "grid": "series-folder-grid",
+        "opacity": 0.9,
+        "x": 507.399169921875,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 200,
+        "grid": "series-folder-grid",
+        "opacity": 0.9,
+        "x": 520.8523559570312,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 217,
+        "grid": "series-folder-grid",
+        "opacity": 0.932677,
+        "x": 530.0307006835938,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 234,
+        "grid": "series-folder-grid",
+        "opacity": 0.957812,
+        "x": 536.2520751953125,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 250,
+        "grid": "series-folder-grid",
+        "opacity": 0.973957,
+        "x": 540.5082397460938,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 267,
+        "grid": "series-folder-grid",
+        "opacity": 0.984089,
+        "x": 543.48046875,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 284,
+        "grid": "series-folder-grid",
+        "opacity": 0.990511,
+        "x": 545.5322265625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 300,
+        "grid": "series-folder-grid",
+        "opacity": 0.994613,
+        "x": 546.90966796875,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 317,
+        "grid": "series-folder-grid",
+        "opacity": 0.997241,
+        "x": 547.797119140625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 334,
+        "grid": "series-folder-grid",
+        "opacity": 0.998835,
+        "x": 548.3008422851562,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 350,
+        "grid": "series-folder-grid",
+        "opacity": 0.999684,
+        "x": 548.5033569335938,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 367,
+        "grid": "series-folder-grid",
+        "opacity": 0.999992,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 384,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 400,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 417,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 434,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 450,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 467,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 483,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 500,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 517,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      },
+      {
+        "t": 534,
+        "grid": "series-folder-grid",
+        "opacity": 1,
+        "x": 548.515625,
+        "active": "系列文件夹",
+        "empty": false
+      }
+    ],
+    "folderBackFocusRestored": true,
+    "artworkHasFadeToMissing": true,
+    "rapidArtworkReversal": [
+      [
+        6,
+        "搏击俱乐部",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        23,
+        "搏击俱乐部",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        39,
+        "搏击俱乐部",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        73,
+        "搏击俱乐部",
+        [
+          1,
+          0.159
+        ]
+      ],
+      [
+        89,
+        "搏击俱乐部",
+        [
+          1,
+          0.31
+        ]
+      ],
+      [
+        106,
+        "搏击俱乐部",
+        [
+          1,
+          0.443
+        ]
+      ],
+      [
+        123,
+        "搏击俱乐部",
+        [
+          1,
+          0.555
+        ]
+      ],
+      [
+        139,
+        "黑客帝国",
+        [
+          1,
+          0.645
+        ]
+      ],
+      [
+        156,
+        "黑客帝国",
+        [
+          1,
+          0.554
+        ]
+      ],
+      [
+        173,
+        "黑客帝国",
+        [
+          1,
+          0.442
+        ]
+      ],
+      [
+        189,
+        "黑客帝国",
+        [
+          1,
+          0.309
+        ]
+      ],
+      [
+        206,
+        "黑客帝国",
+        [
+          1,
+          0.159
+        ]
+      ],
+      [
+        223,
+        "黑客帝国",
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        239,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        256,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        273,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        289,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        306,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        323,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        339,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        356,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        373,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        389,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        406,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        423,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        439,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        456,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        473,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        489,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        506,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        523,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        539,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        556,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        573,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        589,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        606,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        623,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        639,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        656,
+        "黑客帝国",
+        [
+          1
+        ]
+      ],
+      [
+        673,
+        "黑客帝国",
+        [
+          1
+        ]
+      ]
+    ],
+    "detail": {
+      "t": 257,
+      "scroll": 320,
+      "progress": 0.6039,
+      "titleShift": 25.36231884057971
+    },
+    "returnFocus": {
+      "globalSearch": "打开全局搜索",
+      "importDialog": "添加影视作品",
+      "posterContextMenu": true
+    },
+    "appReducedMotionMinGridOpacity": 1,
+    "systemReducedMotionMinGridOpacity": 1,
+    "routeTransitions": [
+      {
+        "path": "/library",
+        "intermediateOpacity": true,
+        "cursorPositions": 19,
+        "headline": "全部收藏",
+        "end": {
+          "t": 434,
+          "opacity": 1,
+          "cursor": 653.984375,
+          "path": "#/library"
+        }
+      },
+      {
+        "path": "/collections",
+        "intermediateOpacity": true,
+        "cursorPositions": 19,
+        "headline": "我的专题",
+        "end": {
+          "t": 430,
+          "opacity": 1,
+          "cursor": 723.984375,
+          "path": "#/collections"
+        }
+      },
+      {
+        "path": "/watchlist",
+        "intermediateOpacity": true,
+        "cursorPositions": 19,
+        "headline": "想看清单",
+        "end": {
+          "t": 432,
+          "opacity": 1,
+          "cursor": 788.984375,
+          "path": "#/watchlist"
+        }
+      },
+      {
+        "path": "/settings",
+        "intermediateOpacity": true,
+        "cursorPositions": 1,
+        "headline": "放映室设置",
+        "end": {
+          "t": 430,
+          "opacity": 1,
+          "cursor": 788.984375,
+          "path": "#/settings"
+        }
+      },
+      {
+        "path": "/",
+        "intermediateOpacity": false,
+        "cursorPositions": 19,
+        "headline": "搏击俱乐部",
+        "end": {
+          "t": 430,
+          "opacity": 1,
+          "cursor": 588.984375,
+          "path": "#/"
+        }
+      }
+    ],
+    "filterPositionsDuringOpening": 1
+  }
+}

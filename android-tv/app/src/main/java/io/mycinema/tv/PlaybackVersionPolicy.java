@@ -11,16 +11,25 @@ final class PlaybackVersionPolicy {
 
     static QuarkCloudVersions.Version recommend(List<QuarkCloudVersions.Version> versions,double measured,
                                                 DecoderSupport support){
+        return recommend(versions,measured,support,null);
+    }
+
+    static QuarkCloudVersions.Version recommend(List<QuarkCloudVersions.Version> versions,double measured,
+                                                DecoderSupport support,DeviceCapabilityProfile profile){
         // Leave room for peaks, audio, HTTP overhead and contention with other traffic.
         double budget=measured>=1.0?measured*0.72:4.0;
         QuarkCloudVersions.Version best=null;
+        QuarkCloudVersions.Version fallback=null;
         for(QuarkCloudVersions.Version version:versions){
             if(!version.canTrial()||version.width<=0||version.height<=0||version.bitrate<=0
                     ||version.bitrate>budget*1_000_000||!support.supports(version))continue;
+            if(fallback==null||pixels(version)>pixels(fallback)
+                    ||pixels(version)==pixels(fallback)&&version.bitrate<fallback.bitrate)fallback=version;
+            if(profile!=null&&profile.isPenalized(version.codec,version.height))continue;
             if(best==null||pixels(version)>pixels(best)
                     ||pixels(version)==pixels(best)&&version.bitrate<best.bitrate)best=version;
         }
-        return best;
+        return best!=null?best:fallback;
     }
 
     private static int pixels(QuarkCloudVersions.Version version){return version.width*version.height;}

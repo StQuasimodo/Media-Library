@@ -23,6 +23,8 @@ public class PlaybackContinuityTest {
 
         assertTrue(PlaybackCapabilities.MPV.dualSubtitles);
         assertTrue(PlaybackCapabilities.MPV.subtitleAppearance);
+        assertTrue(PlaybackCapabilities.MPV.audioSync);
+        assertTrue(PlaybackCapabilities.MPV.playbackSpeed);
         assertTrue(PlaybackCapabilities.MPV.audioPresets);
         assertFalse(PlaybackCapabilities.MPV.aspectRatio);
         assertTrue(PlaybackCapabilities.MPV.chapters);

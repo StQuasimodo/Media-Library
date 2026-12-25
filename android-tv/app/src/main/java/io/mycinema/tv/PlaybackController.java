@@ -621,12 +621,18 @@ final class PlaybackController implements PlaybackSession {
         }
     }
     @Override public void setPaused(boolean paused){if(state==State.ERROR||state==State.STOPPED){wantPaused=paused;if(!paused)reconnect();return;}if(wantPaused!=paused)toggle();}
-    float playbackRate(){return playbackRate;}
-    boolean setPlaybackRate(float rate){
+    @Override public float playbackRate(){return playbackRate;}
+    @Override public boolean setPlaybackRate(float rate){
         if(player==null||!loaded||Float.isNaN(rate)||Float.isInfinite(rate)||rate<0.5f||rate>2f)return false;
         float previous=playbackRate;player.setRate(rate);float actual=player.getRate();
         if(Float.isNaN(actual)||Float.isInfinite(actual)||Math.abs(actual-rate)>0.01f){player.setRate(previous);return false;}
         playbackRate=rate;return true;
+    }
+    @Override public long audioDelay(){
+        return player==null?0:player.getAudioDelay();
+    }
+    @Override public boolean setAudioDelay(long delayMicros){
+        return player!=null&&player.setAudioDelay(delayMicros);
     }
     boolean seek(long delta){
         if(player==null)return false;

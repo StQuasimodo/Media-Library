@@ -176,6 +176,12 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
                 option("sub-ass-override","no");
                 option("secondary-sub-ass-override","no");
             }
+            SubtitleAppearance.TextColor subColor=subtitleAppearance.textColor();
+            if(subColor!=SubtitleAppearance.TextColor.WHITE)option("sub-color",subColor.mpvValue);
+            SubtitleAppearance.BorderStyle subBorder=subtitleAppearance.borderStyle();
+            if(subBorder!=SubtitleAppearance.BorderStyle.NORMAL)option("sub-border-size",Double.toString(subBorder.mpvValue));
+            SubtitleAppearance.BackgroundStyle subBack=subtitleAppearance.backgroundStyle();
+            if(subBack!=SubtitleAppearance.BackgroundStyle.NONE)option("sub-back-color",subBack.mpvValue);
             int primaryDelay=subtitleTiming.delay(false),secondaryDelay=subtitleTiming.delay(true);
             if(primaryDelay!=0)option(subtitleDelayProperty(false),Double.toString(primaryDelay/1000.0));
             if(secondaryDelay!=0)option(subtitleDelayProperty(true),Double.toString(secondaryDelay/1000.0));
@@ -267,6 +273,37 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         try{
             MPVLib.setPropertyString("af",preset.mpvFilter);
             return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    @Override public float playbackRate(){
+        if(closed||!initialized)return 1f;
+        Double speed=MPVLib.getPropertyDouble("speed");
+        return speed==null||speed<=0?1f:speed.floatValue();
+    }
+    @Override public boolean setPlaybackRate(float rate){
+        if(closed||!ready||Float.isNaN(rate)||Float.isInfinite(rate)||rate<0.5f||rate>2f)return false;
+        try{
+            MPVLib.setPropertyDouble("speed",rate);
+            Double actual=MPVLib.getPropertyDouble("speed");
+            return actual!=null&&Math.abs(actual-rate)<0.02;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    @Override public long audioDelay(){
+        if(closed||!initialized)return 0;
+        Double delaySec=MPVLib.getPropertyDouble("audio-delay");
+        return delaySec==null?0:Math.round(delaySec*1_000_000.0);
+    }
+    @Override public boolean setAudioDelay(long delayMicros){
+        if(closed||!ready)return false;
+        try{
+            double seconds=delayMicros/1_000_000.0;
+            MPVLib.setPropertyDouble("audio-delay",seconds);
+            Double actual=MPVLib.getPropertyDouble("audio-delay");
+            return actual!=null&&Math.abs(actual-seconds)<0.005;
         }catch(RuntimeException error){
             return false;
         }
@@ -502,6 +539,42 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         subtitleAppearance.setPreserveAss(preserve);
         refreshPausedFrame();
         return true;
+    }
+
+    boolean setSubtitleTextColor(SubtitleAppearance.TextColor color){
+        if(closed||!ready||color==null)return false;
+        try{
+            MPVLib.setPropertyString("sub-color",color.mpvValue);
+            subtitleAppearance.setTextColor(color);
+            refreshPausedFrame();
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+
+    boolean setSubtitleBorderStyle(SubtitleAppearance.BorderStyle border){
+        if(closed||!ready||border==null)return false;
+        try{
+            MPVLib.setPropertyDouble("sub-border-size",border.mpvValue);
+            subtitleAppearance.setBorderStyle(border);
+            refreshPausedFrame();
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+
+    boolean setSubtitleBackgroundStyle(SubtitleAppearance.BackgroundStyle background){
+        if(closed||!ready||background==null)return false;
+        try{
+            MPVLib.setPropertyString("sub-back-color",background.mpvValue);
+            subtitleAppearance.setBackgroundStyle(background);
+            refreshPausedFrame();
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
     }
 
     private void refreshPausedFrame(){

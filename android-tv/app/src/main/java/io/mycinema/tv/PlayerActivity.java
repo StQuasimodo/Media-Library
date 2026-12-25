@@ -27,6 +27,7 @@ import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.util.VLCVideoLayout;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -57,6 +58,9 @@ public final class PlayerActivity extends Activity {
     private SubtitleAppearance subtitleAppearance;
     private PlaybackSegments segments;
     private PlaybackBookmarks bookmarks;
+    private DeviceCapabilityProfile capabilityProfile;
+    private EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> chapterSegments;
+    private boolean chaptersScanned;
     private SleepTimerPolicy.Mode sleepMode=SleepTimerPolicy.Mode.OFF;
     private long sleepDeadline;
     private PlaybackSegments.Kind offeredSegment;
@@ -103,6 +107,7 @@ public final class PlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
         catalog=new MediaCatalog(this);
+        capabilityProfile=new DeviceCapabilityProfile(this);
         String key=state==null?getIntent().getStringExtra("mediaKey"):state.getString("mediaKey");
         String selector=state==null?getIntent().getStringExtra("cloudVariant"):state.getString("cloudVariant");
         if(!validSelector(selector)||key==null){finish();return;}
@@ -150,6 +155,8 @@ public final class PlayerActivity extends Activity {
         dismissNextEpisode();
         updateSkipButton(null,false);
         segmentSeekAt=0;
+        chapterSegments=null;
+        chaptersScanned=false;
         if(session!=null)session.close();
         session=null;
         controller=null;
@@ -557,11 +564,47 @@ public final class PlayerActivity extends Activity {
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);
     }
 
+    private EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> trustedChapterSegments(long duration){
+        if(session==null||duration<=0)return null;
+        if(!chaptersScanned){
+            List<PlaybackChapter> entries=session.chapters();
+            if(entries!=null&&!entries.isEmpty()){
+                chapterSegments=TrustedSegments.fromChapters(entries,duration);
+            }
+            chaptersScanned=true;
+        }
+        return chapterSegments;
+    }
+
+    private PlaybackSegments.Range effectiveSegmentRange(PlaybackSegments.Kind kind,long duration){
+        PlaybackSegments.Range manual=segments==null?null:segments.range(kind,duration);
+        if(manual!=null&&manual.complete())return manual;
+        EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> derived=trustedChapterSegments(duration);
+        return derived==null?null:derived.get(kind);
+    }
+
+    private long effectiveSkipTarget(PlaybackSegments.Kind kind,long position,long duration){
+        if(segments!=null){
+            long manual=segments.skipTarget(kind,position,duration);
+            if(manual!=PlaybackSegments.UNSET)return manual;
+        }
+        EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> derived=trustedChapterSegments(duration);
+        PlaybackSegments.Range range=derived==null?null:derived.get(kind);
+        if(range==null||!range.complete()||position<range.start)return PlaybackSegments.UNSET;
+        long target=Math.min(range.end,duration-1000);
+        return position<target?target:PlaybackSegments.UNSET;
+    }
+
     private PlaybackSegments.Kind segmentAt(PlaybackController.Snapshot state,boolean seekable){
         if(segments==null||!seekable||draggingTimeline||previewAt>=0
             ||SystemClock.elapsedRealtime()<segmentSeekAt
             ||state.state!=PlaybackController.State.PLAYING&&state.state!=PlaybackController.State.PAUSED)return null;
-        return segments.active(state.position,state.duration);
+        PlaybackSegments.Kind manual=segments.active(state.position,state.duration);
+        if(manual!=null)return manual;
+        for(PlaybackSegments.Kind kind:PlaybackSegments.Kind.values()){
+            if(effectiveSkipTarget(kind,state.position,state.duration)!=PlaybackSegments.UNSET)return kind;
+        }
+        return null;
     }
 
     private void updateSkipButton(PlaybackSegments.Kind kind,boolean playing){
@@ -582,7 +625,7 @@ public final class PlayerActivity extends Activity {
     private void skipMarkedSegment(){
         if(session==null||offeredSegment==null)return;
         PlaybackController.Snapshot state=session.snapshot();
-        long target=segments.skipTarget(offeredSegment,state.position,state.duration);
+        long target=effectiveSkipTarget(offeredSegment,state.position,state.duration);
         if(target==PlaybackSegments.UNSET)return;
         if(!session.seekTo(target)){showHint("当前无法跳过此片段");return;}
         segmentSeekAt=SystemClock.elapsedRealtime()+1500;
@@ -604,8 +647,15 @@ public final class PlayerActivity extends Activity {
         String[] labels=new String[kinds.length];
         for(int index=0;index<kinds.length;index++){
             PlaybackSegments.Kind kind=kinds[index];
-            PlaybackSegments.Range range=marks.range(kind,state.duration);
-            labels[index]=kind.label+" · "+(range.start<0?"未设":clock(range.start))+" / "+(range.end<0?"未设":clock(range.end));
+            PlaybackSegments.Range manual=marks.range(kind,state.duration);
+            if(manual.start>=0||manual.end>=0){
+                labels[index]=kind.label+" · "+(manual.start<0?"未设":clock(manual.start))+" / "+(manual.end<0?"未设":clock(manual.end));
+            }else{
+                PlaybackSegments.Range derived=effectiveSegmentRange(kind,state.duration);
+                labels[index]=derived!=null&&derived.complete()
+                    ?kind.label+" · "+clock(derived.start)+" / "+clock(derived.end)+"（章节）"
+                    :kind.label+" · 未设 / 未设";
+            }
         }
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("片段标记 · "+clock(time))
             .setItems(labels,(dialog,index)->{
@@ -816,7 +866,7 @@ public final class PlayerActivity extends Activity {
         if(!isQuark()){showVersions(java.util.Collections.emptyList(),null,"");return;}
         if(cachedVersions!=null&&SystemClock.elapsedRealtime()-versionsAt<120_000){
             showVersions(cachedVersions,PlaybackVersionPolicy.recommend(cachedVersions,session.measuredMbps(),
-                PlaybackVersionPolicy.advertised()),"");
+                PlaybackVersionPolicy.advertised(),capabilityProfile),"");
             return;
         }
         if(qualityScope!=null)return;
@@ -829,7 +879,7 @@ public final class PlayerActivity extends Activity {
             try{versions=new MediaSources(this).withScope(scope).cloudVersions(selected);}
             catch(Exception unavailable){versions=java.util.Collections.emptyList();status="云端版本暂不可用，可选择原文件。";}
             List<QuarkCloudVersions.Version> found=versions;
-            QuarkCloudVersions.Version recommended=PlaybackVersionPolicy.recommend(found,speed,PlaybackVersionPolicy.advertised());
+            QuarkCloudVersions.Version recommended=PlaybackVersionPolicy.recommend(found,speed,PlaybackVersionPolicy.advertised(),capabilityProfile);
             String note=status;
             remote.post(()->{
                 if(qualityScope!=scope)return;
@@ -896,6 +946,8 @@ public final class PlayerActivity extends Activity {
             labels.add("自动连播");actions.add(this::autoNextOptions);
             labels.add("片段标记");actions.add(this::segmentOptions);
             labels.add("章节");actions.add(this::chapterOptions);
+            if(caps.playbackSpeed){labels.add("播放速度");actions.add(this::selectSpeed);}
+            if(caps.audioSync){labels.add("调整音频同步");actions.add(this::adjustAudioDelay);}
         }else{
             if(controller==null)return;
             if(controller.engine()==null){showStreamDiagnostics();return;}
@@ -925,9 +977,22 @@ public final class PlayerActivity extends Activity {
             labels.add("音频预设 · "+currentAudioPreset().label);
             actions.add(this::audioPresetOptions);
         }
+        labels.add("设备能力档案");actions.add(this::showDeviceCapabilityProfile);
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
             .setItems(labels.toArray(new String[0]),(dialog,index)->actions.get(index).run())
             .setNegativeButton("返回",null),0);
+    }
+
+    private void showDeviceCapabilityProfile(){
+        if(capabilityProfile==null)return;
+        String summary=capabilityProfile.summary();
+        RemoteUi.dialog(this).setTitle("设备能力档案")
+            .setMessage(summary)
+            .setNeutralButton("复制",(d,n)->{
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("设备能力档案",summary));
+                subtitleNotice("已复制设备能力档案。");
+            }).setPositiveButton("完成",null).show();
     }
 
     private PlaybackAudioPreset currentAudioPreset(){
@@ -1107,13 +1172,13 @@ public final class PlayerActivity extends Activity {
         },this::subtitleNotice);
     }
     private void selectSpeed(){
-        if(controller==null||controller.engine()==null)return;
+        PlaybackSession current=session;
+        if(current==null||!current.capabilities().playbackSpeed)return;
         final float[] rates={0.5f,0.75f,1f,1.25f,1.5f,2f};
         final String[] labels={"0.5×","0.75×","正常 · 1×","1.25×","1.5×","2×"};
-        int selected=2;for(int i=0;i<rates.length;i++)if(Math.abs(controller.playbackRate()-rates[i])<0.01f)selected=i;
-        final PlaybackController current=controller;final MediaPlayer engine=current.engine();
+        int selected=2;for(int i=0;i<rates.length;i++)if(Math.abs(current.playbackRate()-rates[i])<0.01f)selected=i;
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放速度").setSingleChoiceItems(labels,selected,(dialog,index)->{
-            if(controller==current&&current.engine()==engine){if(!current.setPlaybackRate(rates[index]))showHint("当前媒体暂不支持该播放速度。");}
+            if(session==current){if(!current.setPlaybackRate(rates[index]))showHint("当前媒体暂不支持该播放速度。");}
             dialog.dismiss();
         }).setNegativeButton("返回",null),selected);
     }
@@ -1169,13 +1234,14 @@ public final class PlayerActivity extends Activity {
         return info.toString();
     }
     private void adjustAudioDelay(){
-        MediaPlayer player=controller==null?null:controller.engine();if(player==null)return;
-        long delay=player.getAudioDelay();
+        PlaybackSession current=session;
+        if(current==null||!current.capabilities().audioSync)return;
+        long delay=current.audioDelay();
         RemoteUi.showList(RemoteUi.dialog(this).setTitle(String.format(Locale.ROOT,"音频同步：%+.1f 秒（正值为延后）",delay/1000000.0))
             .setItems(new String[]{"提前 0.5 秒","延后 0.5 秒","恢复默认"},(dialog,index)->{
-                MediaPlayer current=controller==null?null:controller.engine();if(current!=player)return;
+                if(session!=current)return;
                 long next=index==2?0:Math.max(-60000000L,Math.min(60000000L,delay+(index==0?-500000L:500000L)));
-                if(player.setAudioDelay(next))adjustAudioDelay();
+                if(current.setAudioDelay(next))adjustAudioDelay();
                 else showHint("无法调整音频同步，请确认媒体正在播放。");
             }).setNegativeButton("完成",null),0);
     }
@@ -1192,15 +1258,75 @@ public final class PlayerActivity extends Activity {
         SubtitleAppearance appearance=subtitleAppearance;
         if(current==null||appearance==null)return;
         SubtitleAppearance.Setting[] settings=SubtitleAppearance.Setting.values();
-        String[] labels=new String[settings.length+1];
+        String[] labels=new String[settings.length+4];
         for(int index=0;index<settings.length;index++)labels[index]=subtitleAppearanceLabel(appearance,settings[index]);
         labels[settings.length]="ASS 样式 · "+(appearance.preservesAss()?"保留原样式":"播放器样式");
+        labels[settings.length+1]="字幕颜色 · "+appearance.textColor().label;
+        labels[settings.length+2]="字幕描边 · "+appearance.borderStyle().label;
+        labels[settings.length+3]="字幕底框 · "+appearance.backgroundStyle().label;
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕显示")
             .setItems(labels,(dialog,index)->{
                 if(mpv!=current)return;
                 if(index<settings.length)adjustSubtitleAppearance(current,appearance,settings[index]);
-                else chooseAssStyle(current,appearance);
+                else if(index==settings.length)chooseAssStyle(current,appearance);
+                else if(index==settings.length+1)chooseSubtitleColor(current,appearance);
+                else if(index==settings.length+2)chooseSubtitleBorder(current,appearance);
+                else chooseSubtitleBackground(current,appearance);
             }).setNegativeButton("返回",null),0);
+    }
+
+    private void chooseSubtitleColor(MpvPlayback current,SubtitleAppearance appearance){
+        SubtitleAppearance.TextColor[] values=SubtitleAppearance.TextColor.values();
+        String[] labels=new String[values.length];
+        int selected=0;
+        for(int i=0;i<values.length;i++){
+            labels[i]=values[i].label;
+            if(values[i]==appearance.textColor())selected=i;
+        }
+        int initial=selected;
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("字幕颜色")
+            .setSingleChoiceItems(labels,initial,(choice,index)->{
+                choice.dismiss();
+                if(mpv==current&&!current.setSubtitleTextColor(values[index]))subtitleNotice("暂时无法切换字幕颜色。");
+            }).setNegativeButton("返回",null).create();
+        dialog.setOnShowListener(ignored->RemoteUi.listFocus(dialog,initial));
+        dialog.show();
+    }
+
+    private void chooseSubtitleBorder(MpvPlayback current,SubtitleAppearance appearance){
+        SubtitleAppearance.BorderStyle[] values=SubtitleAppearance.BorderStyle.values();
+        String[] labels=new String[values.length];
+        int selected=0;
+        for(int i=0;i<values.length;i++){
+            labels[i]=values[i].label;
+            if(values[i]==appearance.borderStyle())selected=i;
+        }
+        int initial=selected;
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("字幕描边")
+            .setSingleChoiceItems(labels,initial,(choice,index)->{
+                choice.dismiss();
+                if(mpv==current&&!current.setSubtitleBorderStyle(values[index]))subtitleNotice("暂时无法切换字幕描边。");
+            }).setNegativeButton("返回",null).create();
+        dialog.setOnShowListener(ignored->RemoteUi.listFocus(dialog,initial));
+        dialog.show();
+    }
+
+    private void chooseSubtitleBackground(MpvPlayback current,SubtitleAppearance appearance){
+        SubtitleAppearance.BackgroundStyle[] values=SubtitleAppearance.BackgroundStyle.values();
+        String[] labels=new String[values.length];
+        int selected=0;
+        for(int i=0;i<values.length;i++){
+            labels[i]=values[i].label;
+            if(values[i]==appearance.backgroundStyle())selected=i;
+        }
+        int initial=selected;
+        AlertDialog dialog=RemoteUi.dialog(this).setTitle("字幕底框")
+            .setSingleChoiceItems(labels,initial,(choice,index)->{
+                choice.dismiss();
+                if(mpv==current&&!current.setSubtitleBackgroundStyle(values[index]))subtitleNotice("暂时无法切换字幕底框。");
+            }).setNegativeButton("返回",null).create();
+        dialog.setOnShowListener(ignored->RemoteUi.listFocus(dialog,initial));
+        dialog.show();
     }
 
     private static String subtitleAppearanceLabel(SubtitleAppearance appearance,SubtitleAppearance.Setting setting){

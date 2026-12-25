@@ -5,7 +5,7 @@ final class PlaybackCapabilities {
     static final PlaybackCapabilities LIBVLC=new PlaybackCapabilities(
         "LibVLC",false,false,true,true,true,false,true,true,true);
     static final PlaybackCapabilities MPV=new PlaybackCapabilities(
-        "mpv",true,true,false,false,false,true,true,true,true);
+        "mpv",true,true,true,true,false,true,true,true,true);
 
     final String engineName;
     final boolean dualSubtitles;

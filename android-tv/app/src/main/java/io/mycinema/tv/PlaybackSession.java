@@ -16,6 +16,10 @@ interface PlaybackSession extends Closeable {
     boolean seekTo(long position);
     List<PlaybackChapter> chapters();
     boolean setSubtitleDelay(boolean secondary,int delayMs);
+    float playbackRate();
+    boolean setPlaybackRate(float rate);
+    long audioDelay();
+    boolean setAudioDelay(long delayMicros);
     long estimatedBufferAheadMs();
     long bufferingMs();
     double measuredMbps();

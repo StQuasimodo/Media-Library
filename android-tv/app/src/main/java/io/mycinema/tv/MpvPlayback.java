@@ -285,7 +285,7 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
     @Override public boolean setPlaybackRate(float rate){
         if(closed||!ready||Float.isNaN(rate)||Float.isInfinite(rate)||rate<0.5f||rate>2f)return false;
         try{
-            MPVLib.setPropertyDouble("speed",rate);
+            MPVLib.setPropertyDouble("speed",(double)rate);
             Double actual=MPVLib.getPropertyDouble("speed");
             return actual!=null&&Math.abs(actual-rate)<0.02;
         }catch(RuntimeException error){

@@ -5,6 +5,8 @@ import java.util.List;
 
 /** Transport operations used by the shared TV controls. Track menus remain engine-specific. */
 interface PlaybackSession extends Closeable {
+    PlaybackCapabilities capabilities();
+    boolean setAudioPreset(PlaybackAudioPreset preset);
     PlaybackController.Snapshot snapshot();
     void reconnect();
     void toggle();

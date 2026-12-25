@@ -164,7 +164,10 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             }
             String auth=endpoint.headers.get("Authorization");
             if(auth!=null)option("http-header-fields","Authorization: "+auth);
-            if(resume>0)option("start",Double.toString(resume/1000.0));
+            if(resume>0){
+                option("hr-seek","yes");
+                option("start",Double.toString(resume/1000.0));
+            }
             if(wantPaused)option("pause","yes");
             for(SubtitleAppearance.Setting setting:SubtitleAppearance.Setting.values()){
                 option(setting.property,Double.toString(setting.nativeValue(subtitleAppearance.value(setting))));

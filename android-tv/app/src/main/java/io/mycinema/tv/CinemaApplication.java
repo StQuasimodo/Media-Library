@@ -25,11 +25,11 @@ public final class CinemaApplication extends Application {
     @Override public void onCreate(){super.onCreate();SubtitleFiles.clearPreviousSessionFiles(this);registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
         @Override public void onActivityStarted(Activity activity){
             if(visible++==0){handler.removeCallbacks(scanTimer);handler.postDelayed(scanTimer,2500);}
-            if(player(activity))scanner().playerStarted();
+            if(player(activity)){scanner().playerStarted();Artwork.setPlaybackActive(true);}
             handler.removeCallbacks(stop);
         }
         @Override public void onActivityStopped(Activity activity){
-            if(player(activity))scanner().playerStopped();
+            if(player(activity)){scanner().playerStopped();Artwork.setPlaybackActive(false);}
             visible=Math.max(0,visible-1);
             if(visible==0){
                 handler.removeCallbacks(scanTimer);

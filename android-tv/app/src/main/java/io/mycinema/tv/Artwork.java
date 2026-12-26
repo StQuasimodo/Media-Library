@@ -23,6 +23,9 @@ final class Artwork implements AutoCloseable {
     private final ExecutorService workers=Executors.newFixedThreadPool(2);
     private final Handler main=new Handler(Looper.getMainLooper());
     private final LruCache<String,Bitmap> bitmaps=new LruCache<String,Bitmap>(8*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getAllocationByteCount();}};
+    private static volatile boolean playbackActive;
+    static void setPlaybackActive(boolean active){playbackActive=active;}
+    static boolean isPlaybackActive(){return playbackActive;}
     private volatile boolean closed;
     interface TransientTransport {byte[] read(URL address) throws Exception;}
     private final TransientTransport transientTransport;
@@ -47,6 +50,7 @@ final class Artwork implements AutoCloseable {
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(address.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder hash=new StringBuilder();for(byte value:digest)hash.append(String.format(java.util.Locale.US,"%02x",value&255));
         String filename=url.getPath().substring(url.getPath().lastIndexOf('/')+1);if(manual&&!filename.matches("[A-Za-z0-9_-]{1,180}\\.(jpg|png|webp)"))throw new IllegalArgumentException("图片标识无效。");
         String relative=kind+"/"+(manual?"manual/"+filename:hash.toString())+".img";File file=resolve(relative);if(file.isFile())return relative;
+        if(playbackActive&&!manual)throw new java.io.IOException("playback-active");
         byte[] bytes;
         if(scope!=null){
             okhttp3.Request request=new okhttp3.Request.Builder().url(address).build();

@@ -59,6 +59,10 @@ public final class PlayerActivity extends Activity {
     private PlaybackSegments segments;
     private PlaybackBookmarks bookmarks;
     private DeviceCapabilityProfile capabilityProfile;
+    private boolean profileRecorded,sessionObservedStutter;
+    private long sessionPlayingSince,sessionPlayedMs;
+    private String observedCodec="";
+    private int observedHeight;
     private EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> chapterSegments;
     private boolean chaptersScanned;
     private SleepTimerPolicy.Mode sleepMode=SleepTimerPolicy.Mode.OFF;
@@ -152,11 +156,18 @@ public final class PlayerActivity extends Activity {
     }
 
     private void closeSession(){
+        flushCapabilityObservation(false);
         dismissNextEpisode();
         updateSkipButton(null,false);
         segmentSeekAt=0;
         chapterSegments=null;
         chaptersScanned=false;
+        profileRecorded=false;
+        sessionObservedStutter=false;
+        sessionPlayingSince=0;
+        sessionPlayedMs=0;
+        observedCodec="";
+        observedHeight=0;
         if(session!=null)session.close();
         session=null;
         controller=null;
@@ -532,11 +543,21 @@ public final class PlayerActivity extends Activity {
             writeTime(state.position,state.duration);
         }
         boolean playing=state.state==PlaybackController.State.PLAYING;
+        long nowTick=SystemClock.elapsedRealtime();
+        if(playing){
+            if(sessionPlayingSince==0)sessionPlayingSince=nowTick;
+            captureVideoInfo();
+            if(session.health()==PlaybackHealth.Cause.DECODE_OR_DISPLAY)sessionObservedStutter=true;
+        }else if(sessionPlayingSince>0){
+            sessionPlayedMs+=Math.max(0,nowTick-sessionPlayingSince);
+            sessionPlayingSince=0;
+        }
         updateSkipButton(segmentAt(state,seekable),playing);
         String playLabel=playing?"暂停":"播放";
         if(!playLabel.contentEquals(toggle.getText()))toggle.setText(playLabel);
         boolean waiting=state.state==PlaybackController.State.CONNECTING||state.state==PlaybackController.State.BUFFERING;
         boolean failed=state.state==PlaybackController.State.ERROR;
+        if(failed)flushCapabilityObservation(true);
         UiMotion.visibility(recoveryPanel,waiting||failed);
         if(waiting||failed){
             long now=SystemClock.elapsedRealtime();
@@ -562,6 +583,55 @@ public final class PlayerActivity extends Activity {
             findViewById(R.id.player_recovery_quality).setVisibility(qualityButton.getVisibility());
         }
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);
+    }
+
+    private void captureVideoInfo(){
+        if(!observedCodec.isEmpty()&&observedHeight>0)return;
+        DeviceCapabilityProfile.VideoInfo cloud=DeviceCapabilityProfile.parseCloudVariant(cloudVariant);
+        if(cloud!=null){
+            observedCodec=cloud.codec;
+            observedHeight=cloud.height;
+            return;
+        }
+        if(mpv!=null){
+            DeviceCapabilityProfile.VideoInfo info=mpv.videoInfo();
+            if(info!=null){observedCodec=info.codec;observedHeight=info.height;}
+            return;
+        }
+        MediaPlayer player=controller==null?null:controller.engine();
+        if(player==null)return;
+        IMedia media=player.getMedia();
+        if(media==null)return;
+        try{
+            for(int i=0;i<media.getTrackCount();i++){
+                IMedia.Track track=media.getTrack(i);
+                if(track instanceof IMedia.VideoTrack){
+                    IMedia.VideoTrack video=(IMedia.VideoTrack)track;
+                    DeviceCapabilityProfile.VideoInfo info=new DeviceCapabilityProfile.VideoInfo(track.codec,video.height);
+                    if(info.valid()){observedCodec=info.codec;observedHeight=info.height;break;}
+                }
+            }
+        }finally{media.release();}
+    }
+
+    private void flushCapabilityObservation(boolean failed){
+        if(sessionPlayingSince>0){
+            sessionPlayedMs+=Math.max(0,SystemClock.elapsedRealtime()-sessionPlayingSince);
+            sessionPlayingSince=0;
+        }
+        if(profileRecorded||capabilityProfile==null||session==null)return;
+        captureVideoInfo();
+        if(observedCodec.isEmpty()||observedHeight<=0)return;
+        String engine=mpv!=null?"mpv":"libvlc";
+        boolean software=getPreferences(0).getBoolean("software",false);
+        if(failed){
+            capabilityProfile.record(observedCodec,observedHeight,engine,software,DeviceCapabilityProfile.Outcome.FAILED);
+            profileRecorded=true;
+        }else if(sessionPlayedMs>=15_000){
+            capabilityProfile.record(observedCodec,observedHeight,engine,software,
+                sessionObservedStutter?DeviceCapabilityProfile.Outcome.STUTTER:DeviceCapabilityProfile.Outcome.SMOOTH);
+            profileRecorded=true;
+        }
     }
 
     private EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> trustedChapterSegments(long duration){

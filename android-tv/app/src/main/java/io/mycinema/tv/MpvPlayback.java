@@ -326,6 +326,19 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             return false;
         }
     }
+    DeviceCapabilityProfile.VideoInfo videoInfo(){
+        if(closed||!initialized)return null;
+        try{
+            String codec=MPVLib.getPropertyString("video-codec");
+            Integer h=MPVLib.getPropertyInt("video-params/h");
+            if(h==null||h<=0)h=MPVLib.getPropertyInt("height");
+            if(codec==null||h==null||h<=0)return null;
+            DeviceCapabilityProfile.VideoInfo info=new DeviceCapabilityProfile.VideoInfo(codec,h);
+            return info.valid()?info:null;
+        }catch(RuntimeException ignored){
+            return null;
+        }
+    }
     @Override public float playbackRate(){
         if(closed||!initialized)return 1f;
         Double speed=MPVLib.getPropertyDouble("speed");

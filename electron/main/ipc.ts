@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { QuarkWebSession } from './services/quark/webSession';
 import { validateHttpUrl } from '../../src/shared/validation';
 import type { QuarkMatchQuery } from '../../src/shared/quarkSync';
+import { precomputeLocalMedia } from './services/mediaPrecompute';
 
 type Handler = (...args: never[]) => unknown;
 
@@ -430,6 +431,13 @@ export function registerIpc(runtime: AppRuntime): void {
     if (result.canceled || result.filePaths.length === 0) return null;
     runtime.quarkSync.assertIdle();
     return runtime.backup.exportForTv(result.filePaths[0]);
+  });
+
+  handle('precompute:analyzeFile', (filePath: unknown) => {
+    return precomputeLocalMedia(assertString(filePath, '本地视频路径'), runtime.precompute);
+  });
+  handle('precompute:enforceQuota', () => {
+    return runtime.precompute.enforceQuota();
   });
 }
 

@@ -1622,13 +1622,16 @@ public final class MainActivity extends Activity {
         about.addView(text("Android "+android.os.Build.VERSION.RELEASE+" / API "+android.os.Build.VERSION.SDK_INT
                 +"  ·  My Cinema TV "+BuildConfig.VERSION_NAME,14,SECONDARY));
         about.addView(text("应用更新",18,PRIMARY));
-        if(downloadedUpdate!=null)about.addView(button("安装已下载更新",()->installDownloadedUpdate(downloadedUpdate)));
+        if(downloadedUpdate!=null){
+            about.addView(button("安装已下载更新",()->installDownloadedUpdate(downloadedUpdate)));
+            about.addView(button("导出到下载目录（文件管理器安装）",()->exportDownloadedUpdate(downloadedUpdate)));
+        }
         about.addView(button("检查更新",()->job("检查更新…",updates::check,next->{if(next==null)toast("当前已是最新版本。");else updateAvailable(next);})));
         about.addView(button(updates.automatic()?"自动检查更新：开启":"自动检查更新：关闭",()->{
             updates.automatic(!updates.automatic());show("settings","");
         }));
         about.addView(button("更新来源："+mirrorName(),this::chooseUpdateMirror));
-        about.addView(text("安装包须通过更新清单签名、文件哈希与应用身份校验。影视资料与图片来自 TMDB。",14,SECONDARY));
+        about.addView(text("安装包须通过更新清单签名、文件哈希与应用身份校验。若电视仅允许文件管理器安装，可在下载后于 Download/MyCinema/ 目录点击安装。影视资料与图片来自 TMDB。",14,SECONDARY));
     }
 
     private LinearLayout settingsSection(LinearLayout content,String title){
@@ -1658,9 +1661,25 @@ public final class MainActivity extends Activity {
     }
     private void installDownloadedUpdate(java.io.File file){
         if(android.os.Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,android.net.Uri.parse("package:"+getPackageName())));toast("允许本应用安装后请返回重试。");return;}
-        job("备份并校验安装包…",()->{Intent install=updates.installer(file);TvBackup backup=new TvBackup(this);backup.writeLocal("before-update.json",backup.snapshot());return install;},intent->{try{startActivity(intent);}catch(Exception error){toast("无法打开系统安装器，请检查系统安装权限。");}});
+        job("备份并校验安装包…",()->{TvUpdates.PreparedInstall prepared=updates.prepareInstall(file);TvBackup backup=new TvBackup(this);backup.writeLocal("before-update.json",backup.snapshot());return prepared;},prepared->{
+            try{startActivity(prepared.installer);}
+            catch(Exception error){showFileManagerInstallGuide(prepared.exportedApk,prepared.displayPath,"系统拦截了直接安装，请使用电视自带文件管理器完成覆盖安装。");}
+        });
     }
-    private void updateAvailable(JSONObject next){RemoteUi.dialog(this).setTitle("发现新版本 "+Json.text(next,"version")).setMessage("下载完成后校验并交给系统安装器，原收藏与账号数据保留。\n"+(next.optJSONObject("asset")==null?"":next.optJSONObject("asset").optLong("bytes")/1024/1024+" MB")).setNegativeButton("稍后",null).setPositiveButton("下载更新",(dialog,n)->job("下载更新…",()->updates.download((done,total)->runOnUiThread(()->{if(!disposed)busy.setText("更新下载 "+done/1024/1024+" / "+total/1024/1024+" MB");})),file->{downloadedUpdate=file;RemoteUi.dialog(this).setTitle("更新已验证").setMessage("开始系统安装？").setNegativeButton("稍后",null).setPositiveButton("安装",(d,k)->installDownloadedUpdate(file)).show();})).show();}
+    private void exportDownloadedUpdate(java.io.File file){
+        job("备份并导出安装包…",()->{TvBackup backup=new TvBackup(this);backup.writeLocal("before-update.json",backup.snapshot());return updates.exportForFileManager(file);},
+            exported->showFileManagerInstallGuide(exported,"Download/MyCinema/"+exported.getName(),"已通过安全校验并导出到公共下载目录。"));
+    }
+    private void showFileManagerInstallGuide(java.io.File exported,String displayPath,String lead){
+        String path=displayPath==null||displayPath.isEmpty()?"Download/MyCinema/":displayPath;
+        android.app.AlertDialog.Builder dialog=RemoteUi.dialog(this).setTitle("使用文件管理器安装")
+            .setMessage(lead+"\n\n文件位置：\n内部存储 / "+path+"\n\n打开电视「文件管理器」，进入该目录点击安装包即可覆盖更新，原收藏与账号保留。")
+            .setNegativeButton("关闭",null);
+        Intent fm=updates.fileManagerIntent(exported);
+        if(fm!=null)dialog.setPositiveButton("打开文件管理器",(d,w)->{try{startActivity(fm);}catch(Exception ignored){toast("请手动打开电视文件管理器，进入 "+path);}});
+        dialog.show();
+    }
+    private void updateAvailable(JSONObject next){RemoteUi.dialog(this).setTitle("发现新版本 "+Json.text(next,"version")).setMessage("下载完成后会校验签名与哈希，并同步导出到 Download/MyCinema/ 供文件管理器安装，原收藏与账号数据保留。\n"+(next.optJSONObject("asset")==null?"":next.optJSONObject("asset").optLong("bytes")/1024/1024+" MB")).setNegativeButton("稍后",null).setPositiveButton("下载更新",(dialog,n)->job("下载更新…",()->updates.download((done,total)->runOnUiThread(()->{if(!disposed)busy.setText("更新下载 "+done/1024/1024+" / "+total/1024/1024+" MB");})),file->{downloadedUpdate=file;java.io.File exported=updates.exportedFile();android.app.AlertDialog.Builder done=RemoteUi.dialog(this).setTitle("更新已验证").setMessage(exported==null?"开始系统安装？":"安装包已校验并保存到：\n内部存储 / Download/MyCinema/"+exported.getName()+"\n\n若电视仅允许文件管理器安装，请选择「文件管理器安装」。").setNegativeButton("稍后",null).setPositiveButton("直接安装",(d,k)->installDownloadedUpdate(file));if(exported!=null)done.setNeutralButton("文件管理器安装",(d,k)->showFileManagerInstallGuide(exported,"Download/MyCinema/"+exported.getName(),"安装包已就绪。"));done.show();})).show();}
     private void configureKey(){LinearLayout form=column();EditText field=field(form,"TMDB API Key / Read Access Token","",false);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);form.addView(text("验证成功后由Android Keystore保护保存。",13,SECONDARY));formDialog("配置TMDB",form,()->{String key=field.getText().toString().trim();if(key.isEmpty())throw new IllegalArgumentException("请输入TMDB凭据。");job("验证TMDB…",()->{TmdbClient.verifyKey(key,language);secrets.save(key);return true;},done->{show("settings","");toast("TMDB配置已验证并安全保存。");});});}
     private void backupDocument(boolean export){
         if(disposed||isFinishing()||working){toast("请等待当前操作完成。");return;}

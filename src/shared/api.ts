@@ -162,6 +162,15 @@ export interface CinemaApi {
     exportJson(): Promise<ExportResult | null>;
     exportForTv(): Promise<ExportResult | null>;
   };
+  precompute?: {
+    analyzeFile(filePath: string): Promise<{
+      available: boolean;
+      cached: boolean;
+      reason?: string;
+      manifest?: unknown;
+    }>;
+    enforceQuota(): Promise<{ totalBytes: number; evicted: number }>;
+  };
 }
 
 /** Thrown in the renderer when an IPC call returns an error envelope. */

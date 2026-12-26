@@ -380,3 +380,44 @@ export async function probeMediaChapters(
     return { available: false, durationMs: 0, chapters: [] };
   }
 }
+
+export interface PrecomputeResult {
+  available: boolean;
+  cached: boolean;
+  reason?: string;
+  manifest?: PrecomputeManifest;
+}
+
+export async function precomputeLocalMedia(
+  filePath: string,
+  cache: MediaPrecomputeCache,
+  ffprobeBin = 'ffprobe',
+): Promise<PrecomputeResult> {
+  const stat = await fs.stat(filePath).catch(() => null);
+  if (!stat || !stat.isFile()) {
+    return { available: false, cached: false, reason: '本地视频文件不存在或无法读取。' };
+  }
+  const key = computePrecomputeKey(filePath, stat.size, stat.mtimeMs);
+  const existing = await cache.readManifest(key);
+  if (existing) {
+    return { available: true, cached: true, manifest: existing };
+  }
+  const probed = await probeMediaChapters(filePath, ffprobeBin);
+  if (!probed.available) {
+    return { available: false, cached: false, reason: '未检测到 ffprobe，跳过本地预计算。' };
+  }
+  const segments = extractTrustedSegmentsFromChapters(probed.chapters, probed.durationMs);
+  const plan = probed.durationMs > 0 ? planStoryboard(probed.durationMs) : undefined;
+  const manifest: PrecomputeManifest = {
+    version: 1,
+    key,
+    durationMs: probed.durationMs,
+    segments,
+    storyboard: plan
+      ? { spriteFile: 'sprite.jpg', vttFile: 'storyboard.vtt', plan }
+      : undefined,
+    updatedAt: Date.now(),
+  };
+  await cache.writeManifest(manifest);
+  return { available: true, cached: false, manifest };
+}

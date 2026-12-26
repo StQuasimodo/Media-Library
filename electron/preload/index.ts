@@ -163,6 +163,10 @@ const api: CinemaApi = {
     exportJson: () => invoke<ExportResult | null>('data:exportJson'),
     exportForTv: () => invoke<ExportResult | null>('data:exportForTv'),
   },
+  precompute: {
+    analyzeFile: (filePath: string) => invoke('precompute:analyzeFile', filePath),
+    enforceQuota: () => invoke('precompute:enforceQuota'),
+  },
 };
 
 contextBridge.exposeInMainWorld('cinema', api);

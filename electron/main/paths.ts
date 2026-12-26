@@ -12,6 +12,7 @@ export interface AppPaths {
   credentialsFile: string;
   windowStateFile: string;
   exportsDir: string;
+  precomputeDir: string;
 }
 
 /**
@@ -30,5 +31,6 @@ export function resolveAppPaths(userData: string): AppPaths {
     credentialsFile: join(userData, 'credentials.json'),
     windowStateFile: join(userData, 'window-state.json'),
     exportsDir: join(userData, 'exports'),
+    precomputeDir: join(userData, 'precompute'),
   };
 }

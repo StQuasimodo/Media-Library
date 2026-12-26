@@ -82,6 +82,13 @@ public class TrustedSegmentsAndProfileTest {
         assertEquals(v4k, PlaybackVersionPolicy.recommend(versions, 30.0, v -> true, null));
         // With profile penalizing 4K HEVC, 1080p H264 is recommended instead.
         assertEquals(v1080, PlaybackVersionPolicy.recommend(versions, 30.0, v -> true, profile));
+
+        DeviceCapabilityProfile.VideoInfo parsed = DeviceCapabilityProfile.parseCloudVariant("4k|3840|2160|hevc|aac|2|HLS");
+        assertNotNull(parsed);
+        assertEquals("hevc", parsed.codec);
+        assertEquals(2160, parsed.height);
+        assertNull(DeviceCapabilityProfile.parseCloudVariant(""));
+        assertNull(DeviceCapabilityProfile.parseCloudVariant("bad|selector"));
     }
 
     @Test public void subtitleAppearanceExtendedStyleEnumsResolveSafely() {

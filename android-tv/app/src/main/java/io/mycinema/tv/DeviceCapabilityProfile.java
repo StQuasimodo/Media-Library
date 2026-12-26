@@ -64,6 +64,33 @@ final class DeviceCapabilityProfile {
         }
     }
 
+    static final class VideoInfo {
+        final String codec;
+        final int height;
+
+        VideoInfo(String codec, int height) {
+            this.codec = normalizeCodec(codec);
+            this.height = Math.max(0, height);
+        }
+
+        boolean valid() {
+            return !"unknown".equals(codec) && height > 0;
+        }
+    }
+
+    static VideoInfo parseCloudVariant(String selector) {
+        if (selector == null || selector.isEmpty()) return null;
+        String[] parts = selector.split("\\|");
+        if (parts.length < 4) return null;
+        try {
+            int height = Integer.parseInt(parts[2]);
+            VideoInfo info = new VideoInfo(parts[3], height);
+            return info.valid() ? info : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
     interface Store {
         String getString(String key, String fallback);
         void putString(String key, String value);

@@ -15,6 +15,7 @@ import { TmdbProvider } from './services/metadata/tmdb';
 import { QuarkLibrary } from './services/quark/library';
 import { QuarkSync } from './services/quark/sync';
 import { LibraryRefresh } from './services/libraryRefresh';
+import { MediaPrecomputeCache } from './services/mediaPrecompute';
 
 export interface CoreContext {
   db: SqlDatabase;
@@ -50,12 +51,14 @@ export class AppRuntime {
   readonly quarkSync: QuarkSync;
   readonly refresh: LibraryRefresh;
   readonly updates: DesktopUpdates;
+  readonly precompute: MediaPrecomputeCache;
 
   constructor(
     readonly paths: AppPaths,
     private readonly options: RuntimeOptions,
   ) {
     this.updates = new DesktopUpdates(options.appVersion,paths.userData);
+    this.precompute = new MediaPrecomputeCache(paths.precomputeDir);
     this.quark = new QuarkLibrary(paths.userData);
     this.quarkSync = new QuarkSync(() => ({db:this.db,repo:this.repo,library:this.library,metadata:this.metadata}));
     this.refresh = new LibraryRefresh(() => ({repo:this.repo,metadata:this.metadata}), this.quarkSync, this.quark);

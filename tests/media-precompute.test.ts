@@ -11,6 +11,7 @@ import {
   formatStoryboardVtt,
   parseSilenceIntervals,
   planStoryboard,
+  precomputeLocalMedia,
 } from '../electron/main/services/mediaPrecompute';
 
 const tempDirs: string[] = [];
@@ -111,5 +112,32 @@ describe('mediaPrecompute', () => {
     expect(evicted).toBe(1);
     expect(await cache.readManifest(keyOld)).toBeNull();
     expect(await cache.readManifest(keyNew)).not.toBeNull();
+  });
+
+  it('precomputeLocalMedia degrades gracefully for missing files and returns cached manifests immediately', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mycinema-precompute-e2e-'));
+    tempDirs.push(dir);
+    const cache = new MediaPrecomputeCache(path.join(dir, 'cache'));
+
+    const missing = await precomputeLocalMedia(path.join(dir, 'does-not-exist.mkv'), cache);
+    expect(missing.available).toBe(false);
+    expect(missing.cached).toBe(false);
+
+    const videoFile = path.join(dir, 'sample.mkv');
+    await fs.writeFile(videoFile, Buffer.from('dummy-video'));
+    const stat = await fs.stat(videoFile);
+    const key = computePrecomputeKey(videoFile, stat.size, stat.mtimeMs);
+    await cache.writeManifest({
+      version: 1,
+      key,
+      durationMs: 1_200_000,
+      segments: [{ kind: 'intro', startMs: 0, endMs: 90_000, source: 'chapter', confidence: 'high' }],
+      updatedAt: Date.now(),
+    });
+
+    const hit = await precomputeLocalMedia(videoFile, cache, 'nonexistent-ffprobe-binary');
+    expect(hit.available).toBe(true);
+    expect(hit.cached).toBe(true);
+    expect(hit.manifest?.segments).toHaveLength(1);
   });
 });

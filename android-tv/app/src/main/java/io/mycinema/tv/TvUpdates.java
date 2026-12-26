@@ -1,12 +1,15 @@
 package io.mycinema.tv;
 
+import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.util.Base64;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -71,13 +74,35 @@ final class TvUpdates implements AutoCloseable {
         }catch(Exception error){failure=error;}
         throw new IllegalStateException(failure instanceof IllegalArgumentException?failure.getMessage():"更新服务暂不可用，请检查网络或配置镜像。");
     }
+    static final class PreparedInstall {
+        final Intent installer;
+        final File exportedApk;
+        final String displayPath;
+
+        PreparedInstall(Intent installer,File exportedApk,String displayPath){
+            this.installer=installer;
+            this.exportedApk=exportedApk;
+            this.displayPath=displayPath;
+        }
+    }
+
+    private static final String[] FILE_MANAGER_PACKAGES={
+        "com.changhong.filemanager",
+        "com.changhong.tvos.filemanager",
+        "com.changhong.filebrowser",
+        "com.hisilicon.explorer",
+        "com.mediatek.filemanager",
+        "com.droidlogic.FileBrower",
+        "com.android.documentsui"
+    };
+
     interface Progress {void changed(long done,long total);}
     File download(Progress progress) throws Exception {
         if(manifest==null)throw new IllegalStateException("请先检查更新。");JSONObject asset=manifest.getJSONObject("asset");String hash=asset.getString("sha256");long size=asset.getLong("bytes");File directory=new File(context.getFilesDir(),"updates");if(!directory.isDirectory()&&!directory.mkdirs())throw new java.io.IOException();File file=new File(directory,hash+".apk"),temporary=new File(directory,hash+".part");
-        if(file.isFile())try{installer(file);return file;}catch(Exception ignored){file.delete();}
+        if(file.isFile())try{installer(file);tryExportQuietly(file);return file;}catch(Exception ignored){file.delete();}
         for(String source:sources(asset.getString("url")))try(Response response=response(source,true)){
             MessageDigest digest=MessageDigest.getInstance("SHA-256");long count=0;try(InputStream input=response.body().byteStream();FileOutputStream output=new FileOutputStream(temporary)){byte[] buffer=new byte[65536];for(int n;(n=input.read(buffer))!=-1;){if(closed||Thread.currentThread().isInterrupted())throw new java.io.IOException();count+=n;if(count>size)throw new IllegalArgumentException("更新包大小不符。");digest.update(buffer,0,n);output.write(buffer,0,n);progress.changed(count,size);}output.getFD().sync();}
-            if(count!=size||!hex(digest.digest()).equals(hash))throw new IllegalArgumentException("更新包校验失败，已拒绝安装。");validatePackage(temporary);if(file.exists()&&!file.delete())throw new java.io.IOException();if(!temporary.renameTo(file))throw new java.io.IOException();return file;
+            if(count!=size||!hex(digest.digest()).equals(hash))throw new IllegalArgumentException("更新包校验失败，已拒绝安装。");validatePackage(temporary);if(file.exists()&&!file.delete())throw new java.io.IOException();if(!temporary.renameTo(file))throw new java.io.IOException();tryExportQuietly(file);return file;
         }catch(Exception error){temporary.delete();}
         throw new IllegalStateException("更新包下载或校验失败，请检查镜像和网络。");
     }
@@ -85,9 +110,123 @@ final class TvUpdates implements AutoCloseable {
         PackageManager pm=context.getPackageManager();PackageInfo candidate=pm.getPackageArchiveInfo(file.getPath(),PackageManager.GET_SIGNATURES),current=pm.getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNATURES);
         if(candidate==null||!context.getPackageName().equals(candidate.packageName)||candidate.versionCode!=manifest.optInt("versionCode")||!manifest.optString("version").equals(candidate.versionName)||candidate.signatures==null||candidate.signatures.length!=1||current.signatures==null||current.signatures.length!=1||!candidate.signatures[0].equals(current.signatures[0]))throw new IllegalArgumentException("安装包应用身份或签名不符，已拒绝安装。");
     }
+    private void verifyPrivateFile(File file) throws Exception {
+        if(manifest==null||file.length()!=manifest.getJSONObject("asset").getLong("bytes"))throw new IllegalStateException("请重新下载更新包。");
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");
+        try(InputStream input=new FileInputStream(file)){byte[] buffer=new byte[65536];for(int n;(n=input.read(buffer))!=-1;)hash.update(buffer,0,n);}
+        if(!hex(hash.digest()).equals(manifest.getJSONObject("asset").getString("sha256")))throw new IllegalStateException("文件已变化，已拒绝安装。");
+        validatePackage(file);
+    }
     Intent installer(File file) throws Exception {
-        if(manifest==null||file.length()!=manifest.getJSONObject("asset").getLong("bytes"))throw new IllegalStateException("请重新下载更新包。");MessageDigest hash=MessageDigest.getInstance("SHA-256");try(InputStream input=new FileInputStream(file)){byte[] buffer=new byte[65536];for(int n;(n=input.read(buffer))!=-1;)hash.update(buffer,0,n);}if(!hex(hash.digest()).equals(manifest.getJSONObject("asset").getString("sha256")))throw new IllegalStateException("文件已变化，已拒绝安装。");validatePackage(file);
+        verifyPrivateFile(file);
+        return contentInstallerIntent(file);
+    }
+    private Intent contentInstallerIntent(File file){
         return new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://"+context.getPackageName()+".updates/package/"+file.getName()),"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    }
+    PreparedInstall prepareInstall(File file) throws Exception {
+        verifyPrivateFile(file);
+        File exported=tryExportQuietly(file);
+        Intent intent;
+        if(exported!=null&&Build.VERSION.SDK_INT<24){
+            intent=new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.fromFile(exported),"application/vnd.android.package-archive").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }else{
+            intent=contentInstallerIntent(file);
+        }
+        String displayPath=exported==null?"":"Download/MyCinema/"+exported.getName();
+        return new PreparedInstall(intent,exported,displayPath);
+    }
+    private File tryExportQuietly(File verifiedPrivateFile){
+        try{return exportForFileManager(verifiedPrivateFile);}catch(Exception ignored){return null;}
+    }
+    @SuppressWarnings("deprecation") File exportForFileManager(File file) throws Exception {
+        verifyPrivateFile(file);
+        if(!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))throw new IllegalStateException("共享存储未就绪，无法导出到下载目录。");
+        JSONObject asset=manifest.getJSONObject("asset");
+        String fileName=sanitizeExportFilename(Json.text(asset,"name"));
+        String expectedSha256=asset.getString("sha256");
+        File dir=new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),"MyCinema");
+        File exported=copyAndVerifyExport(file,dir,fileName,expectedSha256);
+        cleanupOldExports(dir,fileName);
+        try{MediaScannerConnection.scanFile(context,new String[]{exported.getAbsolutePath()},new String[]{"application/vnd.android.package-archive"},null);}catch(Exception ignored){}
+        return exported;
+    }
+    File exportedFile(){
+        if(manifest==null||!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))return null;
+        try{
+            JSONObject asset=manifest.optJSONObject("asset");
+            if(asset==null)return null;
+            String fileName=sanitizeExportFilename(Json.text(asset,"name"));
+            @SuppressWarnings("deprecation") File dir=new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),"MyCinema");
+            File target=new File(dir,fileName);
+            return target.isFile()&&target.length()==asset.optLong("bytes",-1)?target:null;
+        }catch(Exception ignored){
+            return null;
+        }
+    }
+    Intent fileManagerIntent(File exportedApk){
+        PackageManager pm=context.getPackageManager();
+        if(exportedApk!=null&&Build.VERSION.SDK_INT<24){
+            File folder=exportedApk.getParentFile();
+            if(folder!=null){
+                Intent viewFolder=new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.fromFile(folder),"resource/folder").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if(viewFolder.resolveActivity(pm)!=null)return viewFolder;
+            }
+        }
+        Intent downloads=new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if(downloads.resolveActivity(pm)!=null)return downloads;
+        for(String pkg:FILE_MANAGER_PACKAGES){
+            Intent launch=pm.getLaunchIntentForPackage(pkg);
+            if(launch!=null)return launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        return null;
+    }
+    static String sanitizeExportFilename(String raw){
+        if(raw==null||!raw.matches("My-Cinema-TV-[a-zA-Z0-9.-]+\\.apk")||raw.contains(".."))throw new IllegalArgumentException("导出安装包文件名无效。");
+        return raw;
+    }
+    static File copyAndVerifyExport(File source,File dir,String fileName,String expectedSha256) throws Exception {
+        String safeName=sanitizeExportFilename(fileName);
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException("无法创建下载目录。");
+        File target=new File(dir,safeName);
+        File temp=new File(dir,safeName+".part");
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new FileInputStream(source);FileOutputStream out=new FileOutputStream(temp)){
+            byte[] buffer=new byte[65536];
+            for(int n;(n=in.read(buffer))!=-1;){
+                digest.update(buffer,0,n);
+                out.write(buffer,0,n);
+            }
+            out.getFD().sync();
+        }catch(Exception error){
+            temp.delete();
+            throw error;
+        }
+        if(!hex(digest.digest()).equals(expectedSha256)){
+            temp.delete();
+            throw new IllegalStateException("导出安装包校验失败。");
+        }
+        if(target.exists()&&!target.delete()){
+            temp.delete();
+            throw new java.io.IOException("无法覆盖旧安装包。");
+        }
+        if(!temp.renameTo(target)){
+            temp.delete();
+            throw new java.io.IOException("无法保存导出安装包。");
+        }
+        return target;
+    }
+    static int cleanupOldExports(File dir,String keepFileName){
+        File[] children=dir==null?null:dir.listFiles();
+        if(children==null)return 0;
+        int removed=0;
+        for(File child:children){
+            String name=child.getName();
+            if(child.isFile()&&!name.equals(keepFileName)&&name.startsWith("My-Cinema-TV-")&&(name.endsWith(".apk")||name.endsWith(".apk.part"))){
+                if(child.delete())removed++;
+            }
+        }
+        return removed;
     }
     static String hex(byte[] bytes){StringBuilder value=new StringBuilder();for(byte b:bytes)value.append(String.format(java.util.Locale.US,"%02x",b&255));return value.toString();}
     @Override public void close(){closed=true;checks.shutdownNow();Call call=active;if(call!=null)call.cancel();}

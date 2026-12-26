@@ -168,6 +168,7 @@ public final class PlayerActivity extends Activity {
         sessionPlayedMs=0;
         observedCodec="";
         observedHeight=0;
+        videoInfoProbeAt=0;
         if(session!=null)session.close();
         session=null;
         controller=null;
@@ -585,8 +586,13 @@ public final class PlayerActivity extends Activity {
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);
     }
 
+    private long videoInfoProbeAt;
+
     private void captureVideoInfo(){
         if(!observedCodec.isEmpty()&&observedHeight>0)return;
+        long now=SystemClock.elapsedRealtime();
+        if(now-videoInfoProbeAt<2000)return;
+        videoInfoProbeAt=now;
         DeviceCapabilityProfile.VideoInfo cloud=DeviceCapabilityProfile.parseCloudVariant(cloudVariant);
         if(cloud!=null){
             observedCodec=cloud.codec;

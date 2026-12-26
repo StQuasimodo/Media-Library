@@ -26,11 +26,25 @@ public class PlaybackContinuityTest {
         assertTrue(PlaybackCapabilities.MPV.audioSync);
         assertTrue(PlaybackCapabilities.MPV.playbackSpeed);
         assertTrue(PlaybackCapabilities.MPV.audioPresets);
-        assertFalse(PlaybackCapabilities.MPV.aspectRatio);
+        assertTrue(PlaybackCapabilities.MPV.aspectRatio);
         assertTrue(PlaybackCapabilities.MPV.chapters);
         assertTrue(PlaybackCapabilities.MPV.bookmarks);
         assertTrue(PlaybackCapabilities.MPV.sleepTimer);
         assertTrue(PlaybackCapabilities.MPV.summary().contains("mpv"));
+    }
+
+    @Test public void picturePresetsAspectModesAndArtworkPauseGateWork(){
+        assertEquals(PlaybackPicturePreset.STANDARD,PlaybackPicturePreset.fromKey(null));
+        assertEquals(PlaybackPicturePreset.CINEMA,PlaybackPicturePreset.fromKey("cinema"));
+        assertEquals(0,PlaybackPicturePreset.STANDARD.brightness);
+        assertEquals(PlaybackPicturePreset.AspectMode.AUTO,PlaybackPicturePreset.AspectMode.fromKey("unknown"));
+        assertEquals(PlaybackPicturePreset.AspectMode.FILL,PlaybackPicturePreset.AspectMode.fromKey("fill"));
+        assertEquals(1.0,PlaybackPicturePreset.AspectMode.FILL.mpvPanscan,0.001);
+
+        Artwork.setPlaybackActive(true);
+        assertTrue(Artwork.isPlaybackActive());
+        Artwork.setPlaybackActive(false);
+        assertFalse(Artwork.isPlaybackActive());
     }
 
     @Test public void audioPresetsResolveSafelyWithPeakLimiters(){

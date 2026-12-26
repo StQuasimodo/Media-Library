@@ -948,6 +948,8 @@ public final class PlayerActivity extends Activity {
             labels.add("章节");actions.add(this::chapterOptions);
             if(caps.playbackSpeed){labels.add("播放速度");actions.add(this::selectSpeed);}
             if(caps.audioSync){labels.add("调整音频同步");actions.add(this::adjustAudioDelay);}
+            if(caps.aspectRatio){labels.add("画面比例");actions.add(this::displayOptions);}
+            labels.add("画面预设 · "+currentPicturePreset().label);actions.add(this::pictureOptions);
         }else{
             if(controller==null)return;
             if(controller.engine()==null){showStreamDiagnostics();return;}
@@ -1110,6 +1112,26 @@ public final class PlayerActivity extends Activity {
             }).setNegativeButton("返回",null),0);
     }
     private void displayOptions(){
+        if(mpv!=null){
+            MpvPlayback current=mpv;
+            PlaybackPicturePreset.AspectMode[] modes=PlaybackPicturePreset.AspectMode.values();
+            String[] labels=new String[modes.length];
+            PlaybackPicturePreset.AspectMode activeMode=PlaybackPicturePreset.AspectMode.fromKey(getPreferences(0).getString("mpvAspect","auto"));
+            int selected=0;
+            for(int i=0;i<modes.length;i++){
+                labels[i]=modes[i].label;
+                if(modes[i]==activeMode)selected=i;
+            }
+            RemoteUi.showList(RemoteUi.dialog(this).setTitle("画面比例")
+                .setSingleChoiceItems(labels,selected,(d,index)->{
+                    PlaybackPicturePreset.AspectMode next=modes[index];
+                    getPreferences(0).edit().putString("mpvAspect",next.key).apply();
+                    if(mpv==current&&current.setAspectMode(next))showHint("画面比例 · "+next.label);
+                    d.dismiss();
+                }).setNegativeButton("返回",null),selected);
+            return;
+        }
+        if(controller==null)return;
         MediaPlayer.ScaleType[] modes={MediaPlayer.ScaleType.SURFACE_BEST_FIT,MediaPlayer.ScaleType.SURFACE_FIT_SCREEN,
             MediaPlayer.ScaleType.SURFACE_FILL,MediaPlayer.ScaleType.SURFACE_16_9,MediaPlayer.ScaleType.SURFACE_4_3,
             MediaPlayer.ScaleType.SURFACE_ORIGINAL};
@@ -1122,6 +1144,36 @@ public final class PlayerActivity extends Activity {
                 getPreferences(0).edit().putString("display",modes[index].name()).apply();
                 d.dismiss();
             }).setNegativeButton("返回",null),selected);
+    }
+
+    private PlaybackPicturePreset currentPicturePreset(){
+        return PlaybackPicturePreset.fromKey(getPreferences(0).getString("picturePreset",PlaybackPicturePreset.STANDARD.key));
+    }
+
+    private void pictureOptions(){
+        MpvPlayback current=mpv;
+        if(current==null)return;
+        PlaybackPicturePreset[] presets=PlaybackPicturePreset.values();
+        boolean hdrEnabled=getPreferences(0).getBoolean("hdrToSdr",false);
+        String[] labels=new String[presets.length+1];
+        PlaybackPicturePreset activePreset=currentPicturePreset();
+        for(int i=0;i<presets.length;i++){
+            labels[i]=presets[i].label+(presets[i]==activePreset?"     当前":"");
+        }
+        labels[presets.length]="HDR 转 SDR（实验） · "+(hdrEnabled?"已开启":"已关闭");
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("画面预设与实验")
+            .setItems(labels,(d,index)->{
+                if(mpv!=current)return;
+                if(index<presets.length){
+                    PlaybackPicturePreset next=presets[index];
+                    getPreferences(0).edit().putString("picturePreset",next.key).apply();
+                    if(current.setPicturePreset(next))showHint("画面预设 · "+next.label);
+                }else{
+                    boolean nextHdr=!hdrEnabled;
+                    getPreferences(0).edit().putBoolean("hdrToSdr",nextHdr).apply();
+                    if(current.setHdrToSdr(nextHdr))showHint("HDR 转 SDR（实验） · "+(nextHdr?"已开启":"已关闭"));
+                }
+            }).setNegativeButton("返回",null),0);
     }
 
     private void decoderOptions(){

@@ -187,6 +187,20 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
             if(secondaryDelay!=0)option(subtitleDelayProperty(true),Double.toString(secondaryDelay/1000.0));
             PlaybackAudioPreset audioPreset=PlaybackAudioPreset.fromKey(activity.getPreferences(0).getString("audioPreset","original"));
             if(!audioPreset.mpvFilter.isEmpty())option("af",audioPreset.mpvFilter);
+            PlaybackPicturePreset picturePreset=PlaybackPicturePreset.fromKey(activity.getPreferences(0).getString("picturePreset","standard"));
+            if(picturePreset.brightness!=0)option("brightness",Integer.toString(picturePreset.brightness));
+            if(picturePreset.contrast!=0)option("contrast",Integer.toString(picturePreset.contrast));
+            if(picturePreset.gamma!=0)option("gamma",Integer.toString(picturePreset.gamma));
+            if(picturePreset.saturation!=0)option("saturation",Integer.toString(picturePreset.saturation));
+            PlaybackPicturePreset.AspectMode aspectMode=PlaybackPicturePreset.AspectMode.fromKey(activity.getPreferences(0).getString("mpvAspect","auto"));
+            if(aspectMode!=PlaybackPicturePreset.AspectMode.AUTO){
+                option("video-aspect-override",aspectMode.mpvAspect);
+                if(aspectMode.mpvPanscan>0)option("panscan",Double.toString(aspectMode.mpvPanscan));
+            }
+            if(activity.getPreferences(0).getBoolean("hdrToSdr",false)){
+                option("tone-mapping","hable");
+                option("target-peak","203");
+            }
             MPVLib.init();
             initialized=true;
             attachVideo();
@@ -272,6 +286,41 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
         if(closed||!initialized||preset==null)return false;
         try{
             MPVLib.setPropertyString("af",preset.mpvFilter);
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    boolean setPicturePreset(PlaybackPicturePreset preset){
+        if(closed||!initialized||preset==null)return false;
+        try{
+            MPVLib.setPropertyDouble("brightness",(double)preset.brightness);
+            MPVLib.setPropertyDouble("contrast",(double)preset.contrast);
+            MPVLib.setPropertyDouble("gamma",(double)preset.gamma);
+            MPVLib.setPropertyDouble("saturation",(double)preset.saturation);
+            refreshPausedFrame();
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    boolean setAspectMode(PlaybackPicturePreset.AspectMode mode){
+        if(closed||!initialized||mode==null)return false;
+        try{
+            MPVLib.setPropertyString("video-aspect-override",mode.mpvAspect);
+            MPVLib.setPropertyDouble("panscan",mode.mpvPanscan);
+            refreshPausedFrame();
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    boolean setHdrToSdr(boolean enabled){
+        if(closed||!initialized)return false;
+        try{
+            MPVLib.setPropertyString("tone-mapping",enabled?"hable":"auto");
+            MPVLib.setPropertyString("target-peak",enabled?"203":"auto");
+            refreshPausedFrame();
             return true;
         }catch(RuntimeException error){
             return false;

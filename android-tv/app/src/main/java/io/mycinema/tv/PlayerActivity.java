@@ -547,7 +547,7 @@ public final class PlayerActivity extends Activity {
         if(playing){
             if(sessionPlayingSince==0)sessionPlayingSince=nowTick;
             captureVideoInfo();
-            if(session.health()==PlaybackHealth.Cause.DECODE_OR_DISPLAY)sessionObservedStutter=true;
+            if(session.health()==PlaybackHealth.Cause.VIDEO)sessionObservedStutter=true;
         }else if(sessionPlayingSince>0){
             sessionPlayedMs+=Math.max(0,nowTick-sessionPlayingSince);
             sessionPlayingSince=0;

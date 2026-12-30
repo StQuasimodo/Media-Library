@@ -38,6 +38,21 @@ describe('stable modal lifecycle',()=>{
   act(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
   expect(inner).toBe(1);expect(outer).toBe(0);render(form(false));expect(document.activeElement?.id).toBe('nested-trigger');
  });
+ it('keeps modal mounted in closing fade-out state while releasing focus, and unmounts immediately in reduced motion',()=>{
+  document.documentElement.dataset.motion='full';
+  const trigger=document.createElement('button');document.body.append(trigger);trigger.focus();
+  const form=(open:boolean)=>hModal({open,title:'液态玻璃',onClose:()=>{}},createElement('input',{autoFocus:true}));
+  render(form(true));
+  expect(document.querySelector('.modal.glass[data-glass="dark"]')).not.toBeNull();
+  render(form(false));
+  expect(document.activeElement).toBe(trigger);
+  expect(document.querySelector('.modal-backdrop[data-state="closing"]')).not.toBeNull();
+  document.documentElement.dataset.motion='reduce';
+  render(form(true));
+  render(form(false));
+  expect(document.querySelector('.modal-backdrop')).toBeNull();
+  delete document.documentElement.dataset.motion;
+ });
 });
 describe('bounded history memory',()=>{
  it('keeps filters, focus and scroll together per history entry',()=>{const memory=new BrowseMemory(3);memory.value('a','search','绝命毒师');memory.remember('a',{scrollTop:400,focusKey:'film:1'});memory.value('b','search','沙丘');expect(memory.read('a')).toEqual({scrollTop:400,focusKey:'film:1',values:{search:'绝命毒师'}});expect(memory.read('b')?.values.search).toBe('沙丘');});

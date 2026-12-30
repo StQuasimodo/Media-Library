@@ -78,7 +78,7 @@
 
 .hero-copy {
   max-width: 620px;
-  animation: hero-copy-in 280ms var(--ease) both;
+  animation: hero-copy-in var(--dur-page) var(--ease) both;
 }
 
 @keyframes hero-copy-in {

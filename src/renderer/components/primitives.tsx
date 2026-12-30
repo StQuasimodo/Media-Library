@@ -18,6 +18,7 @@ import type { CollectionEntry } from '@shared/types';
 import { Icon, type IconName } from './icons';
 import { PosterImage } from './PosterImage';
 import { formatRating, statusLabel } from '../lib/format';
+import { usePresence } from '../lib/usePresence';
 
 /* ------------------------------------------------------------------ */
 /* Modal                                                               */
@@ -61,9 +62,20 @@ export function Modal({
     return () => document.removeEventListener('focusin', remember, true);
   }, [open, fallbackId]);
 
+  const restoreTargetRef = useRef<HTMLElement | null>(null);
+
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      const target = restoreTargetRef.current;
+      restoreTargetRef.current = null;
+      if (target) {
+        if (target.isConnected && target !== document.body) target.focus({ preventScroll: true });
+        else document.querySelector<HTMLElement>('.page h1')?.focus({ preventScroll: true });
+      }
+      return;
+    }
     const previous = returnFocus.current;
+    restoreTargetRef.current = previous;
     const panel = panelRef.current;
 
     // Prefer the first text field so typing can start immediately, otherwise
@@ -110,24 +122,30 @@ export function Modal({
     };
   }, [open]);
 
-  if (!open) return null;
+  const { mounted, state } = usePresence(open, 360);
+  if (!mounted) return null;
 
   return createPortal(
     <div
       className="modal-backdrop"
+      data-state={state}
+      aria-hidden={state === 'closing' ? true : undefined}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (state === 'open' && event.target === event.currentTarget) onClose();
       }}
     >
       <div
-        className={`modal${wide ? ' is-wide' : ''}`}
+        className={`modal glass${wide ? ' is-wide' : ''}`}
+        data-glass="dark"
+        data-state={state}
         role="dialog"
-        aria-modal="true"
+        aria-modal={state === 'open'}
         aria-labelledby={titleId}
         data-modal-id={fallbackId}
         ref={panelRef}
         tabIndex={-1}
       >
+        <GlassLayers />
         <header className="modal-header">
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2 className="modal-title" id={titleId}>

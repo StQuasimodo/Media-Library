@@ -1,6 +1,6 @@
 /* Full-window home presentation; shared navigation lives in gallery.css. */
 .app-shell[data-home='true'] .page { padding: 0; }
-.app-shell[data-home='true'] .page-inner { max-width: none; animation: none; }
+.app-shell[data-home='true'] .page-inner { max-width: none; }
 
 .home { margin: 0; }
 .home-status { padding: 124px var(--cinema-gutter) 60px; }
@@ -67,7 +67,7 @@
   filter: saturate(.7);
   transform-origin: top left;
   transform: scale(.730769);
-  transition: opacity 180ms var(--ease), transform 180ms var(--ease), outline-color 180ms var(--ease);
+  transition: opacity var(--dur-focus) var(--ease), transform var(--dur-focus) var(--ease), outline-color var(--dur-focus) var(--ease);
 }
 .home .rail-item[data-active='true'] .rail-art {
   transform: translateY(-4px) scale(1);

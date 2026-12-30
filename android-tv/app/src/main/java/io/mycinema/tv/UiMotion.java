@@ -12,11 +12,11 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 /** API21 page/focus motion and interruptible rail scrolling, respecting the system animation switch. */
 final class UiMotion {
-    static final int FOCUS_MS=280;
-    static final int SCROLL_MS=320;
-    static final int SURFACE_MS=340;
-    static final int PAGE_MS=400;
-    static final int ART_MS=460;
+    static final int FOCUS_MS=320;
+    static final int SCROLL_MS=340;
+    static final int SURFACE_MS=380;
+    static final int PAGE_MS=440;
+    static final int ART_MS=520;
 
     static boolean reduced(Context context){
         return context.getSharedPreferences("appearance",Context.MODE_PRIVATE).getBoolean("reduceMotion",false);
@@ -32,6 +32,15 @@ final class UiMotion {
 
     static void activityWindow(Activity activity){
         activity.getWindow().setWindowAnimations(enabled(activity)?R.style.CinemaActivityFade:R.style.CinemaActivityInstant);
+    }
+
+    static void fadeIn(View view){
+        if(view==null)return;
+        view.animate().cancel();
+        if(!enabled(view.getContext())){view.setAlpha(1f);return;}
+        view.setAlpha(0f);
+        view.animate().alpha(1f).setDuration(SURFACE_MS)
+                .setInterpolator(new AccelerateDecelerateInterpolator()).start();
     }
 
     static void visibility(View view,boolean visible){

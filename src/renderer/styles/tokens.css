@@ -14,11 +14,14 @@
   --bg-raised: #1b2029;
   --bg-input: #12161d;
   --control-white: #f0eee8;
-  --glass-clear: rgb(17 22 31 / .68);
-  --glass-dark: rgb(21 26 35 / .91);
-  --glass-lightweight: rgb(29 35 47 / .83);
-  --glass-reflection: rgb(248 252 255 / .24);
-  --poster-halo: rgb(138 180 255 / .17);
+  --glass-clear: rgb(18 24 36 / .46);
+  --glass-dark: rgb(18 22 32 / .84);
+  --glass-lightweight: rgb(24 30 44 / .64);
+  --glass-card: rgb(22 27 38 / .58);
+  --glass-reflection: rgb(255 255 255 / .34);
+  --glass-edge: rgb(232 242 255 / .22);
+  --glass-specular: rgb(216 236 255 / .14);
+  --poster-halo: rgb(138 180 255 / .19);
 
   /* Lines */
   --line: #353b47;
@@ -88,15 +91,17 @@
   --r-glass: 20px;
   --r-pill: 999px;
 
-  /* Motion */
-  --dur-fast: 140ms;
-  --dur-base: 170ms;
-  --dur-page: 200ms;
-  --dur-hero: 360ms;
-  --dur-focus: 185ms;
-  --dur-view-switch: 220ms;
-  --dur-navigation: 300ms;
-  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  /* Motion — unhurried cinema fade cadence */
+  --dur-fast: 260ms;
+  --dur-base: 320ms;
+  --dur-focus: 300ms;
+  --dur-surface: 360ms;
+  --dur-page: 420ms;
+  --dur-view-switch: 360ms;
+  --dur-navigation: 360ms;
+  --dur-hero: 520ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* Layout */
   --sidebar-width: 224px;

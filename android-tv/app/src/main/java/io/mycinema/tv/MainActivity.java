@@ -206,7 +206,7 @@ public final class MainActivity extends Activity {
         boolean changed=!screen.equals(route)||!value.equals(id);
         screen=route;value=id;generation++;
         UiMotion.Scene transition=UiMotion.scene(body);
-        boolean animate=transition.begin(changed);
+        boolean animate=transition.begin(changed||body.getChildCount()>0);
         backdrop.setTranslationY(0);backdrop.setScaleX(1);backdrop.setScaleY(1);
         blurredBackdrop.setTag(null);blurredBackdrop.setImageDrawable(null);blurredBackdrop.setAlpha(0);
         blurredBackdrop.setTranslationY(0);blurredBackdrop.setScaleX(1);blurredBackdrop.setScaleY(1);backdropDim.setAlpha(0);
@@ -1149,6 +1149,7 @@ public final class MainActivity extends Activity {
 
     private void renderEpisodeDetails(LinearLayout host,DetailControls controls,JSONArray info){
         host.removeAllViews();
+        UiMotion.fadeIn(host);
         int currentSeason=controls.playback.season;
         int metadataSeason=currentSeason>=0?currentSeason:1;
         java.util.TreeMap<Integer,java.util.TreeMap<Integer,JSONObject>> seasons=new java.util.TreeMap<>();
@@ -1637,7 +1638,7 @@ public final class MainActivity extends Activity {
     private LinearLayout settingsSection(LinearLayout content,String title){
         LinearLayout group=column();
         group.setPadding(dp(16),dp(3),dp(16),dp(12));
-        group.setBackground(CinemaUi.solid(this,CONTENT,14,0xff262b36));
+        group.setBackground(CinemaUi.glass(this,false,16));
         LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-1,-2);
         bounds.topMargin=dp(16);content.addView(group,bounds);
         group.addView(sectionTitle(title));return group;

@@ -580,7 +580,7 @@ public final class PlayerActivity extends Activity {
                 }
             }else if(note.isEmpty())note="可切换画质或重新连接";
             if(!note.contentEquals(bufferDetails.getText()))bufferDetails.setText(note);
-            trouble.setVisibility(failed||waitingMs>=4000?View.VISIBLE:View.GONE);
+            UiMotion.visibility(trouble,failed||waitingMs>=4000);
             findViewById(R.id.player_recovery_quality).setVisibility(qualityButton.getVisibility());
         }
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);

@@ -24,6 +24,7 @@ import { Icon } from '../components/icons';
 import { PageHeading } from '../components/PageHeading';
 import { LibraryRefreshButton, LibraryRefreshNotice } from '../components/LibraryRefresh';
 import { motionTiming, prefersReducedMotion } from '../lib/motion';
+import { usePresence } from '../lib/usePresence';
 
 const LIBRARY_VIEWS = [{ key:'works', label:'按作品' }, { key:'wall', label:'逐季' }, { key:'folders', label:'系列文件夹' }] as const;
 type LibraryView = typeof LIBRARY_VIEWS[number]['key'];
@@ -64,6 +65,7 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
   const previousView = useRef({ view, folderKey, workKey });
   const folderTarget = useRef<string | null>(null);
   const [filtersOpen,setFiltersOpen]=useBrowseState('library.filtersOpen',false);
+  const filterPresence=usePresence(filtersOpen,360);
   const [folderDialog,setFolderDialog]=useState(false);
   const [seriesKey,setSeriesKey]=useBrowseState('library.seriesKey', '');
   const [seriesAnchor,setSeriesAnchor]=useBrowseState('library.seriesAnchor', '');
@@ -262,7 +264,7 @@ export function LibraryPage({ onOpenImport }: { onOpenImport: () => void }) {
         <button type="button" aria-pressed={status==='want'} onClick={()=>setStatus(status==='want'?'all':'want')}>想看</button>
         <button type="button" aria-pressed={status==='watching'} onClick={()=>setStatus(status==='watching'?'all':'watching')}>观看中</button>
       </div>
-      {filtersOpen?<div ref={filterPanel} className="library-filter-panel glass" data-glass="dark" id="library-filters" aria-label="收藏筛选条件"><GlassLayers />
+      {filterPresence.mounted?<div ref={filterPanel} className="library-filter-panel glass" data-glass="dark" data-state={filterPresence.state} id="library-filters" aria-label="收藏筛选条件"><GlassLayers />
         <label>观看状态<select className="select" value={status} onChange={event=>setStatus(event.target.value as WatchStatus|'all')} aria-label="按观看状态筛选"><option value="all">全部状态</option><option value="want">想看</option><option value="watching">观看中</option><option value="watched">已看完</option><option value="dropped">暂不观看</option></select></label>
         <label>年份<select className="select" value={year} onChange={event=>setYear(event.target.value)} aria-label="按年份筛选"><option value="">全部年份</option>{(years.data??[]).map(value=><option key={value} value={value}>{value}</option>)}</select></label>
         <label>专题<select className="select" value={collectionId} onChange={event=>setCollectionId(event.target.value)} aria-label="按专题筛选"><option value="">全部专题</option>{(collections.data??[]).map(collection=><option key={collection.id} value={collection.id}>{collection.name}</option>)}</select></label>

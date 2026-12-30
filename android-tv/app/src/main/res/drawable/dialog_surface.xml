@@ -4,9 +4,27 @@
     android:insetTop="12dp"
     android:insetRight="12dp"
     android:insetBottom="12dp">
-    <shape android:shape="rectangle">
-        <gradient android:angle="270" android:startColor="#252B36" android:endColor="#171C26" />
-        <corners android:radius="16dp" />
-        <stroke android:width="1dp" android:color="#46607188" />
-    </shape>
+    <layer-list>
+        <item>
+            <shape android:shape="rectangle">
+                <gradient
+                    android:angle="270"
+                    android:startColor="#E8242C3B"
+                    android:centerColor="#EC1A202C"
+                    android:endColor="#F2141923" />
+                <corners android:radius="18dp" />
+                <stroke android:width="1dp" android:color="#52E8F2FF" />
+            </shape>
+        </item>
+        <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
+            <shape android:shape="rectangle">
+                <gradient
+                    android:angle="315"
+                    android:startColor="#28FFFFFF"
+                    android:centerColor="#08FFFFFF"
+                    android:endColor="#00FFFFFF" />
+                <corners android:radius="17dp" />
+            </shape>
+        </item>
+    </layer-list>
 </inset>

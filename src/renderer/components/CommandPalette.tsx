@@ -7,6 +7,7 @@ import { imageUrl, formatRating, statusLabel } from '../lib/format';
 import { Icon, type IconName } from './icons';
 import { GlassLayers } from './Glass';
 import { NAV_ITEMS } from './navigation';
+import { usePresence } from '../lib/usePresence';
 
 interface ActionItem {
   kind: 'action';
@@ -160,7 +161,8 @@ export function CommandPalette({
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [open, items, activeIndex, onClose]);
 
-  if (!open) return null;
+  const { mounted, state } = usePresence(open, 360);
+  if (!mounted) return null;
 
   const films = items.filter((item): item is FilmItem => item.kind === 'film');
   const actionItems = items.filter((item): item is ActionItem => item.kind === 'action');
@@ -168,11 +170,13 @@ export function CommandPalette({
   return (
     <div
       className="palette"
+      data-state={state}
+      aria-hidden={state === 'closing' ? true : undefined}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (state === 'open' && event.target === event.currentTarget) onClose();
       }}
     >
-      <div ref={panelRef} className="palette-panel glass" data-glass="dark" role="dialog" aria-modal="true" aria-label="全局搜索">
+      <div ref={panelRef} className="palette-panel glass" data-glass="dark" data-state={state} role="dialog" aria-modal={state === 'open'} aria-label="全局搜索">
         <GlassLayers />
         <div className="palette-input-row">
           <Icon name="search" size={17} />

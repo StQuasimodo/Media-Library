@@ -3,7 +3,7 @@ export function prefersReducedMotion(): boolean {
   const attr = document.documentElement.dataset.motion;
   if (attr === 'reduce') return true;
   if (attr === 'full') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function motionTiming(element: HTMLElement, token: string, fallback: number): KeyframeAnimationOptions {

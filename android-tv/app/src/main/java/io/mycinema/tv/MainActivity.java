@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
         brandGroup.addView(brand);
         if(width>=1000){TextView label=text("私人电影收藏",14,SECONDARY);label.setSingleLine(true);label.setPadding(dp(9),0,0,0);brandGroup.addView(label);}
         brandGroup.setFocusable(true);brandGroup.setContentDescription("My Cinema 首页");
-        brandGroup.setBackground(CinemaUi.control(this,true));brandGroup.setOnClickListener(v->top("home"));
+        brandGroup.setBackground(CinemaUi.pillControl(this,true));brandGroup.setOnClickListener(v->top("home"));
         topbar.addView(brandGroup,new LinearLayout.LayoutParams(dp(brandWidth),-2));
         topbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         navigation=new SegmentBar(this,R.id.nav_cursor);
@@ -119,7 +119,7 @@ public final class MainActivity extends Activity {
         topbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         if(width>=800)topbar.addView(new View(this),new LinearLayout.LayoutParams(dp(Math.max(0,brandWidth-utilityWidth*3-6)),1));
         LinearLayout utilities=row();utilities.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        utilities.setPadding(dp(3),dp(3),dp(3),dp(3));utilities.setBackground(CinemaUi.glass(this,false,22));
+        utilities.setPadding(dp(3),dp(3),dp(3),dp(3));utilities.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));
         ImageButton find=navAction(utilities,R.id.nav_search,R.drawable.ic_nav_search,"全局搜索",utilityWidth);
         find.setOnClickListener(anchor->SearchPalette.open(this,anchor,library.list("","","","","recent",0,false),artwork,
                 new String[]{"添加影视作品","前往首页","前往影视库","前往专题","前往想看","前往设置"},
@@ -130,7 +130,7 @@ public final class MainActivity extends Activity {
         topbar.addView(utilities,new LinearLayout.LayoutParams(-2,dp(54)));
         layout.addView(topbar,new LinearLayout.LayoutParams(-1,dp(56)));
         busy=text("",14,SECONDARY);busy.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        busy.setPadding(dp(12),dp(5),dp(12),dp(5));busy.setBackground(CinemaUi.glass(this,true,12));
+        busy.setPadding(dp(12),dp(5),dp(12),dp(5));busy.setBackground(CinemaUi.glass(this,true,20));
         FrameLayout.LayoutParams busyBounds=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
         busyBounds.setMargins(dp(gutter),dp(70),dp(gutter),0);root.addView(busy,busyBounds);
         busy.addTextChangedListener(new android.text.TextWatcher(){
@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
     private ImageButton navAction(LinearLayout group,int id,int image,String label,int width){
         ImageButton control=new ImageButton(this);
         control.setId(id);control.setImageResource(image);control.setContentDescription(label);
-        control.setBackground(CinemaUi.control(this,false));control.setPadding(0,0,0,0);
+        control.setBackground(CinemaUi.pillControl(this,false));control.setPadding(0,0,0,0);
         control.setFocusable(true);group.addView(control,new LinearLayout.LayoutParams(dp(width),-1));
         return control;
     }

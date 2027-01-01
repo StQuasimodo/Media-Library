@@ -22,6 +22,8 @@ final class CinemaUi {
     static final int MENU = 0xeb161c28;
     static final int CONTROL_HEIGHT = 48;
     static final int POSTER_RADIUS = 8;
+    static final int PILL_RADIUS = 27;
+    static final int PILL_INNER_RADIUS = 24;
 
     private CinemaUi() {}
 
@@ -86,12 +88,20 @@ final class CinemaUi {
     }
 
     static StateListDrawable control(Context context, boolean transparent) {
+        return controlWithRadius(context, transparent, 12);
+    }
+
+    static StateListDrawable pillControl(Context context, boolean transparent) {
+        return controlWithRadius(context, transparent, PILL_INNER_RADIUS);
+    }
+
+    private static StateListDrawable controlWithRadius(Context context, boolean transparent, int radius) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled}, solid(context, 0x12161a21, 12, 0));
-        states.addState(new int[]{android.R.attr.state_pressed}, focusedGlass(context, 12, true));
-        states.addState(new int[]{android.R.attr.state_focused}, focusedGlass(context, 12, false));
-        states.addState(new int[]{android.R.attr.state_selected}, solid(context, transparent ? 0 : 0x623b4960, 12, 0x38eef6ff));
-        states.addState(new int[]{}, solid(context, 0, 12, 0));
+        states.addState(new int[]{-android.R.attr.state_enabled}, solid(context, 0x12161a21, radius, 0));
+        states.addState(new int[]{android.R.attr.state_pressed}, focusedGlass(context, radius, true));
+        states.addState(new int[]{android.R.attr.state_focused}, focusedGlass(context, radius, false));
+        states.addState(new int[]{android.R.attr.state_selected}, solid(context, transparent ? 0 : 0x623b4960, radius, 0x38eef6ff));
+        states.addState(new int[]{}, solid(context, 0, radius, 0));
         return states;
     }
 
@@ -100,16 +110,16 @@ final class CinemaUi {
         button.setIncludeFontPadding(false);
         button.setPadding(RemoteUi.dp(button.getContext(), 4), 0, RemoteUi.dp(button.getContext(), 4), 0);
         button.setSingleLine(true);
-        button.setBackground(control(button.getContext(), true));
+        button.setBackground(pillControl(button.getContext(), true));
     }
 
     static void primary(Button button) {
         Context context = button.getContext();
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled}, solid(context, 0xffa8adb6, 20, 0));
-        states.addState(new int[]{android.R.attr.state_pressed}, solid(context, 0xffd3e1f5, 20, MainActivity.ACCENT));
-        states.addState(new int[]{android.R.attr.state_focused}, solid(context, ACTION, 20, MainActivity.ACCENT));
-        states.addState(new int[]{}, solid(context, ACTION, 20, 0));
+        states.addState(new int[]{-android.R.attr.state_enabled}, solid(context, 0xffa8adb6, PILL_INNER_RADIUS, 0));
+        states.addState(new int[]{android.R.attr.state_pressed}, solid(context, 0xffd3e1f5, PILL_INNER_RADIUS, MainActivity.ACCENT));
+        states.addState(new int[]{android.R.attr.state_focused}, solid(context, ACTION, PILL_INNER_RADIUS, MainActivity.ACCENT));
+        states.addState(new int[]{}, solid(context, ACTION, PILL_INNER_RADIUS, 0));
         button.setBackground(states);
         button.setTextColor(MainActivity.SPACE);
         button.setGravity(Gravity.CENTER);

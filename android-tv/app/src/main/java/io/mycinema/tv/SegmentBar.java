@@ -22,13 +22,13 @@ final class SegmentBar extends FrameLayout {
 
     SegmentBar(Context context, int cursorId) {
         super(context);
-        setBackground(CinemaUi.glass(context, false, 18));
+        setBackground(CinemaUi.glass(context, false, CinemaUi.PILL_RADIUS));
         int edge = RemoteUi.dp(context, 3);
         setPadding(edge, edge, edge, edge);
         cursor = new View(context);
         cursor.setId(cursorId);
         cursor.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        cursor.setBackground(CinemaUi.solid(context, 0x4ce9ecf2, 12, 0x22f8fcff));
+        cursor.setBackground(CinemaUi.solid(context, 0x4ce9ecf2, CinemaUi.PILL_INNER_RADIUS, 0x22f8fcff));
         addView(cursor, new LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
         buttons = new LinearLayout(context);
         addView(buttons, new LayoutParams(-1, -1));

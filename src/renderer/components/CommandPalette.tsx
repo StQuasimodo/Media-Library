@@ -52,9 +52,21 @@ export function CommandPalette({
     [debounced],
   );
 
+  const restoreTargetRef = useRef<HTMLElement | null>(null);
+
   useLayoutEffect(() => {
-    if (!open) return;
-    const trigger = document.activeElement;
+    if (!open) {
+      const target = restoreTargetRef.current;
+      restoreTargetRef.current = null;
+      const panel = panelRef.current;
+      if ((document.activeElement === document.body || panel?.contains(document.activeElement)) &&
+          target?.isConnected) {
+        target.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    restoreTargetRef.current = trigger;
     const panel = panelRef.current;
     setQuery('');
     setActiveIndex(0);
@@ -62,7 +74,7 @@ export function CommandPalette({
     return () => {
       cancelAnimationFrame(frame);
       if ((document.activeElement === document.body || panel?.contains(document.activeElement)) &&
-          trigger instanceof HTMLElement && trigger.isConnected)
+          trigger?.isConnected)
         trigger.focus({ preventScroll: true });
     };
   }, [open]);

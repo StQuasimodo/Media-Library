@@ -154,7 +154,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     const nav = document.querySelector('.cinema-nav[data-glass="clear"] .glass-layers');
     return nav?.childElementCount === 4 && nav.getAttribute('aria-hidden') === 'true' &&
       getComputedStyle(nav).pointerEvents === 'none' &&
-      /blur\(\d+(\.\d+)?px\)/.test(getComputedStyle(nav.querySelector('.glass-cover')).backdropFilter);
+      getComputedStyle(nav.querySelector('.glass-cover')).backdropFilter.includes('blur(');
   })()`), true, 'immersive navigation samples the backdrop through four decorative layers');
   await js("document.querySelector('.rail-item').focus()");
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });

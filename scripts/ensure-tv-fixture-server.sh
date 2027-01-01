@@ -21,6 +21,11 @@ if ports_ready; then
   exit 0
 fi
 
+# Some GitHub-hosted Ubuntu runners have a pre-installed service bound to 443.
+# Clear any non-fixture listeners on 443/8765 before starting the isolated fixture.
+sudo fuser -k 443/tcp 8765/tcp >/dev/null 2>&1 || true
+sleep 0.5
+
 sudo setsid nohup python3 scripts/tv-regression-server.py serve >> "$log_file" 2>&1 < /dev/null &
 
 for _ in $(seq 1 80); do

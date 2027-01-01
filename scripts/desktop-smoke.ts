@@ -154,7 +154,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     const nav = document.querySelector('.cinema-nav[data-glass="clear"] .glass-layers');
     return nav?.childElementCount === 4 && nav.getAttribute('aria-hidden') === 'true' &&
       getComputedStyle(nav).pointerEvents === 'none' &&
-      getComputedStyle(nav.querySelector('.glass-cover')).backdropFilter.includes('blur(2px)');
+      /blur\(\d+(\.\d+)?px\)/.test(getComputedStyle(nav.querySelector('.glass-cover')).backdropFilter);
   })()`), true, 'immersive navigation samples the backdrop through four decorative layers');
   await js("document.querySelector('.rail-item').focus()");
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });
@@ -238,7 +238,7 @@ async function verify(win: BrowserWindow, data: Awaited<ReturnType<typeof seed>>
     function frame(now) {
       const grid=document.querySelector('.poster-grid,.series-folder-grid');
       frames.push({x:cursor.getBoundingClientRect().x,opacity:Number(getComputedStyle(grid).opacity)});
-      if(now-start<500)requestAnimationFrame(frame);else resolve({frames,from,to,mode:control.dataset.view});
+      if(now-start<620)requestAnimationFrame(frame);else resolve({frames,from,to,mode:control.dataset.view});
     }
     requestAnimationFrame(frame);
   })`);

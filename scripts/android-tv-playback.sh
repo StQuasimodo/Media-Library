@@ -4,6 +4,7 @@ case "$(adb get-serialno)" in emulator-*) ;; *) echo 'Disposable emulator requir
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 22
 out=.harness/tv-playback
 mkdir -p "$out"
+bash scripts/ensure-tv-fixture-server.sh
 # Install this disposable guest's fixture before playback independently of reboot tests.
 # Reapply only this disposable guest's fixture CA/hosts, never application TLS.
 adb root

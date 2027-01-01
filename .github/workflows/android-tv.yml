@@ -65,7 +65,7 @@ jobs:
           python3 scripts/tv-regression-server.py prepare
           timeout 120s bash scripts/prepare-tv-playback.sh
           timeout 170s bash scripts/prepare-tv-load-fixtures.sh
-          sudo python3 scripts/tv-regression-server.py serve > .harness/tv-regression/fixture-server.log 2>&1 &
+          bash scripts/ensure-tv-fixture-server.sh
       - name: Install, launch and exercise actual API 22
         uses: reactivecircus/android-emulator-runner@v2
         with:

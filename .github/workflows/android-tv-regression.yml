@@ -77,7 +77,7 @@ jobs:
       - name: Start isolated protocol fixture
         run: |
           python3 scripts/tv-regression-server.py prepare
-          sudo python3 scripts/tv-regression-server.py serve > .harness/tv-regression/fixture-server.log 2>&1 &
+          bash scripts/ensure-tv-fixture-server.sh
           sudo chmod a+rw /dev/kvm
       - name: Full UI, process restart, reboot and constrained profile checks
         uses: reactivecircus/android-emulator-runner@v2

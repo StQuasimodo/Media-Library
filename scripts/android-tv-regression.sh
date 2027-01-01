@@ -46,6 +46,7 @@ adb logcat -c
 # Real public network check runs BEFORE emulator-only DNS and CA fixture setup.
 timeout 90s adb shell am instrument -w -e disposableEmulator true -e networkProbe true io.mycinema.tv.test/io.mycinema.tv.SmokeInstrumentation | tee "$out/public-network-instrumentation.txt"
 adb exec-out run-as io.mycinema.tv cat files/tv-network-report.json > "$out/public-network.json"
+bash scripts/ensure-tv-fixture-server.sh
 adb root
 wait_for_device
 adb remount

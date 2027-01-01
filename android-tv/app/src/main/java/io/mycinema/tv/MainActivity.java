@@ -1638,7 +1638,7 @@ public final class MainActivity extends Activity {
     private LinearLayout settingsSection(LinearLayout content,String title){
         LinearLayout group=column();
         group.setPadding(dp(16),dp(3),dp(16),dp(12));
-        group.setBackground(CinemaUi.glass(this,false,16));
+        group.setBackground(CinemaUi.solid(this,0xff161b23,16,0x16dce7f8));
         LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-1,-2);
         bounds.topMargin=dp(16);content.addView(group,bounds);
         group.addView(sectionTitle(title));return group;

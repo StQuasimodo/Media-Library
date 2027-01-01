@@ -158,7 +158,7 @@ export function Modal({
           </button>
         </header>
         <div className="modal-body">{children}</div>
-        {footer ? <footer className="modal-footer"><div className="modal-actions glass" data-glass="lightweight"><GlassLayers />{footer}</div></footer> : null}
+        {footer ? <footer className="modal-footer"><div className="modal-actions">{footer}</div></footer> : null}
       </div>
     </div>,
     document.body,

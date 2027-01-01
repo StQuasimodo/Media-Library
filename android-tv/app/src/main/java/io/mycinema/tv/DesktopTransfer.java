@@ -38,6 +38,12 @@ final class DesktopTransfer {
         }
         return result;
     }
+    static String manualArtworkPath(JSONObject raw,String kind){
+        String path=Json.text(raw,kind+"Path");
+        if(path.isEmpty())return null;
+        java.util.regex.Matcher match=java.util.regex.Pattern.compile("^"+kind+"/manual/([A-Za-z0-9_-]{1,180}\\.(?:jpg|png|webp))\\.(?:jpg|jpeg|png|webp|img)$").matcher(path);
+        return match.matches()?kind+"/manual/"+match.group(1)+".img":null;
+    }
     private static JSONObject film(JSONObject raw){
         id(raw,"id");text(raw,"title",500,true);String type=text(raw,"mediaType",10,true),source=text(raw,"metadataSource",20,true),external=text(raw,"externalId",256,false);
         if(!type.equals("movie")&&!type.equals("tv")||!source.equals("manual")&&!source.equals("tmdb"))throw invalid();
@@ -47,7 +53,7 @@ final class DesktopTransfer {
         for(String key:new String[]{"createdAt","updatedAt","metadataUpdatedAt","originalLanguage"})text(raw,key,100,false);
         JSONArray genres=rows(raw,"genres");for(int n=0;n<genres.length();n++)if(!(genres.opt(n) instanceof String)||genres.optString(n).length()>100)throw invalid();
         JSONObject result=new JSONObject();copy(raw,result,"id","title","originalTitle","tagline","year","runtime","overview","mediaType","metadataSource","externalId","genres","originalLanguage","createdAt","updatedAt","metadataUpdatedAt");
-        if(raw.has("series")&&!raw.isNull("series")&&raw.optJSONObject("series")==null)throw invalid();Json.put(result,"series",series(raw.optJSONObject("series")));Json.put(result,"posterPath",null);Json.put(result,"backdropPath",null);return result;
+        if(raw.has("series")&&!raw.isNull("series")&&raw.optJSONObject("series")==null)throw invalid();Json.put(result,"series",series(raw.optJSONObject("series")));Json.put(result,"posterPath",manualArtworkPath(raw,"poster"));Json.put(result,"backdropPath",manualArtworkPath(raw,"backdrop"));return result;
     }
     private static JSONObject entry(JSONObject raw){
         id(raw,"id");id(raw,"filmId");String status=text(raw,"watchStatus",20,true);if(!java.util.Arrays.asList("want","watching","watched","dropped").contains(status))throw invalid();
@@ -86,7 +92,10 @@ final class DesktopTransfer {
         JSONArray list=input.getJSONArray("films");for(int n=0;n<list.length();n++){
             JSONObject f=film(row(list,n));String original=id(f,"id"),key=identity(f),target=key.isEmpty()?original:external.containsKey(key)?external.get(key):original;JSONObject previous=films.get(target);
             if(previous!=null&&!identity(previous).equals(key))throw invalid();filmIds.put(original,target);Json.put(f,"id",target);
-            if(previous!=null){Json.put(f,"posterPath",previous.opt("posterPath"));Json.put(f,"backdropPath",previous.opt("backdropPath"));}films.put(target,f);if(!key.isEmpty())external.put(key,target);
+            if(previous!=null){
+                if(Json.text(f,"posterPath").isEmpty())Json.put(f,"posterPath",previous.opt("posterPath"));
+                if(Json.text(f,"backdropPath").isEmpty())Json.put(f,"backdropPath",previous.opt("backdropPath"));
+            }films.put(target,f);if(!key.isEmpty())external.put(key,target);
         }
         list=input.getJSONArray("collectionEntries");for(int n=0;n<list.length();n++){
             JSONObject e=entry(row(list,n));String original=id(e,"id"),film=filmIds.get(id(e,"filmId")),target=entryByFilm.containsKey(film)?entryByFilm.get(film):original;
@@ -108,6 +117,8 @@ final class DesktopTransfer {
             Json.put(match,"rootId",Json.text(original,"rootId"));Json.put(match,"filmId",target.isEmpty()?"":filmIds.get(target));Json.put(match,"pending",true);Json.put(f,"desktopMatch",match);files.put(key,f);
         }
         limit(files);JSONObject migratedMedia=new JSONObject();Json.put(migratedMedia,"files",array(files));Json.put(migratedMedia,"progress",media.getJSONArray("progress"));
-        JSONObject result=new JSONObject();Json.put(result,"format","my-cinema-tv-backup");Json.put(result,"formatVersion",4);Json.put(result,"collection",collection);Json.put(result,"media",migratedMedia);Json.put(result,"cloudProgress",current.getJSONArray("cloudProgress"));return result;
+        JSONObject result=new JSONObject();Json.put(result,"format","my-cinema-tv-backup");Json.put(result,"formatVersion",4);Json.put(result,"collection",collection);Json.put(result,"media",migratedMedia);Json.put(result,"cloudProgress",current.getJSONArray("cloudProgress"));
+        if(current.has("userPreferences"))Json.put(result,"userPreferences",current.optJSONObject("userPreferences"));
+        return result;
     }
 }

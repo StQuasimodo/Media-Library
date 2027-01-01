@@ -74,6 +74,95 @@ final class TvBackup {
         }
         JSONObject result=new JSONObject();Json.put(result,"files",cleanFiles);Json.put(result,"progress",cleanProgress);return result;
     }
+    static final String[] PORTABLE_PREFS = {
+        "tv-playback-segments",
+        "tv-playback-bookmarks",
+        "tv-playback-tracks",
+        "tv-subtitle-timing",
+        "tv-subtitle-appearance",
+        "appearance",
+        "MainActivity",
+        "PlayerActivity",
+    };
+    private static final int MAX_PREF_ENTRIES = 2000;
+    private static boolean isPortablePref(String name){for(String allowed:PORTABLE_PREFS)if(allowed.equals(name))return true;return false;}
+    static JSONObject cleanUserPreferences(JSONObject raw){
+        if(raw==null)throw invalid();
+        JSONObject clean=new JSONObject();
+        for(java.util.Iterator<String> stores=raw.keys();stores.hasNext();){
+            String store=stores.next();
+            if(!isPortablePref(store))throw invalid();
+            JSONObject entries=raw.optJSONObject(store);
+            if(entries==null)throw invalid();
+            JSONObject cleanStore=new JSONObject();
+            int count=0;
+            for(java.util.Iterator<String> keys=entries.keys();keys.hasNext();){
+                if(++count>MAX_PREF_ENTRIES)throw invalid();
+                String key=keys.next();
+                if(key.isEmpty()||key.length()>512||key.indexOf('\0')>=0||key.indexOf('\r')>=0||key.indexOf('\n')>=0)throw invalid();
+                JSONObject item=entries.optJSONObject(key);
+                if(item==null)throw invalid();
+                String type=Json.text(item,"t");
+                Object value=item.opt("v");
+                JSONObject cleanItem=new JSONObject();
+                if(type.equals("b")){if(!(value instanceof Boolean))throw invalid();Json.put(cleanItem,"t","b");Json.put(cleanItem,"v",value);}
+                else if(type.equals("i")){if(!(value instanceof Integer)&&!(value instanceof Long))throw invalid();long n=((Number)value).longValue();if(n<Integer.MIN_VALUE||n>Integer.MAX_VALUE)throw invalid();Json.put(cleanItem,"t","i");Json.put(cleanItem,"v",(int)n);}
+                else if(type.equals("l")){if(!(value instanceof Integer)&&!(value instanceof Long))throw invalid();Json.put(cleanItem,"t","l");Json.put(cleanItem,"v",((Number)value).longValue());}
+                else if(type.equals("f")){if(!(value instanceof Number))throw invalid();double d=((Number)value).doubleValue();if(Double.isNaN(d)||Double.isInfinite(d))throw invalid();Json.put(cleanItem,"t","f");Json.put(cleanItem,"v",d);}
+                else if(type.equals("s")){if(!(value instanceof String))throw invalid();String s=(String)value;if(s.length()>16384||s.indexOf('\0')>=0)throw invalid();Json.put(cleanItem,"t","s");Json.put(cleanItem,"v",s);}
+                else throw invalid();
+                Json.put(cleanStore,key,cleanItem);
+            }
+            Json.put(clean,store,cleanStore);
+        }
+        return clean;
+    }
+    private JSONObject snapshotUserPreferences(){
+        JSONObject result=new JSONObject();
+        for(String store:PORTABLE_PREFS){
+            android.content.SharedPreferences prefs=context.getSharedPreferences(store,Context.MODE_PRIVATE);
+            java.util.Map<String,?> all=prefs.getAll();
+            if(all==null||all.isEmpty())continue;
+            JSONObject entries=new JSONObject();
+            int count=0;
+            for(java.util.Map.Entry<String,?> entry:all.entrySet()){
+                if(++count>MAX_PREF_ENTRIES)break;
+                String key=entry.getKey();
+                Object value=entry.getValue();
+                if(key==null||key.isEmpty()||key.length()>512||key.indexOf('\0')>=0||key.indexOf('\r')>=0||key.indexOf('\n')>=0||value==null)continue;
+                JSONObject item=new JSONObject();
+                if(value instanceof Boolean){Json.put(item,"t","b");Json.put(item,"v",value);}
+                else if(value instanceof Integer){Json.put(item,"t","i");Json.put(item,"v",value);}
+                else if(value instanceof Long){Json.put(item,"t","l");Json.put(item,"v",value);}
+                else if(value instanceof Float){float f=(Float)value;if(Float.isNaN(f)||Float.isInfinite(f))continue;Json.put(item,"t","f");Json.put(item,"v",(double)f);}
+                else if(value instanceof String){String s=(String)value;if(s.length()>16384||s.indexOf('\0')>=0)continue;Json.put(item,"t","s");Json.put(item,"v",s);}
+                else continue;
+                Json.put(entries,key,item);
+            }
+            if(entries.length()>0)Json.put(result,store,entries);
+        }
+        return result;
+    }
+    private void restoreUserPreferences(JSONObject clean){
+        for(String store:PORTABLE_PREFS){
+            android.content.SharedPreferences.Editor editor=context.getSharedPreferences(store,Context.MODE_PRIVATE).edit().clear();
+            JSONObject entries=clean.optJSONObject(store);
+            if(entries!=null){
+                for(java.util.Iterator<String> keys=entries.keys();keys.hasNext();){
+                    String key=keys.next();
+                    JSONObject item=entries.optJSONObject(key);
+                    if(item==null)continue;
+                    String type=Json.text(item,"t");
+                    if(type.equals("b"))editor.putBoolean(key,item.optBoolean("v"));
+                    else if(type.equals("i"))editor.putInt(key,item.optInt("v"));
+                    else if(type.equals("l"))editor.putLong(key,item.optLong("v"));
+                    else if(type.equals("f"))editor.putFloat(key,(float)item.optDouble("v"));
+                    else if(type.equals("s"))editor.putString(key,item.optString("v",""));
+                }
+            }
+            editor.commit();
+        }
+    }
     static boolean includesMedia(JSONObject value){int version=value.optInt("formatVersion");return Json.text(value,"format").equals(FORMAT)&&(version==2||version==3||version==4);}
     static boolean includesCloudProgress(JSONObject value){int version=value.optInt("formatVersion");return Json.text(value,"format").equals(FORMAT)&&(version==3||version==4);}
     static void validate(JSONObject value) throws Exception {
@@ -84,6 +173,7 @@ final class TvBackup {
         for(String table:new String[]{"films","entries","collections","resources","members"})if(collection.optJSONArray(table)==null||collection.optJSONArray(table).length()>10000)throw invalid();
         if(version>=2){JSONObject clean=media(value.optJSONObject("media"));if(version<4&&extendedMedia(clean))throw new IllegalArgumentException("迁移匹配记录需要版本4备份，请使用新版 My Cinema TV。");}
         if(version>=3)CloudProgressData.clean(value.optJSONArray("cloudProgress"));
+        if(value.has("userPreferences")&&!value.isNull("userPreferences"))cleanUserPreferences(value.optJSONObject("userPreferences"));
     }
     private static boolean extendedMedia(JSONObject media){JSONArray files=Json.array(media,"files");for(int n=0;n<files.length();n++){JSONObject file=files.optJSONObject(n);if(file!=null&&(file.has("desktopMatch")||file.optBoolean("ignored")))return true;}return false;}
     private SQLiteDatabase attach(Library library) throws Exception {
@@ -108,7 +198,10 @@ final class TvBackup {
         JSONArray cloud=new JSONArray();try(Cursor cursor=db.rawQuery("SELECT id,position,duration FROM "+CLOUD+".progress ORDER BY id LIMIT "+(CloudProgressData.MAX_ROWS+1),null)){
             while(cursor.moveToNext()){check();cloud.put(CloudProgressData.row(cursor.getString(0),cursor.getLong(1),cursor.getLong(2)));}
         }
-        Json.put(result,"cloudProgress",CloudProgressData.clean(cloud));return result;
+        Json.put(result,"cloudProgress",CloudProgressData.clean(cloud));
+        JSONObject prefs=snapshotUserPreferences();
+        if(prefs.length()>0)Json.put(result,"userPreferences",prefs);
+        return result;
     }
     JSONObject snapshot() throws Exception {
         check();try(Library library=new Library(context)){
@@ -128,6 +221,7 @@ final class TvBackup {
     }
     void restore(JSONObject input) throws Exception {
         JSONObject data=Json.copy(input);validate(data);check();
+        JSONObject restoredPrefs=null;
         try(Library library=new Library(context)){
             SQLiteDatabase db=attach(library);
             try{db.beginTransaction();try{
@@ -136,6 +230,7 @@ final class TvBackup {
                 JSONObject before=snapshot(db,library);
                 JSONObject restored=DesktopTransfer.matches(data)?DesktopTransfer.merge(data,before):data;
                 validate(restored);JSONObject clean=includesMedia(restored)?media(restored.getJSONObject("media")):null;JSONArray cloud=includesCloudProgress(restored)?CloudProgressData.clean(restored.getJSONArray("cloudProgress")):null;
+                if(restored.has("userPreferences")&&!restored.isNull("userPreferences"))restoredPrefs=cleanUserPreferences(restored.optJSONObject("userPreferences"));
                 writeLocal("before-restore.json",before);check();
                 library.restore(includesMedia(restored)?restored.getJSONObject("collection"):restored);
                 if(clean!=null){
@@ -151,6 +246,7 @@ final class TvBackup {
                 if(cloud!=null)restoreCloud(db,cloud);check();db.setTransactionSuccessful();
             }finally{db.endTransaction();}}finally{detach(db);}
         }
+        if(restoredPrefs!=null)restoreUserPreferences(restoredPrefs);
     }
     static byte[] encode(JSONObject value) throws Exception {
         validate(value);JSONObject portable=value;

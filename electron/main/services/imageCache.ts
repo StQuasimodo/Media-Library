@@ -277,6 +277,21 @@ export class ImageCache {
     }
   }
 
+  /** Reads a cached image, or re-downloads a manually selected TMDB artwork when cache is missing. */
+  async readOrFetchManual(relative: string | null | undefined): Promise<{ data: Buffer; mime: string } | null> {
+    const existing = this.read(relative);
+    if (existing) return existing;
+    const url = this.manualUrl(relative);
+    if (!url || !relative) return null;
+    const kind: ImageKind = relative.startsWith('poster/') ? 'poster' : 'backdrop';
+    try {
+      const stored = await this.store(url, kind, true);
+      return this.read(stored);
+    } catch {
+      return null;
+    }
+  }
+
   private findExisting(kind: ImageKind, hash: string): string | null {
     for (const ext of Object.keys(EXT_TO_MIME)) {
       const relative = `${kind}/${hash.slice(0, 2)}/${hash}.${ext}`;

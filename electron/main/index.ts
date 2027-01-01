@@ -110,7 +110,7 @@ async function bootstrap(): Promise<void> {
 }
 
 function registerImageProtocol(): void {
-  protocol.handle(IMAGE_SCHEME, (request) => {
+  protocol.handle(IMAGE_SCHEME, async (request) => {
     try {
       const url = new URL(request.url);
       if (url.hostname === 'transient') return transientImage(request);
@@ -118,7 +118,7 @@ function registerImageProtocol(): void {
       if (url.hostname !== 'image') {
         return new Response('Not found', { status: 404 });
       }
-      const file = runtime?.images.read(relative);
+      const file = await runtime?.images.readOrFetchManual(relative);
       if (!file) {
         // A missing cache file is expected after the cache is cleared; the UI
         // falls back to a typographic placeholder.

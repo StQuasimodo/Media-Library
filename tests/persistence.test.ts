@@ -215,4 +215,25 @@ describe('备份与导出可靠性', () => {
     try { expect(() => backup.createBackup()).toThrow('snapshot unavailable'); }
     finally { exec.mockRestore(); }
   });
+  it('备份恢复后若手动选图缓存缺失，readOrFetchManual 自动按原 TMDB 地址补回并缓存', async () => {
+    const { ImageCache } = await import('../electron/main/services/imageCache');
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+    ]);
+    let requested = '';
+    const cache = new ImageCache({
+      root: join(app.dir, 'manual-heal-images'),
+      fetchImpl: (async (url: string | URL) => {
+        requested = String(url);
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }) as typeof fetch,
+    });
+    const healed = await cache.readOrFetchManual('poster/manual/customPoster.png.png');
+    expect(requested).toBe('https://image.tmdb.org/t/p/w780/customPoster.png');
+    expect(healed?.mime).toBe('image/png');
+    expect(healed?.data.equals(pngBytes)).toBe(true);
+  });
 });

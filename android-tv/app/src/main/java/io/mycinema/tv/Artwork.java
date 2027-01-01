@@ -122,6 +122,11 @@ final class Artwork implements AutoCloseable {
         if(cached!=null){ready.show(cached);return;}
         workers.execute(()->{
             if(closed||!key.equals(target.getTag()))return;File file=resolve(path);Bitmap bitmap=null;
+            if(file!=null&&!file.isFile()&&!playbackActive){
+                String kind=path.startsWith("poster/manual/")?"poster":path.startsWith("backdrop/manual/")?"backdrop":null;
+                String url=kind!=null?manualUrl(path,kind):null;
+                if(url!=null){try{store(url,kind,true);}catch(Exception ignored){}}
+            }
             if(file!=null&&file.isFile()){
                 BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),options);
                 options.inSampleSize=1;while(options.outWidth/options.inSampleSize>width*2||options.outHeight/options.inSampleSize>height*2)options.inSampleSize*=2;

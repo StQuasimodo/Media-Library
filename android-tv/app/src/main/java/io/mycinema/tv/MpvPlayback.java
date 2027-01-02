@@ -283,9 +283,42 @@ final class MpvPlayback implements PlaybackSession, SurfaceHolder.Callback {
 
     @Override public PlaybackCapabilities capabilities(){return PlaybackCapabilities.MPV;}
     @Override public boolean setAudioPreset(PlaybackAudioPreset preset){
-        if(closed||!initialized||preset==null)return false;
+        return setAudioFilterChain(preset,false,null);
+    }
+    boolean setAudioFilterChain(PlaybackAudioPreset preset,boolean loudnessNormalization,int[] eqGains){
+        if(closed||!initialized)return false;
         try{
-            MPVLib.setPropertyString("af",preset.mpvFilter);
+            String chain=PlaybackAudioPreset.buildMpvFilterChain(preset,loudnessNormalization,eqGains);
+            MPVLib.setPropertyString("af",chain);
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    boolean seekSubtitleLine(int delta){
+        if(closed||!initialized||delta==0)return false;
+        try{
+            MPVLib.command(new String[]{"no-osd","sub-seek",Integer.toString(delta>0?1:-1)});
+            refreshPausedFrame();
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    boolean frameStep(boolean forward){
+        if(closed||!initialized)return false;
+        try{
+            MPVLib.command(new String[]{"no-osd",forward?"frame-step":"frame-back-step"});
+            return true;
+        }catch(RuntimeException error){
+            return false;
+        }
+    }
+    boolean setAbLoop(long aMs,long bMs){
+        if(closed||!initialized)return false;
+        try{
+            MPVLib.setPropertyString("ab-loop-a",aMs>=0?Double.toString(aMs/1000.0):"no");
+            MPVLib.setPropertyString("ab-loop-b",bMs>=0?Double.toString(bMs/1000.0):"no");
             return true;
         }catch(RuntimeException error){
             return false;

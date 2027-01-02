@@ -40,10 +40,13 @@ public final class PlayerActivity extends Activity {
         |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
     private static final String AUTO_NEXT="autoNextEpisode";
     private static final String AUDIO_PRESET="audioPreset";
+    private static final String AUDIO_LOUDNESS="audioLoudnessNorm";
+    private static final String AUDIO_EQ="audioEqBands";
     private static final int NEXT_EPISODE_SECONDS=8;
     static final String OPEN_PANEL="openPlaybackPanel", OPEN_AUDIO="audio", OPEN_SUBTITLES="subtitles", OPEN_SECONDARY="secondary";
     private String pendingPanel="";
-    private boolean returnPaused,centerCaptured,draggingTimeline,cloudSaveFailed,active;
+    private boolean returnPaused,centerCaptured,draggingTimeline,cloudSaveFailed,active,audioChainApplied;
+    private long abLoopA=-1,abLoopB=-1;
     private Button toggle,audioButton,subtitleButton,episodeButton,qualityButton,skipSegment;
     private MediaCatalog catalog;
     private JSONObject file;
@@ -180,6 +183,9 @@ public final class PlayerActivity extends Activity {
         observedCodec="";
         observedHeight=0;
         videoInfoProbeAt=0;
+        audioChainApplied=false;
+        abLoopA=-1;
+        abLoopB=-1;
         if(session!=null)session.close();
         session=null;
         controller=null;
@@ -490,21 +496,29 @@ public final class PlayerActivity extends Activity {
     private void showSubtitleOptions(){
         if(mpv!=null){
             MpvPlayback current=mpv;
-            List<String> options=new ArrayList<>(java.util.Arrays.asList("主字幕","副字幕","返回常规播放","字幕和音轨偏好","字幕同步"));
-            String secondaryToggle=current.secondaryToggleLabel();
-            if(!secondaryToggle.isEmpty())options.add(secondaryToggle);
-            int displayIndex=options.size();
-            options.add("字幕显示");
+            PlaybackCapabilities caps=current.capabilities();
+            List<String> labels=new ArrayList<>();
+            List<Runnable> actions=new ArrayList<>();
+            labels.add("主字幕");actions.add(()->{if(current==mpv)current.choose(0);});
+            labels.add("副字幕");actions.add(()->{if(current==mpv)current.choose(1);});
+            if(caps.secondarySubtitleQuickToggle){
+                String secondaryToggle=current.secondaryToggleLabel();
+                if(!secondaryToggle.isEmpty()){
+                    labels.add(secondaryToggle);
+                    actions.add(()->{if(current==mpv){current.toggleSecondary();showHint(secondaryToggle);}});
+                }
+            }
+            if(caps.subtitleLineSeek){
+                labels.add("上一句字幕");actions.add(()->{if(current==mpv&&current.seekSubtitleLine(-1))showHint("已跳至上一句字幕");});
+                labels.add("下一句字幕");actions.add(()->{if(current==mpv&&current.seekSubtitleLine(1))showHint("已跳至下一句字幕");});
+            }
+            labels.add("字幕同步");actions.add(this::showSubtitleTiming);
+            labels.add("字幕显示");actions.add(this::showSubtitleAppearance);
+            labels.add("字幕和音轨偏好");actions.add(this::showTrackPreferences);
+            labels.add("返回常规播放");actions.add(()->switchEngine(false));
             RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕")
-                .setItems(options.toArray(new String[0]),(dialog,index)->{
-                    if(current!=mpv)return;
-                    if(index==2)switchEngine(false);
-                    else if(index==3)showTrackPreferences();
-                    else if(index==4)showSubtitleTiming();
-                    else if(index==displayIndex)showSubtitleAppearance();
-                    else if(index==5)current.toggleSecondary();
-                    else current.choose(index);
-                }).setNegativeButton("返回",null),0);
+                .setItems(labels.toArray(new String[0]),(dialog,index)->actions.get(index).run())
+                .setNegativeButton("返回",null),0);
             return;
         }
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("字幕")
@@ -616,6 +630,9 @@ public final class PlayerActivity extends Activity {
             if(!note.contentEquals(bufferDetails.getText()))bufferDetails.setText(note);
             UiMotion.visibility(trouble,failed||waitingMs>=4000);
             findViewById(R.id.player_recovery_quality).setVisibility(qualityButton.getVisibility());
+        }
+        if(mpv!=null&&!audioChainApplied&&(playing||state.state==PlaybackController.State.PAUSED)){
+            audioChainApplied=applySavedAudioChain();
         }
         if(!pendingPanel.isEmpty()&&(state.state==PlaybackController.State.PAUSED||playing))remote.post(this::openPendingPanel);
     }
@@ -1148,6 +1165,28 @@ public final class PlayerActivity extends Activity {
             labels.add("音频预设 · "+currentAudioPreset().label);
             actions.add(this::audioPresetOptions);
         }
+        if(caps.loudnessNormalization){
+            boolean loud=currentLoudnessNorm();
+            labels.add("响度均衡 · "+(loud?"已开启":"已关闭"));
+            actions.add(()->{
+                boolean next=!currentLoudnessNorm();
+                getPreferences(0).edit().putBoolean(AUDIO_LOUDNESS,next).apply();
+                applySavedAudioChain();
+                showHint("响度均衡 · "+(next?"已开启":"已关闭"));
+            });
+        }
+        if(caps.audioEqualizer){
+            labels.add("5 段均衡器 · "+PlaybackAudioPreset.eqSummary(currentEqGains()));
+            actions.add(this::audioEqualizerOptions);
+        }
+        if(caps.frameStep){
+            labels.add("逐帧控制（暂停态）");
+            actions.add(this::frameStepOptions);
+        }
+        if(caps.abLoop){
+            labels.add("A-B 区间循环 · "+abLoopSummary());
+            actions.add(this::abLoopOptions);
+        }
         labels.add("设备能力档案");actions.add(this::showDeviceCapabilityProfile);
         RemoteUi.showList(RemoteUi.dialog(this).setTitle("播放选项")
             .setItems(labels.toArray(new String[0]),(dialog,index)->actions.get(index).run())
@@ -1170,6 +1209,21 @@ public final class PlayerActivity extends Activity {
         return PlaybackAudioPreset.fromKey(getPreferences(0).getString(AUDIO_PRESET,PlaybackAudioPreset.ORIGINAL.key));
     }
 
+    private boolean currentLoudnessNorm(){
+        return getPreferences(0).getBoolean(AUDIO_LOUDNESS,false);
+    }
+
+    private int[] currentEqGains(){
+        return PlaybackAudioPreset.parseEq(getPreferences(0).getString(AUDIO_EQ,""));
+    }
+
+    private boolean applySavedAudioChain(){
+        if(mpv!=null){
+            return mpv.setAudioFilterChain(currentAudioPreset(),currentLoudnessNorm(),currentEqGains());
+        }
+        return session!=null&&session.setAudioPreset(currentAudioPreset());
+    }
+
     private void audioPresetOptions(){
         PlaybackSession current=session;
         if(current==null||!current.capabilities().audioPresets)return;
@@ -1185,10 +1239,105 @@ public final class PlayerActivity extends Activity {
             .setSingleChoiceItems(labels,selected,(d,index)->{
                 PlaybackAudioPreset next=presets[index];
                 getPreferences(0).edit().putString(AUDIO_PRESET,next.key).apply();
-                if(session!=null&&session.setAudioPreset(next))showHint("音频预设 · "+next.label);
+                if(applySavedAudioChain())showHint("音频预设 · "+next.label);
                 else showHint("将在下次播放生效 · "+next.label);
                 d.dismiss();
             }).setNegativeButton("返回",null),selected);
+    }
+
+    private void audioEqualizerOptions(){
+        if(mpv==null||!mpv.capabilities().audioEqualizer)return;
+        int[] gains=currentEqGains();
+        List<String> labels=new ArrayList<>();
+        for(int i=0;i<PlaybackAudioPreset.EQ_LABELS.length;i++){
+            int db=gains[i];
+            String signed=db>0?("+"+db+" dB"):(db+" dB");
+            labels.add(PlaybackAudioPreset.EQ_LABELS[i]+" · "+signed);
+        }
+        labels.add("一键重置全部为 0 dB");
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("5 段均衡器（-6 ~ +6 dB）")
+            .setItems(labels.toArray(new String[0]),(dialog,index)->{
+                if(index==PlaybackAudioPreset.EQ_LABELS.length){
+                    getPreferences(0).edit().putString(AUDIO_EQ,PlaybackAudioPreset.encodeEq(PlaybackAudioPreset.flatEq())).apply();
+                    applySavedAudioChain();
+                    showHint("均衡器已重置为 0 dB");
+                    return;
+                }
+                int[] next=currentEqGains();
+                int stepped=next[index]+2;
+                if(stepped>PlaybackAudioPreset.EQ_MAX_DB)stepped=PlaybackAudioPreset.EQ_MIN_DB;
+                next[index]=stepped;
+                getPreferences(0).edit().putString(AUDIO_EQ,PlaybackAudioPreset.encodeEq(next)).apply();
+                applySavedAudioChain();
+                String signed=stepped>0?("+"+stepped+" dB"):(stepped+" dB");
+                showHint(PlaybackAudioPreset.EQ_LABELS[index]+" · "+signed);
+                audioEqualizerOptions();
+            }).setNegativeButton("完成",null),0);
+    }
+
+    private void frameStepOptions(){
+        MpvPlayback current=mpv;
+        if(current==null||!current.capabilities().frameStep)return;
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("逐帧控制")
+            .setItems(new String[]{"逐帧前进 (+1 帧)","逐帧后退 (-1 帧)"},(dialog,index)->{
+                if(current!=mpv)return;
+                if(!current.paused())current.setPaused(true);
+                boolean forward=index==0;
+                if(current.frameStep(forward)){
+                    showHint(forward?"已前进 1 帧":"已后退 1 帧");
+                }
+            }).setNegativeButton("返回",null),0);
+    }
+
+    private String abLoopSummary(){
+        if(abLoopA>=0&&abLoopB>abLoopA)return clock(abLoopA)+" → "+clock(abLoopB);
+        if(abLoopA>=0)return "已设 A 点 "+clock(abLoopA);
+        return "未开启";
+    }
+
+    private void abLoopOptions(){
+        MpvPlayback current=mpv;
+        if(current==null||!current.capabilities().abLoop)return;
+        long nowPos=Math.max(0,current.snapshot().position);
+        List<String> labels=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
+        labels.add("设 A 点（当前 "+clock(nowPos)+"）");
+        actions.add(()->{
+            if(current!=mpv)return;
+            abLoopA=nowPos;
+            if(abLoopB>=0&&abLoopB<=abLoopA)abLoopB=-1;
+            current.setAbLoop(abLoopA,abLoopB);
+            showHint("已设 A 点 · "+clock(abLoopA));
+        });
+        labels.add("设 B 点（当前 "+clock(nowPos)+"）");
+        actions.add(()->{
+            if(current!=mpv)return;
+            if(abLoopA<0){
+                abLoopA=nowPos;
+                current.setAbLoop(abLoopA,-1);
+                showHint("请先设 A 点，已将当前位置设为 A 点 · "+clock(abLoopA));
+                return;
+            }
+            if(nowPos<=abLoopA+500){
+                showHint("B 点需晚于 A 点（"+clock(abLoopA)+"）");
+                return;
+            }
+            abLoopB=nowPos;
+            current.setAbLoop(abLoopA,abLoopB);
+            showHint("A-B 循环已开启 · "+clock(abLoopA)+" → "+clock(abLoopB));
+        });
+        if(abLoopA>=0||abLoopB>=0){
+            labels.add("清除 A-B 循环");
+            actions.add(()->{
+                if(current!=mpv)return;
+                abLoopA=-1;abLoopB=-1;
+                current.setAbLoop(-1,-1);
+                showHint("已清除 A-B 区间循环");
+            });
+        }
+        RemoteUi.showList(RemoteUi.dialog(this).setTitle("A-B 区间循环 · "+abLoopSummary())
+            .setItems(labels.toArray(new String[0]),(dialog,index)->actions.get(index).run())
+            .setNegativeButton("返回",null),0);
     }
 
     private final Runnable sleepTimerFire=()->{

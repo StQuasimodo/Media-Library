@@ -6,13 +6,15 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import com.sun.net.httpserver.HttpServer;
 import java.io.File;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -53,59 +55,72 @@ public final class LanSyncClientTest {
     @Test
     public void fetchesTransferAndPrecomputeAssetsIntoPrecomputeStore() throws Exception {
         File dir = Files.createTempDirectory("lan-sync-client-test").toFile();
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         final String pin = "654321";
-        server.createContext("/api/sync/transfer", exchange -> {
-            if (!pin.equals(exchange.getRequestHeaders().getFirst("X-MyCinema-Pin"))) {
-                exchange.sendResponseHeaders(401, -1);
-                exchange.close();
-                return;
-            }
-            byte[] body = new JSONObject()
-                .put("protocolVersion", 1)
-                .put("transfer", new JSONObject().put("format", "my-cinema-export").put("formatVersion", 2))
-                .put("precompute", new JSONArray().put(new JSONObject()
-                    .put("key", KEY)
-                    .put("vttFile", "storyboard.vtt")
-                    .put("spriteFile", "sprite.jpg")))
-                .toString()
-                .getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            try (OutputStream out = exchange.getResponseBody()) { out.write(body); }
-        });
-        server.createContext("/api/sync/precompute/" + KEY + "/manifest", exchange -> {
-            byte[] body = new JSONObject()
-                .put("version", 1)
-                .put("key", KEY)
-                .put("filmId", "tmdb-99")
-                .put("fileName", "Movie.mkv")
-                .put("durationMs", 1_200_000L)
-                .put("segments", new JSONArray().put(new JSONObject()
-                    .put("kind", "intro").put("startMs", 5_000L).put("endMs", 95_000L)))
-                .put("storyboard", new JSONObject()
-                    .put("vttFile", "storyboard.vtt")
-                    .put("spriteFile", "sprite.jpg"))
-                .toString()
-                .getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            try (OutputStream out = exchange.getResponseBody()) { out.write(body); }
-        });
-        server.createContext("/api/sync/precompute/" + KEY + "/asset/storyboard.vtt", exchange -> {
-            byte[] body = ("WEBVTT\n\n00:00:00.000 --> 00:00:30.000\nsprite.jpg#xywh=0,0,160,90\n")
-                .getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            try (OutputStream out = exchange.getResponseBody()) { out.write(body); }
-        });
-        server.createContext("/api/sync/precompute/" + KEY + "/asset/sprite.jpg", exchange -> {
-            byte[] body = "fake-jpeg".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            try (OutputStream out = exchange.getResponseBody()) { out.write(body); }
-        });
-        server.start();
+
+        OkHttpClient fakeHttp = new OkHttpClient.Builder()
+            .addInterceptor(chain -> {
+                Request req = chain.request();
+                if (!pin.equals(req.header("X-MyCinema-Pin"))) {
+                    return new Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(401)
+                        .message("Unauthorized")
+                        .body(ResponseBody.create("{}", MediaType.parse("application/json")))
+                        .build();
+                }
+                String path = req.url().encodedPath();
+                String body = "{}";
+                String contentType = "application/json";
+                int code = 200;
+                try {
+                    if ("/api/sync/transfer".equals(path)) {
+                        body = new JSONObject()
+                            .put("protocolVersion", 1)
+                            .put("transfer", new JSONObject().put("format", "my-cinema-export").put("formatVersion", 2))
+                            .put("precompute", new JSONArray().put(new JSONObject()
+                                .put("key", KEY)
+                                .put("vttFile", "storyboard.vtt")
+                                .put("spriteFile", "sprite.jpg")))
+                            .toString();
+                    } else if (("/api/sync/precompute/" + KEY + "/manifest").equals(path)) {
+                        body = new JSONObject()
+                            .put("version", 1)
+                            .put("key", KEY)
+                            .put("filmId", "tmdb-99")
+                            .put("fileName", "Movie.mkv")
+                            .put("durationMs", 1_200_000L)
+                            .put("segments", new JSONArray().put(new JSONObject()
+                                .put("kind", "intro").put("startMs", 5_000L).put("endMs", 95_000L)))
+                            .put("storyboard", new JSONObject()
+                                .put("vttFile", "storyboard.vtt")
+                                .put("spriteFile", "sprite.jpg"))
+                            .toString();
+                    } else if (("/api/sync/precompute/" + KEY + "/asset/storyboard.vtt").equals(path)) {
+                        contentType = "text/vtt";
+                        body = "WEBVTT\n\n00:00:00.000 --> 00:00:30.000\nsprite.jpg#xywh=0,0,160,90\n";
+                    } else if (("/api/sync/precompute/" + KEY + "/asset/sprite.jpg").equals(path)) {
+                        contentType = "image/jpeg";
+                        body = "fake-jpeg";
+                    } else {
+                        code = 404;
+                    }
+                } catch (Exception err) {
+                    code = 500;
+                }
+                return new Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message(code == 200 ? "OK" : "Error")
+                    .body(ResponseBody.create(body, MediaType.parse(contentType)))
+                    .build();
+            })
+            .build();
 
         try {
-            HttpUrl base = LanSyncClient.normalizeBaseUrl("127.0.0.1:" + server.getAddress().getPort());
-            LanSyncClient client = new LanSyncClient();
+            HttpUrl base = LanSyncClient.normalizeBaseUrl("192.168.1.10:37890");
+            LanSyncClient client = new LanSyncClient(fakeHttp);
             JSONObject envelope = client.fetchTransferEnvelope(base, pin);
             assertEquals(1, envelope.getInt("protocolVersion"));
 
@@ -124,7 +139,6 @@ public final class LanSyncClientTest {
             assertEquals(0, second[0]);
             assertEquals(1, second[1]);
         } finally {
-            server.stop(0);
             deleteDir(dir);
         }
     }

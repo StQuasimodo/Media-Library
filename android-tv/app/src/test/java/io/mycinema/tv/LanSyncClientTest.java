@@ -66,7 +66,7 @@ public final class LanSyncClientTest {
                         .protocol(Protocol.HTTP_1_1)
                         .code(401)
                         .message("Unauthorized")
-                        .body(ResponseBody.create("{}", MediaType.parse("application/json")))
+                        .body(ResponseBody.create(MediaType.parse("application/json"), "{}"))
                         .build();
                 }
                 String path = req.url().encodedPath();
@@ -113,7 +113,7 @@ public final class LanSyncClientTest {
                     .protocol(Protocol.HTTP_1_1)
                     .code(code)
                     .message(code == 200 ? "OK" : "Error")
-                    .body(ResponseBody.create(body, MediaType.parse(contentType)))
+                    .body(ResponseBody.create(MediaType.parse(contentType), body))
                     .build();
             })
             .build();

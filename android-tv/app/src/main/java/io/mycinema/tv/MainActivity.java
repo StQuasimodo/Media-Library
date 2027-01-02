@@ -1658,7 +1658,7 @@ public final class MainActivity extends Activity {
         EditText hostInput=field(form,"电脑地址（例如 192.168.1.10:37890）",savedHost,false);
         EditText pinInput=field(form,"6 位配对码","",false);
         pinInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        RemoteUi.show(RemoteUi.dialog(this)
+        RemoteUi.dialog(this)
             .setTitle("局域网增量同步")
             .setView(form)
             .setNegativeButton("取消",null)
@@ -1675,7 +1675,7 @@ public final class MainActivity extends Activity {
                     toast(summary);
                     show("settings","");
                 });
-            }));
+            }).show();
     }
     private String mirrorName(){String selected=updates.mirror();if(selected.equals("auto"))return "GitHub优先 · 自动镜像回退";if(selected.isEmpty())return "仅GitHub";JSONArray presets=TvUpdates.mirrorPresets(this);for(int i=0;i<presets.length();i++){JSONObject item=presets.optJSONObject(i);if(item!=null&&selected.equals(Json.text(item,"url")))return Json.text(item,"label");}return "自定义镜像";}
     private void chooseUpdateMirror(){List<String> names=new ArrayList<>(),values=new ArrayList<>();names.add("自动回退（推荐）");values.add("auto");names.add("仅GitHub");values.add("");JSONArray presets=TvUpdates.mirrorPresets(this);for(int i=0;i<presets.length();i++){JSONObject item=presets.optJSONObject(i);if(item!=null){names.add(Json.text(item,"label"));values.add(Json.text(item,"url"));}}names.add("自定义HTTPS镜像");choose("更新下载来源 · GitHub优先",names.toArray(new String[0]),n->{if(n==values.size())input("HTTPS镜像前缀或包含{url}的模板",updates.mirror().equals("auto")?"":updates.mirror(),value->{updates.mirror(value);show("settings","");});else{updates.mirror(values.get(n));show("settings","");}});}

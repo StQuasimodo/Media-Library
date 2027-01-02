@@ -299,13 +299,22 @@ final class PrecomputeStore {
         return new Entry(key, filmId, fileName, durationMs, segments, cues, spriteFile);
     }
 
+    private static PlaybackSegments.Kind parseKind(String key) {
+        if (key == null) return null;
+        String clean = key.trim().toLowerCase(Locale.ROOT);
+        if ("recap".equals(clean)) return PlaybackSegments.Kind.RECAP;
+        if ("intro".equals(clean)) return PlaybackSegments.Kind.INTRO;
+        if ("credits".equals(clean)) return PlaybackSegments.Kind.CREDITS;
+        return null;
+    }
+
     static EnumMap<PlaybackSegments.Kind, PlaybackSegments.Range> parseSegments(JSONArray array, long durationMs) {
         EnumMap<PlaybackSegments.Kind, PlaybackSegments.Range> result = new EnumMap<>(PlaybackSegments.Kind.class);
         if (array == null) return result;
         for (int i = 0; i < array.length(); i++) {
             JSONObject item = array.optJSONObject(i);
             if (item == null) continue;
-            PlaybackSegments.Kind kind = PlaybackSegments.Kind.fromKey(item.optString("kind", ""));
+            PlaybackSegments.Kind kind = parseKind(item.optString("kind", ""));
             if (kind == null || result.containsKey(kind)) continue;
             long start = item.optLong("startMs", -1L);
             long end = item.optLong("endMs", -1L);

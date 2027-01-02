@@ -203,6 +203,10 @@ final class LanSyncClient {
                 return TmdbClient.read(body.byteStream(), maxBytes);
             } catch (IllegalArgumentException oversized) {
                 throw new IOException("同步数据超过电视端体积上限。");
+            } catch (IOException io) {
+                throw io;
+            } catch (Exception failure) {
+                throw new IOException("读取同步数据失败。", failure);
             }
         }
     }

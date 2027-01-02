@@ -97,10 +97,15 @@ API 22 x86 完整回归通过。LibVLC 的受控夸克 WebDAV 样片验证了播
 - **设备能力档案（`DeviceCapabilityProfile`）**：区分「系统声明（MediaCodec 硬软解与 HEVC Main10）」「本机实测（按编码/分辨率档位/内核/硬软解记录流畅/偏卡顿/失败）」与「未知」，在播放选项中提供可复制的安全摘要（不含账号、片名、地址与令牌），并接入 `PlaybackVersionPolicy` 规避本机已实测失败或反复卡顿的清晰度档位（仍由用户手动确认）。
 - **字幕进阶样式与双内核对齐**：mpv「字幕显示」补充字幕颜色、描边粗细、背景底框三项持久样式；同时为 mpv 补齐播放速度（`speed`）、音频同步（`audio-delay`）与画面比例（`video-aspect-override` / `panscan`），与 LibVLC 共享统一控制弹窗。
 - **P3 画面预设与影院模式静默（`PlaybackPicturePreset` / `Artwork`）**：mpv 提供可随时恢复的「标准 / 影院柔和 / 暗部提亮 / 鲜明通透」轻量色阶预设，以及默认关闭的「HDR 转 SDR（实验）」开关；播放期间自动暂停后台 TMDB 海报网络下载（本地缓存命中不受影响），降低播放期 I/O 与网络争抢。
-- **P3 电脑端预计算基础服务（`electron/main/services/mediaPrecompute.ts`）**：支持从 `ffprobe` 章节与 `ffmpeg silencedetect` 推导前情/片头/片尾区间，规划有界时间轴缩略图雪碧图与 WebVTT 索引，并提供按容量配额 LRU 淘汰的本地缓存（`MediaPrecomputeCache`）。
+- **P3 电脑端预计算基础服务与电视端闭环（`mediaPrecompute.ts` / `PrecomputeStore.java`）**：桌面端新增串行后台预计算队列（`PrecomputeQueue`）、雪碧图生成（`generateStoryboardSprite`）与设置页缓存占用/清理入口；电视端新增 32 MiB 有界 LRU 缓存 `PrecomputeStore`，拖动进度条或方向键快进/快退时通过 `BitmapRegionDecoder` + `RGB_565` 裁切雪碧图显示时间轴预览（零实时解码），并将预计算片头/片尾接入跳过回退链，严格保持 `手动标记 > 内嵌可信章节 > 电脑端预计算` 优先级。
+- **局域网增量同步（`lanSyncServer.ts` / `LanSyncClient.java`）**：桌面端设置页提供可开关的仅局域网只读同步服务（6 位配对码 + 恒定时间校验 + 失败频次限制 + 本机 IPv4 展示），复用 `my-cinema-export` v2 迁移载荷与预计算清单/雪碧图接口；电视端「放映室设置」新增独立「局域网同步」入口，复用 `DesktopTransfer.merge()` + `TvBackup.restore()` 非破坏性合并，保留电视端播放进度与本地手动标记，离线 JSON 导出/导入继续作为兜底。
+- **mpv 进阶播控（`PlaybackCapabilities` / `PlaybackAudioPreset` / `MpvPlayback`）**：在 `PlaybackCapabilities` 中按内核如实声明（mpv 启用、LibVLC 隐藏），所有音频偏好写入 `PlayerActivity` `SharedPreferences` 并由 `TvBackup` 自动备份：
+  - 独立「响度均衡」开关（`dynaudnorm` + `alimiter`）与轻量 5 段均衡器（`60Hz / 230Hz / 910Hz / 3.6kHz / 14kHz`，`-6 ~ +6 dB`，一键重置），统一组合为单层非嵌套 `lavfi=[...]` 滤镜链。
+  - 字幕上一句 / 下一句跳转（`sub-seek -1` / `sub-seek 1`）与副字幕一键显隐。
+  - 暂停态逐帧前进 / 后退（`frame-step` / `frame-back-step`）与轻量 A-B 区间循环（设 A 点 / 设 B 点 / 清除）。
+- **电视端全域胶囊一致性**：将电视端剩余的矩形按钮、工具栏、搜索框与播放器控制条统一升级为与桌面端一致的同心液态玻璃胶囊（外层 `27dp` / 内层 `24dp`）。
 
 ## 下一批工作
 
-1. **采集长虹 P0 基线**。使用 `tv-v0.3.12-alpha.1` 实机记录设备、片源、链路、硬软解与音频听感表现。
-2. **补齐实机轨道与音频对照**。核对双声道与 5.1 下混、对白/夜间预设与画面实验项在长虹真机上的实际帧率与听感。
-3. **打通电脑端预计算与电视端读取**。在桌面端媒体库接入后台任务队列并经局域网同步或导出缩略图/片头元数据给电视读取。
+1. **采集长虹真机实测基线**。在长虹 1 GB / Android 5.1 真机上核对响度均衡、5 段均衡器、逐帧/A-B 循环与雪碧图拖动预览的帧率与内存占用。
+2. **真实夸克线路与双端同步联调**。在家庭局域网中验证电脑端预计算 + 局域网增量同步到电视的完整体验。

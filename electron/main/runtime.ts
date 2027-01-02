@@ -16,6 +16,7 @@ import { QuarkLibrary } from './services/quark/library';
 import { QuarkSync } from './services/quark/sync';
 import { LibraryRefresh } from './services/libraryRefresh';
 import { MediaPrecomputeCache, PrecomputeQueue } from './services/mediaPrecompute';
+import { LanSyncServer } from './services/lanSyncServer';
 
 export interface CoreContext {
   db: SqlDatabase;
@@ -53,6 +54,7 @@ export class AppRuntime {
   readonly updates: DesktopUpdates;
   readonly precompute: MediaPrecomputeCache;
   readonly precomputeQueue: PrecomputeQueue;
+  readonly lanSync: LanSyncServer;
 
   constructor(
     readonly paths: AppPaths,
@@ -77,6 +79,11 @@ export class AppRuntime {
       getRepo: () => this.repo,
       closeDb: () => this.close(),
       openDb: () => this.build(),
+    });
+    this.lanSync = new LanSyncServer({
+      buildTransferPayload: () => this.backup.buildTvTransferPayload(),
+      precompute: this.precompute,
+      appVersion: options.appVersion,
     });
   }
 
@@ -177,6 +184,7 @@ export class AppRuntime {
   }
 
   shutdown(): void {
+    void this.lanSync.stop();
     this.updates.close();
     this.quark.cancel();
     this.quarkSync.cancel();

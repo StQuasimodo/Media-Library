@@ -43,6 +43,14 @@ export function SettingsPage() {
     lastMessage: string | null;
   } | null>(null);
   const [precomputeBusy, setPrecomputeBusy] = useState(false);
+  const [lanSyncStatus, setLanSyncStatus] = useState<{
+    running: boolean;
+    port: number;
+    pin: string;
+    addresses: string[];
+    lastSyncAt: string | null;
+  } | null>(null);
+  const [lanSyncBusy, setLanSyncBusy] = useState(false);
 
   const refreshPrecompute = async () => {
     if (!api.precompute) return;
@@ -55,9 +63,47 @@ export function SettingsPage() {
     }
   };
 
+  const refreshLanSync = async () => {
+    if (!api.lanSync) return;
+    try {
+      setLanSyncStatus(await api.lanSync.status());
+    } catch {
+      // ignore optional lanSync status failure
+    }
+  };
+
   useEffect(() => {
     void refreshPrecompute();
+    void refreshLanSync();
   }, []);
+
+  const toggleLanSync = async () => {
+    if (!api.lanSync) return;
+    setLanSyncBusy(true);
+    try {
+      const next = lanSyncStatus?.running ? await api.lanSync.stop() : await api.lanSync.start();
+      setLanSyncStatus(next);
+      toast.success(next.running ? '局域网同步服务已启动' : '局域网同步服务已停止');
+    } catch (cause) {
+      toast.error(describeError(cause));
+    } finally {
+      setLanSyncBusy(false);
+    }
+  };
+
+  const refreshLanPin = async () => {
+    if (!api.lanSync) return;
+    setLanSyncBusy(true);
+    try {
+      const next = await api.lanSync.refreshPin();
+      setLanSyncStatus(next);
+      toast.success('已刷新 6 位配对码');
+    } catch (cause) {
+      toast.error(describeError(cause));
+    } finally {
+      setLanSyncBusy(false);
+    }
+  };
 
   const enqueuePrecomputeFile = async () => {
     if (!api.precompute) return;
@@ -528,6 +574,42 @@ export function SettingsPage() {
               >
                 清理缓存
               </button>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-label">
+              <div className="setting-name">
+                局域网同步（电脑 → 电视）{' '}
+                <span className={`chip ${lanSyncStatus?.running ? 'is-active' : ''}`} style={{ marginLeft: 6 }}>
+                  {lanSyncStatus?.running ? '已开启' : '未开启'}
+                </span>
+              </div>
+              <div className="setting-help">
+                仅在局域网内开放只读拉取接口，向电视端同步收藏、手动选图映射、夸克匹配/忽略记录与预计算缩略图，不暴露账号凭据。
+              </div>
+              {lanSyncStatus?.running ? (
+                <div className="field-hint" style={{ marginTop: 6 }}>
+                  本机地址：{lanSyncStatus.addresses.length > 0 ? lanSyncStatus.addresses.join(' / ') : `127.0.0.1:${lanSyncStatus.port}`}
+                  {' · '}配对码：<strong>{lanSyncStatus.pin}</strong>
+                  {lanSyncStatus.lastSyncAt ? ` · 最近同步：${formatDateTime(lanSyncStatus.lastSyncAt)}` : ''}
+                </div>
+              ) : null}
+            </div>
+            <div className="setting-control">
+              <button
+                type="button"
+                className={lanSyncStatus?.running ? 'btn btn-secondary' : 'btn btn-primary'}
+                onClick={toggleLanSync}
+                disabled={lanSyncBusy}
+              >
+                {lanSyncStatus?.running ? '停止同步服务' : '开启局域网同步'}
+              </button>
+              {lanSyncStatus?.running ? (
+                <button type="button" className="btn btn-secondary" onClick={refreshLanPin} disabled={lanSyncBusy}>
+                  刷新配对码
+                </button>
+              ) : null}
             </div>
           </div>
         </section>

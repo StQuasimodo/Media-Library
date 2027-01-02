@@ -462,6 +462,11 @@ export function registerIpc(runtime: AppRuntime): void {
   handle('precompute:enforceQuota', () => {
     return runtime.precompute.enforceQuota();
   });
+
+  handle('lanSync:status', () => runtime.lanSync.status());
+  handle('lanSync:start', () => runtime.lanSync.start());
+  handle('lanSync:stop', () => runtime.lanSync.stop());
+  handle('lanSync:refreshPin', () => runtime.lanSync.refreshPin());
 }
 
 export type { Handler };

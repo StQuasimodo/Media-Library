@@ -190,6 +190,36 @@ export interface CinemaApi {
     clear(): Promise<{ removed: number; reclaimedBytes: number }>;
     enforceQuota(): Promise<{ totalBytes: number; evicted: number }>;
   };
+  lanSync?: {
+    status(): Promise<{
+      running: boolean;
+      port: number;
+      pin: string;
+      addresses: string[];
+      lastSyncAt: string | null;
+    }>;
+    start(): Promise<{
+      running: boolean;
+      port: number;
+      pin: string;
+      addresses: string[];
+      lastSyncAt: string | null;
+    }>;
+    stop(): Promise<{
+      running: boolean;
+      port: number;
+      pin: string;
+      addresses: string[];
+      lastSyncAt: string | null;
+    }>;
+    refreshPin(): Promise<{
+      running: boolean;
+      port: number;
+      pin: string;
+      addresses: string[];
+      lastSyncAt: string | null;
+    }>;
+  };
 }
 
 /** Thrown in the renderer when an IPC call returns an error envelope. */

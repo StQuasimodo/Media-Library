@@ -193,9 +193,9 @@ export class BackupService {
     return { path, bytes, includesSensitiveData };
   }
 
-  /** A bounded transfer, not a copy of Windows SQLite or its login stores. */
-  exportForTv(directory: string): ExportResult {
-    const payload = this.options.getDb().transaction(() => {
+  /** Builds the bounded my-cinema-export v2 payload shared by offline export and LAN sync. */
+  buildTvTransferPayload() {
+    return this.options.getDb().transaction(() => {
       const repo = this.options.getRepo();
       const films = repo.listAllFilms();
       const entries = repo.listRawEntries();
@@ -214,12 +214,24 @@ export class BackupService {
       for (const rows of [films, entries, collections, files, resources, memberships]) {
         if (rows.length > 10000) throw new AppError('VALIDATION', '迁移记录超过电视端上限（每类10000条），请先缩小迁移范围。');
       }
-      return { format: 'my-cinema-export', formatVersion: 2,
-        application: { name: 'My Cinema', version: this.options.appVersion }, exportedAt: new Date().toISOString(),
-        films, collectionEntries: entries, collections, collectionFilms: memberships, mediaResources: resources,
-        quarkTransfer: { version: 1, files },
+      return {
+        format: 'my-cinema-export' as const,
+        formatVersion: 2 as const,
+        application: { name: 'My Cinema', version: this.options.appVersion },
+        exportedAt: new Date().toISOString(),
+        films,
+        collectionEntries: entries,
+        collections,
+        collectionFilms: memberships,
+        mediaResources: resources,
+        quarkTransfer: { version: 1 as const, files },
       };
     });
+  }
+
+  /** A bounded transfer, not a copy of Windows SQLite or its login stores. */
+  exportForTv(directory: string): ExportResult {
+    const payload = this.buildTvTransferPayload();
     const bytes = Buffer.from(JSON.stringify(payload), 'utf8');
     if (bytes.length > 8 * 1024 * 1024) throw new AppError('VALIDATION', '迁移文件超过电视端8MiB上限，尚未导出。普通JSON存档仍可使用。');
     mkdirSync(directory, { recursive: true });

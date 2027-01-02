@@ -1602,12 +1602,19 @@ public final class MainActivity extends Activity {
             UiMotion.setReduced(this,!UiMotion.reduced(this));UiMotion.activityWindow(this);show("settings","");
         }));
 
+        LinearLayout lanSync=settingsSection(content,"局域网同步");
+        String savedHost=getPreferences(0).getString("lanSyncHost","");
+        lanSync.addView(text(savedHost.isEmpty()
+            ?"从同一局域网内的电脑端增量拉取收藏、手动选图映射、夸克匹配与时间轴预计算缩略图，保留电视端播放进度与本地手动标记。"
+            :"上次同步电脑："+savedHost+" · 仅拉取增量变更，保留电视端播放进度与本地手动标记。",14,SECONDARY));
+        lanSync.addView(button("从电脑局域网同步",this::openLanSyncDialog));
+
         LinearLayout data=settingsSection(content,"数据与备份");
         data.addView(text("备份包含收藏、媒体关联和播放进度。换机后需重新连接媒体源。",14,SECONDARY));
         data.addView(button("创建本机备份",()->job("备份收藏与播放记录…",()->{
             TvBackup backup=new TvBackup(this);backup.writeLocal("collection-backup.json",backup.snapshot());return true;
         },done->toast("已保存本机备份，包含媒体关联与播放进度。"))));
-        data.addView(text("电脑端「导出到电视」生成的迁移文件可从备份入口导入。",14,SECONDARY));
+        data.addView(text("电脑端「导出到电视」生成的迁移文件可从备份入口导入（离线兜底）。",14,SECONDARY));
         data.addView(button("补全收藏图片",this::fillArtwork));
         data.addView(button("导出备份文件",()->backupDocument(true)));data.addView(button("从备份文件恢复",()->backupDocument(false)));
         if(android.os.Build.VERSION.SDK_INT<=22){
@@ -1642,6 +1649,33 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-1,-2);
         bounds.topMargin=dp(16);content.addView(group,bounds);
         group.addView(sectionTitle(title));return group;
+    }
+
+    private void openLanSyncDialog(){
+        LinearLayout form=column();
+        form.setPadding(dp(20),dp(12),dp(20),dp(8));
+        String savedHost=getPreferences(0).getString("lanSyncHost","");
+        EditText hostInput=field(form,"电脑地址（例如 192.168.1.10:37890）",savedHost,false);
+        EditText pinInput=field(form,"6 位配对码","",false);
+        pinInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        RemoteUi.show(RemoteUi.dialog(this)
+            .setTitle("局域网增量同步")
+            .setView(form)
+            .setNegativeButton("取消",null)
+            .setPositiveButton("开始同步",(d,w)->{
+                final String host=hostInput.getText().toString().trim();
+                final String pin=pinInput.getText().toString().trim();
+                job("正在从电脑同步…",()->{
+                    LanSyncClient.Result res=new LanSyncClient().sync(this,host,pin);
+                    getPreferences(0).edit().putString("lanSyncHost",host).apply();
+                    return res;
+                },res->{
+                    String summary="同步完成：已合并 "+res.filmsCount+" 部作品"
+                        +(res.precomputeSynced>0?"，新增 "+res.precomputeSynced+" 项预计算预览":"");
+                    toast(summary);
+                    show("settings","");
+                });
+            }));
     }
     private String mirrorName(){String selected=updates.mirror();if(selected.equals("auto"))return "GitHub优先 · 自动镜像回退";if(selected.isEmpty())return "仅GitHub";JSONArray presets=TvUpdates.mirrorPresets(this);for(int i=0;i<presets.length();i++){JSONObject item=presets.optJSONObject(i);if(item!=null&&selected.equals(Json.text(item,"url")))return Json.text(item,"label");}return "自定义镜像";}
     private void chooseUpdateMirror(){List<String> names=new ArrayList<>(),values=new ArrayList<>();names.add("自动回退（推荐）");values.add("auto");names.add("仅GitHub");values.add("");JSONArray presets=TvUpdates.mirrorPresets(this);for(int i=0;i<presets.length();i++){JSONObject item=presets.optJSONObject(i);if(item!=null){names.add(Json.text(item,"label"));values.add(Json.text(item,"url"));}}names.add("自定义HTTPS镜像");choose("更新下载来源 · GitHub优先",names.toArray(new String[0]),n->{if(n==values.size())input("HTTPS镜像前缀或包含{url}的模板",updates.mirror().equals("auto")?"":updates.mirror(),value->{updates.mirror(value);show("settings","");});else{updates.mirror(values.get(n));show("settings","");}});}

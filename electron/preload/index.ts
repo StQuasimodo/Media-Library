@@ -172,6 +172,12 @@ const api: CinemaApi = {
     clear: () => invoke('precompute:clear'),
     enforceQuota: () => invoke('precompute:enforceQuota'),
   },
+  lanSync: {
+    status: () => invoke('lanSync:status'),
+    start: () => invoke('lanSync:start'),
+    stop: () => invoke('lanSync:stop'),
+    refreshPin: () => invoke('lanSync:refreshPin'),
+  },
 };
 
 contextBridge.exposeInMainWorld('cinema', api);

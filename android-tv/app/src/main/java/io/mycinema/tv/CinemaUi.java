@@ -88,7 +88,7 @@ final class CinemaUi {
     }
 
     static StateListDrawable control(Context context, boolean transparent) {
-        return controlWithRadius(context, transparent, 12);
+        return controlWithRadius(context, transparent, PILL_INNER_RADIUS);
     }
 
     static StateListDrawable pillControl(Context context, boolean transparent) {
@@ -129,10 +129,10 @@ final class CinemaUi {
     static void input(EditText input) {
         Context context = input.getContext();
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, focusedGlass(context, 12, false));
-        states.addState(new int[]{}, glass(context, false, 12));
+        states.addState(new int[]{android.R.attr.state_focused}, focusedGlass(context, PILL_INNER_RADIUS, false));
+        states.addState(new int[]{}, glass(context, false, PILL_INNER_RADIUS));
         input.setBackground(states);
-        int padding = RemoteUi.dp(context, 14);
+        int padding = RemoteUi.dp(context, 18);
         input.setPadding(padding, RemoteUi.dp(context, 8), padding, RemoteUi.dp(context, 8));
         input.setMinimumHeight(RemoteUi.dp(context, CONTROL_HEIGHT));
         input.setHintTextColor(0xffb0b8c5);

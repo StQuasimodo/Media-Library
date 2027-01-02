@@ -65,6 +65,13 @@ public final class PlayerActivity extends Activity {
     private int observedHeight;
     private EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> chapterSegments;
     private boolean chaptersScanned;
+    private PrecomputeStore precomputeStore;
+    private volatile PrecomputeStore.Entry precomputeEntry;
+    private LinearLayout seekPreviewCard;
+    private android.widget.ImageView seekPreviewImage;
+    private TextView seekPreviewTime;
+    private android.graphics.Bitmap seekPreviewBitmap;
+    private long seekPreviewCueStart=-1;
     private SleepTimerPolicy.Mode sleepMode=SleepTimerPolicy.Mode.OFF;
     private long sleepDeadline;
     private PlaybackSegments.Kind offeredSegment;
@@ -99,6 +106,7 @@ public final class PlayerActivity extends Activity {
     private final Runnable commitPreview=()->{
         if(previewAt<0)return;
         long target=previewAt;previewAt=-1;
+        hideSeekPreview();
         if(session!=null&&!session.seekTo(target))showHint("当前无法定位");
         scheduleHide();
     };
@@ -112,6 +120,7 @@ public final class PlayerActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(FULLSCREEN_LAYOUT);
         catalog=new MediaCatalog(this);
         capabilityProfile=new DeviceCapabilityProfile(this);
+        precomputeStore=new PrecomputeStore(this);
         String key=state==null?getIntent().getStringExtra("mediaKey"):state.getString("mediaKey");
         String selector=state==null?getIntent().getStringExtra("cloudVariant"):state.getString("cloudVariant");
         if(!validSelector(selector)||key==null){finish();return;}
@@ -139,6 +148,7 @@ public final class PlayerActivity extends Activity {
         if(!sameFile)cachedVersions=null;
         remote.removeCallbacks(commitPreview);
         previewAt=-1;previousState=null;lastMeter=0;liveMbps=0;
+        precomputeEntry=null;hideSeekPreview();
         file=next;cloudVariant=selector;cloudBitrate=variantBitrate;
         subtitleTiming=new SubtitleTiming(this,key,selector);
         subtitleAppearance=new SubtitleAppearance(this,key,selector);
@@ -150,6 +160,7 @@ public final class PlayerActivity extends Activity {
         }
         resume=carry>=0?carry:storedPosition();
         loadContext(key);
+        loadPrecomputeAsync(key);
         mpvMode=engineOverride!=null?engineOverride:trackPreferences.wantsSecondary();
         if(active)startSession(paused);
         return true;
@@ -286,7 +297,7 @@ public final class PlayerActivity extends Activity {
         overlay.addView(fade,new FrameLayout.LayoutParams(-1,dp(210),Gravity.BOTTOM));
         controls=column();
         controls.setPadding(dp(14),dp(4),dp(14),dp(10));
-        controls.setBackground(CinemaUi.glass(this,false,20));
+        controls.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));
         LinearLayout playbackDock=column();
         skipSegment=button("",this::skipMarkedSegment);
         skipSegment.setId(R.id.player_skip_segment);
@@ -341,7 +352,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout buffer=column();
         buffer.setGravity(Gravity.CENTER_HORIZONTAL);
         buffer.setPadding(dp(20),dp(14),dp(20),dp(12));
-        buffer.setBackground(CinemaUi.glass(this,true,18));
+        buffer.setBackground(CinemaUi.glass(this,true,24));
         bufferHeading=label(23,0xfff6f7fa);bufferHeading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         bufferHeading.setGravity(Gravity.CENTER);
         bufferDetails=label(15,0xffc5cbd6);bufferDetails.setGravity(Gravity.CENTER);bufferDetails.setMaxWidth(dp(560));
@@ -355,13 +366,30 @@ public final class PlayerActivity extends Activity {
         center.setMargins(dp(side),0,dp(side),dp(42));overlay.addView(buffer,center);
 
         status=label(15,0xfff3f6fc);status.setVisibility(View.GONE);
-        status.setPadding(dp(14),dp(8),dp(14),dp(8));status.setBackground(CinemaUi.glass(this,true,12));
+        status.setPadding(dp(16),dp(8),dp(16),dp(8));status.setBackground(CinemaUi.glass(this,true,20));
         FrameLayout.LayoutParams notice=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
         notice.setMargins(dp(side),dp(28),dp(side),0);overlay.addView(status,notice);
         seekFeedback=label(29,0xfff6f7fa);seekFeedback.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         seekFeedback.setGravity(Gravity.CENTER);seekFeedback.setVisibility(View.GONE);
-        seekFeedback.setPadding(dp(28),dp(12),dp(28),dp(12));seekFeedback.setBackground(CinemaUi.glass(this,true,18));
+        seekFeedback.setPadding(dp(28),dp(12),dp(28),dp(12));seekFeedback.setBackground(CinemaUi.glass(this,true,24));
         root.addView(seekFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+
+        seekPreviewCard=column();
+        seekPreviewCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        seekPreviewCard.setPadding(dp(8),dp(8),dp(8),dp(6));
+        seekPreviewCard.setBackground(CinemaUi.glass(this,true,16));
+        seekPreviewCard.setVisibility(View.GONE);
+        seekPreviewImage=new android.widget.ImageView(this);
+        seekPreviewImage.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        seekPreviewCard.addView(seekPreviewImage,new LinearLayout.LayoutParams(dp(160),dp(90)));
+        seekPreviewTime=label(14,0xfff3f6fc);
+        seekPreviewTime.setGravity(Gravity.CENTER);
+        seekPreviewTime.setPadding(0,dp(4),0,0);
+        seekPreviewCard.addView(seekPreviewTime);
+        FrameLayout.LayoutParams previewBounds=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        previewBounds.bottomMargin=dp(156);
+        root.addView(seekPreviewCard,previewBounds);
+
         setContentView(root);
         bindTimeline();
     }
@@ -389,10 +417,16 @@ public final class PlayerActivity extends Activity {
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar bar){draggingTimeline=true;remote.removeCallbacks(hideControls);}
             public void onProgressChanged(SeekBar bar,int value,boolean fromUser){
-                if(fromUser&&session!=null){long duration=session.snapshot().duration;writeTime(duration*value/1000,duration);}
+                if(fromUser&&session!=null){
+                    long duration=session.snapshot().duration;
+                    long target=duration*value/1000;
+                    writeTime(target,duration);
+                    updateSeekPreview(target,duration);
+                }
             }
             public void onStopTrackingTouch(SeekBar bar){
                 draggingTimeline=false;
+                hideSeekPreview();
                 if(session!=null&&!session.seekTo(session.snapshot().duration*bar.getProgress()/1000))showHint("当前无法定位");
                 scheduleHide();
             }
@@ -652,11 +686,14 @@ public final class PlayerActivity extends Activity {
         return chapterSegments;
     }
 
+    private EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> precomputeSegments(){
+        PrecomputeStore.Entry entry=precomputeEntry;
+        return entry==null?null:entry.segments;
+    }
+
     private PlaybackSegments.Range effectiveSegmentRange(PlaybackSegments.Kind kind,long duration){
         PlaybackSegments.Range manual=segments==null?null:segments.range(kind,duration);
-        if(manual!=null&&manual.complete())return manual;
-        EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> derived=trustedChapterSegments(duration);
-        return derived==null?null:derived.get(kind);
+        return TrustedSegments.resolve(manual,trustedChapterSegments(duration),precomputeSegments(),kind);
     }
 
     private long effectiveSkipTarget(PlaybackSegments.Kind kind,long position,long duration){
@@ -664,8 +701,7 @@ public final class PlayerActivity extends Activity {
             long manual=segments.skipTarget(kind,position,duration);
             if(manual!=PlaybackSegments.UNSET)return manual;
         }
-        EnumMap<PlaybackSegments.Kind,PlaybackSegments.Range> derived=trustedChapterSegments(duration);
-        PlaybackSegments.Range range=derived==null?null:derived.get(kind);
+        PlaybackSegments.Range range=TrustedSegments.resolve(null,trustedChapterSegments(duration),precomputeSegments(),kind);
         if(range==null||!range.complete()||position<range.start)return PlaybackSegments.UNSET;
         long target=Math.min(range.end,duration-1000);
         return position<target?target:PlaybackSegments.UNSET;
@@ -829,12 +865,69 @@ public final class PlayerActivity extends Activity {
         long base=previewAt<0?current.position:previewAt;
         previewAt=Math.min(Math.max(0,current.duration-1000),Math.max(0,base+step));
         timeline.setProgress(ticks(previewAt,current.duration));writeTime(previewAt,current.duration);
+        updateSeekPreview(previewAt,current.duration);
         seekFeedback.setText(clock(previewAt)+"  /  "+clock(current.duration));
         if(!controlsVisible()){
             UiMotion.visibility(seekFeedback,true);remote.removeCallbacks(clearSeek);remote.postDelayed(clearSeek,1000);
         }
         remote.removeCallbacks(hideControls);
         remote.removeCallbacks(commitPreview);remote.postDelayed(commitPreview,500);
+    }
+
+    private void loadPrecomputeAsync(String mediaKey){
+        if(precomputeStore==null||file==null)return;
+        final String filmId=Json.text(file,"filmId");
+        final String name=Json.text(file,"name");
+        qualityWorker.execute(()->{
+            PrecomputeStore.Entry found=precomputeStore.findForPlayback(filmId,name);
+            remote.post(()->{
+                if(isFinishing()||file==null||!mediaKey.equals(Json.text(file,"key")))return;
+                precomputeEntry=found;
+            });
+        });
+    }
+
+    private void updateSeekPreview(long targetMs,long duration){
+        PrecomputeStore.Entry entry=precomputeEntry;
+        if(seekPreviewCard==null||entry==null||!entry.hasSprite()){
+            hideSeekPreview();
+            return;
+        }
+        PrecomputeStore.SpriteCue cue=entry.cueAt(targetMs);
+        if(cue==null){
+            hideSeekPreview();
+            return;
+        }
+        seekPreviewTime.setText(clock(targetMs)+"  /  "+clock(duration));
+        UiMotion.visibility(seekPreviewCard,true);
+        if(cue.startMs==seekPreviewCueStart&&seekPreviewBitmap!=null&&!seekPreviewBitmap.isRecycled())return;
+        seekPreviewCueStart=cue.startMs;
+        final long requestedStart=cue.startMs;
+        final java.io.File spriteFile=entry.spriteFile;
+        qualityWorker.execute(()->{
+            android.graphics.Bitmap decoded=PrecomputeStore.cropCue(spriteFile,cue);
+            remote.post(()->{
+                if(isFinishing()||seekPreviewCard==null||seekPreviewCard.getVisibility()!=View.VISIBLE
+                        ||seekPreviewCueStart!=requestedStart){
+                    if(decoded!=null&&!decoded.isRecycled())decoded.recycle();
+                    return;
+                }
+                android.graphics.Bitmap previous=seekPreviewBitmap;
+                seekPreviewBitmap=decoded;
+                seekPreviewImage.setImageBitmap(decoded);
+                if(previous!=null&&previous!=decoded&&!previous.isRecycled())previous.recycle();
+            });
+        });
+    }
+
+    private void hideSeekPreview(){
+        seekPreviewCueStart=-1;
+        if(seekPreviewCard!=null)UiMotion.visibility(seekPreviewCard,false);
+        if(seekPreviewImage!=null)seekPreviewImage.setImageBitmap(null);
+        if(seekPreviewBitmap!=null&&!seekPreviewBitmap.isRecycled()){
+            seekPreviewBitmap.recycle();
+        }
+        seekPreviewBitmap=null;
     }
 
     private void showHint(String message){
@@ -1549,7 +1642,10 @@ public final class PlayerActivity extends Activity {
                 }
             }).setNegativeButton("返回",null),selected);
     }
-    private final Runnable clearSeek=()->{if(seekFeedback!=null)UiMotion.visibility(seekFeedback,false);};
+    private final Runnable clearSeek=()->{
+        if(seekFeedback!=null)UiMotion.visibility(seekFeedback,false);
+        hideSeekPreview();
+    };
     private void scheduleHide(){
         remote.removeCallbacks(hideControls);
         if(overlay!=null&&session!=null&&session.snapshot().state==PlaybackController.State.PLAYING)
@@ -1617,11 +1713,13 @@ public final class PlayerActivity extends Activity {
         active=false;cancelSleepTimer();remote.removeCallbacksAndMessages(null);centerCaptured=false;previewAt=-1;
         if(qualityScope!=null){qualityScope.close();qualityScope=null;}
         if(seekFeedback!=null)UiMotion.visibility(seekFeedback,false);
+        hideSeekPreview();
         if(session!=null){returnPaused=session.paused();closeSession();}
         super.onStop();
     }
     @Override protected void onDestroy(){
         remote.removeCallbacksAndMessages(null);qualityWorker.shutdownNow();
+        hideSeekPreview();
         closeSession();
         if(catalog!=null)catalog.close();
         if(cloudProgress!=null)cloudProgress.close();

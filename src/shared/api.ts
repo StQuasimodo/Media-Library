@@ -169,6 +169,25 @@ export interface CinemaApi {
       reason?: string;
       manifest?: unknown;
     }>;
+    enqueueFile(input: { filePath: string; filmId?: string; title?: string }): Promise<{
+      running: boolean;
+      pending: number;
+      currentTitle: string | null;
+      completed: number;
+      failed: number;
+      lastMessage: string | null;
+    }>;
+    chooseFile(): Promise<string | null>;
+    status(): Promise<{
+      running: boolean;
+      pending: number;
+      currentTitle: string | null;
+      completed: number;
+      failed: number;
+      lastMessage: string | null;
+    }>;
+    stats(): Promise<{ entries: number; totalBytes: number; maxBytes: number }>;
+    clear(): Promise<{ removed: number; reclaimedBytes: number }>;
     enforceQuota(): Promise<{ totalBytes: number; evicted: number }>;
   };
 }

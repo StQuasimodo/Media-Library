@@ -404,7 +404,7 @@ public final class MainActivity extends Activity {
         actions.addView(open,new LinearLayout.LayoutParams(-2,dp(48)));
         Button resources=button("夸克资源",()->{pendingDetailSection=homeFocus;push("film",homeFocus);});
         resources.setTag(R.id.remote_focus_key,"home:resources");
-        FrameLayout secondary=new FrameLayout(this);secondary.setBackground(CinemaUi.glass(this,false,20));
+        FrameLayout secondary=new FrameLayout(this);secondary.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));
         secondary.addView(resources,new FrameLayout.LayoutParams(-2,-1));
         LinearLayout.LayoutParams secondBounds=new LinearLayout.LayoutParams(-2,dp(48));
         secondBounds.setMarginStart(dp(8));actions.addView(secondary,secondBounds);
@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
     private String watchFocus="";
     private void watchlist(){
         LinearLayout layout=column();layout.setPadding(dp(4),dp(8),dp(4),0);body.addView(layout,new FrameLayout.LayoutParams(-1,-1));layout.addView(text("想看清单",28,PRIMARY));
-        LinearLayout tools=row();tools.setBackground(CinemaUi.glass(this,false,18));tools.addView(button("搜索",this::searchCollection));tools.addView(button("排序",this::chooseWallSort));tools.addView(button("筛选",()->choose("筛选",new String[]{"年份","系列","清除筛选"},n->{if(n==0)chooseYear();else if(n==1)chooseSeries();else{query="";series="";yearFilter=0;show("watchlist","");}})));layout.addView(tools,new LinearLayout.LayoutParams(-2,dp(54)));
+        LinearLayout tools=row();tools.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));tools.addView(button("搜索",this::searchCollection));tools.addView(button("排序",this::chooseWallSort));tools.addView(button("筛选",()->choose("筛选",new String[]{"年份","系列","清除筛选"},n->{if(n==0)chooseYear();else if(n==1)chooseSeries();else{query="";series="";yearFilter=0;show("watchlist","");}})));layout.addView(tools,new LinearLayout.LayoutParams(-2,dp(54)));
         final List<Library.Item> items=library.list(query,"want","",series,sort,yearFilter);layout.addView(text(items.size()+" 部作品，留给下一次观影。",16,SECONDARY));
         if(items.isEmpty()){watchFocus="";layout.addView(text("想看的作品会出现在这里。",18,SECONDARY));Button empty=button("浏览影视库",()->top("library"));empty.setTag(R.id.remote_focus_key,"watch:empty");layout.addView(empty);empty.post(empty::requestFocus);return;}
         android.widget.ListView list=new android.widget.ListView(this);list.setId(R.id.watchlist_list);list.setItemsCanFocus(true);list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(12));
@@ -649,14 +649,14 @@ public final class MainActivity extends Activity {
             addTool(tools,modes);
         }
 
-        LinearLayout search=row();search.setBackground(CinemaUi.glass(this,false,20));
+        LinearLayout search=row();search.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));
         Button searchButton=button("搜索",this::searchCollection);
         searchButton.setContentDescription(query.isEmpty()?"搜索收藏":"搜索收藏，当前关键词："+query);
         searchButton.setTag(R.id.remote_focus_key,"wall-search");searchButton.setNextFocusDownId(R.id.library_grid);
         searchButton.setSingleLine(true);searchButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         search.addView(searchButton,new LinearLayout.LayoutParams(dp(96),dp(50)));addTool(tools,search);
 
-        LinearLayout filters=row();filters.setBackground(CinemaUi.glass(this,false,20));
+        LinearLayout filters=row();filters.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));
         Button sortButton=button("排序");
         sortButton.setTag(R.id.remote_focus_key,"wall-sort");sortButton.setNextFocusDownId(R.id.library_grid);
         sortButton.setOnClickListener(v->RemoteUi.menu(sortButton,new String[]{"最近收藏","最早收藏","标题 A→Z","标题 Z→A","年份新→旧","年份旧→新","评分高→低"},n->{
@@ -674,7 +674,7 @@ public final class MainActivity extends Activity {
         }));
         filters.addView(filter);addTool(tools,filters);
 
-        LinearLayout actions=row();actions.setBackground(CinemaUi.glass(this,false,20));
+        LinearLayout actions=row();actions.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));
         Button density=button("仅海报");
         density.setTag(R.id.remote_focus_key,"wall-density");
         density.setSelected(compactWall());density.setNextFocusDownId(R.id.library_grid);
@@ -827,7 +827,7 @@ public final class MainActivity extends Activity {
             dock.setId(R.id.library_focus_dock);dock.setSingleLine(true);
             dock.setEllipsize(android.text.TextUtils.TruncateAt.END);
             dock.setPadding(dp(16),dp(5),dp(16),dp(5));dock.setMaxWidth(wallWidth()-dp(24));
-            dock.setBackground(CinemaUi.glass(this,true,18));
+            dock.setBackground(CinemaUi.glass(this,true,24));
             FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(-2,dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             bounds.bottomMargin=dp(4);results.addView(dock,bounds);
             FrameLayout.LayoutParams gridBounds=(FrameLayout.LayoutParams)grid.getLayoutParams();
@@ -1258,7 +1258,7 @@ public final class MainActivity extends Activity {
             if(!playback.episodes.isEmpty())action("选集",R.id.detail_episodes,"detail-episodes",this::chooseEpisode);
             version=playback.files.size()>1?action("版本",R.id.detail_version,"detail-version",this::chooseVersion):null;
             actions.setPadding(dp(3),dp(3),dp(3),dp(3));
-            actions.setBackground(CinemaUi.glass(MainActivity.this,false,18));
+            actions.setBackground(CinemaUi.glass(MainActivity.this,false,CinemaUi.PILL_RADIUS));
             HorizontalScrollView actionRail=new HorizontalScrollView(MainActivity.this);
             actionRail.setHorizontalScrollBarEnabled(false);actionRail.addView(actions);
             copy.addView(actionRail,new LinearLayout.LayoutParams(-2,-2));
@@ -1552,7 +1552,7 @@ public final class MainActivity extends Activity {
     private void editResource(String filmId,JSONObject resource){LinearLayout form=column();String[] keys={"resourceName","shareUrl","accessCode","qualityLabel","versionLabel","subtitleLabel","audioLabel","notes"},labels={"资源名称","夸克分享链接","提取码","画质","版本 / 编码","字幕","音轨","备注"};EditText[] fields=new EditText[keys.length];for(int i=0;i<keys.length;i++)fields[i]=field(form,labels[i],Json.text(resource,keys[i]),i==7);formDialog("夸克资源记录",form,()->{JSONObject data=Json.copy(resource);for(int i=0;i<keys.length;i++)Json.put(data,keys[i],fields[i].getText().toString());library.saveResource(filmId,data);show("film",filmId);});}
     private void search(){
         LinearLayout content=page("发现下一部收藏","TMDB");EditText input=new EditText(this);input.setId(R.id.search_query);input.setSingleLine(true);input.setHint("输入片名或剧名");input.setText(searchQuery);input.setTextColor(PRIMARY);RemoteUi.input(input);input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);input.setOnEditorActionListener((view,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){runSearch(input.getText().toString());return true;}return false;});LinearLayout.LayoutParams inputBounds=new LinearLayout.LayoutParams(-1,dp(54));inputBounds.bottomMargin=dp(10);content.addView(input,inputBounds);
-        LinearLayout actions=row();actions.setBackground(CinemaUi.glass(this,false,18));actions.addView(button(searchType.equals("tv")?"类型：剧集":"类型：电影",()->{searchQuery=input.getText().toString();searchType=searchType.equals("tv")?"movie":"tv";searchResults.clear();show("search","");}));
+        LinearLayout actions=row();actions.setBackground(CinemaUi.glass(this,false,CinemaUi.PILL_RADIUS));actions.addView(button(searchType.equals("tv")?"类型：剧集":"类型：电影",()->{searchQuery=input.getText().toString();searchType=searchType.equals("tv")?"movie":"tv";searchResults.clear();show("search","");}));
         Button submit=button("搜索",()->runSearch(input.getText().toString()));submit.setId(R.id.search_submit);CinemaUi.primary(submit);actions.addView(submit);actions.addView(button("手动添加",this::manual));content.addView(actions,new LinearLayout.LayoutParams(-2,dp(54)));LinearLayout shortcuts=row();shortcuts.addView(button("最近搜索",this::recentSearch));shortcuts.addView(button("按收藏片名搜索",this::searchFromCollection));if(voiceAvailable())shortcuts.addView(button("语音搜索",this::voiceSearch));content.addView(shortcuts);content.addView(text("方向键选择，确认键打开键盘；可使用最近搜索或语音减少输入。",12,SECONDARY));
         if(!secrets.exists())content.addView(button("先配置TMDB API Key",()->top("settings")));
         for(JSONObject item:searchResults){LinearLayout row=row();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(8),0,dp(8));ImageView image=cover();row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(80)));artwork.preview(image,Json.text(item,"posterUrl"),54,80);Button select=button(Json.text(item,"title")+"  "+(item.isNull("year")?"":item.optInt("year"))+(searchType.equals("tv")?"  ·  选择季":"  ·  查看资料"),()->{

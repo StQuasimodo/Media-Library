@@ -52,6 +52,9 @@ export interface StoryboardPlan {
 export interface PrecomputeManifest {
   version: 1;
   key: string;
+  filmId?: string;
+  title?: string;
+  fileName?: string;
   durationMs: number;
   segments: TrustedSegment[];
   storyboard?: {
@@ -338,6 +341,49 @@ export class MediaPrecomputeCache {
     return { totalBytes, evicted };
   }
 
+  async listManifests(): Promise<PrecomputeManifest[]> {
+    await fs.mkdir(this.rootDir, { recursive: true });
+    const entries = await fs.readdir(this.rootDir, { withFileTypes: true }).catch(() => []);
+    const result: PrecomputeManifest[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{16,64}$/.test(entry.name)) continue;
+      const manifest = await this.readManifest(entry.name);
+      if (manifest) result.push(manifest);
+    }
+    result.sort((a, b) => b.updatedAt - a.updatedAt);
+    return result;
+  }
+
+  async stats(): Promise<{ entries: number; totalBytes: number; maxBytes: number }> {
+    await fs.mkdir(this.rootDir, { recursive: true });
+    const entries = await fs.readdir(this.rootDir, { withFileTypes: true }).catch(() => []);
+    let count = 0;
+    let totalBytes = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{16,64}$/.test(entry.name)) continue;
+      count += 1;
+      totalBytes += await this.dirSize(path.join(this.rootDir, entry.name));
+    }
+    return { entries: count, totalBytes, maxBytes: this.maxBytes };
+  }
+
+  async readEntryFile(key: string, fileName: string): Promise<Buffer | null> {
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(fileName) || fileName.includes('..')) return null;
+    try {
+      const target = path.join(this.entryDir(key), fileName);
+      return await fs.readFile(target);
+    } catch {
+      return null;
+    }
+  }
+
+  async clear(): Promise<{ removed: number; reclaimedBytes: number }> {
+    const before = await this.stats();
+    await fs.rm(this.rootDir, { recursive: true, force: true });
+    await fs.mkdir(this.rootDir, { recursive: true });
+    return { removed: before.entries, reclaimedBytes: before.totalBytes };
+  }
+
   private async dirSize(dir: string): Promise<number> {
     const files = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
     let bytes = 0;
@@ -381,6 +427,28 @@ export async function probeMediaChapters(
   }
 }
 
+export async function generateStoryboardSprite(
+  filePath: string,
+  plan: StoryboardPlan,
+  targetSpritePath: string,
+  ffmpegBin = 'ffmpeg',
+): Promise<boolean> {
+  try {
+    const vf = `fps=1/${plan.intervalSec},scale=${plan.thumbWidth}:${plan.thumbHeight}:force_original_aspect_ratio=decrease,pad=${plan.thumbWidth}:${plan.thumbHeight}:(ow-iw)/2:(oh-ih)/2:black,tile=${plan.columns}x${plan.rows}`;
+    const tmp = `${targetSpritePath}.tmp.jpg`;
+    await execFileAsync(
+      ffmpegBin,
+      ['-y', '-v', 'error', '-i', filePath, '-frames:v', '1', '-vf', vf, '-q:v', '6', tmp],
+      { timeout: 90_000, maxBuffer: 2 * 1024 * 1024 },
+    );
+    await fs.rename(tmp, targetSpritePath);
+    return true;
+  } catch {
+    await fs.rm(`${targetSpritePath}.tmp.jpg`, { force: true }).catch(() => undefined);
+    return false;
+  }
+}
+
 export interface PrecomputeResult {
   available: boolean;
   cached: boolean;
@@ -388,11 +456,21 @@ export interface PrecomputeResult {
   manifest?: PrecomputeManifest;
 }
 
+export interface PrecomputeOptions {
+  filmId?: string;
+  title?: string;
+  ffprobeBin?: string;
+  ffmpegBin?: string;
+  generateSprite?: boolean;
+}
+
 export async function precomputeLocalMedia(
   filePath: string,
   cache: MediaPrecomputeCache,
-  ffprobeBin = 'ffprobe',
+  ffprobeOrOptions: string | PrecomputeOptions = 'ffprobe',
 ): Promise<PrecomputeResult> {
+  const opts: PrecomputeOptions =
+    typeof ffprobeOrOptions === 'string' ? { ffprobeBin: ffprobeOrOptions } : ffprobeOrOptions;
   const stat = await fs.stat(filePath).catch(() => null);
   if (!stat || !stat.isFile()) {
     return { available: false, cached: false, reason: '本地视频文件不存在或无法读取。' };
@@ -402,22 +480,128 @@ export async function precomputeLocalMedia(
   if (existing) {
     return { available: true, cached: true, manifest: existing };
   }
-  const probed = await probeMediaChapters(filePath, ffprobeBin);
+  const probed = await probeMediaChapters(filePath, opts.ffprobeBin ?? 'ffprobe');
   if (!probed.available) {
     return { available: false, cached: false, reason: '未检测到 ffprobe，跳过本地预计算。' };
   }
   const segments = extractTrustedSegmentsFromChapters(probed.chapters, probed.durationMs);
   const plan = probed.durationMs > 0 ? planStoryboard(probed.durationMs) : undefined;
+  const dir = cache.entryDir(key);
+  await fs.mkdir(dir, { recursive: true });
+  let storyboard: PrecomputeManifest['storyboard'];
+  if (plan) {
+    const vttFile = 'storyboard.vtt';
+    const spriteFile = 'sprite.jpg';
+    await fs.writeFile(path.join(dir, vttFile), formatStoryboardVtt(plan, spriteFile), 'utf8');
+    if (opts.generateSprite !== false) {
+      await generateStoryboardSprite(filePath, plan, path.join(dir, spriteFile), opts.ffmpegBin ?? 'ffmpeg');
+    }
+    storyboard = { spriteFile, vttFile, plan };
+  }
   const manifest: PrecomputeManifest = {
     version: 1,
     key,
+    filmId: opts.filmId,
+    title: opts.title,
+    fileName: path.basename(filePath),
     durationMs: probed.durationMs,
     segments,
-    storyboard: plan
-      ? { spriteFile: 'sprite.jpg', vttFile: 'storyboard.vtt', plan }
-      : undefined,
+    storyboard,
     updatedAt: Date.now(),
   };
   await cache.writeManifest(manifest);
   return { available: true, cached: false, manifest };
+}
+
+export interface PrecomputeJob {
+  filePath: string;
+  filmId?: string;
+  title?: string;
+}
+
+export interface PrecomputeQueueStatus {
+  running: boolean;
+  pending: number;
+  currentTitle: string | null;
+  completed: number;
+  failed: number;
+  lastMessage: string | null;
+}
+
+/** Lightweight serial background queue so precomputation never saturates desktop I/O or CPU. */
+export class PrecomputeQueue {
+  private readonly pending: PrecomputeJob[] = [];
+  private readonly seen = new Set<string>();
+  private running = false;
+  private currentTitle: string | null = null;
+  private completed = 0;
+  private failed = 0;
+  private lastMessage: string | null = null;
+  private readonly worker: (job: PrecomputeJob) => Promise<PrecomputeResult>;
+
+  constructor(
+    cache: MediaPrecomputeCache,
+    worker?: (job: PrecomputeJob) => Promise<PrecomputeResult>,
+  ) {
+    this.worker =
+      worker ??
+      ((job) => precomputeLocalMedia(job.filePath, cache, { filmId: job.filmId, title: job.title, generateSprite: true }));
+  }
+
+  enqueue(job: PrecomputeJob): PrecomputeQueueStatus {
+    const normalized = path.resolve(job.filePath);
+    if (!this.seen.has(normalized)) {
+      this.seen.add(normalized);
+      this.pending.push({ ...job, filePath: normalized });
+      if (!this.running) void this.drain();
+    }
+    return this.status();
+  }
+
+  status(): PrecomputeQueueStatus {
+    return {
+      running: this.running,
+      pending: this.pending.length,
+      currentTitle: this.currentTitle,
+      completed: this.completed,
+      failed: this.failed,
+      lastMessage: this.lastMessage,
+    };
+  }
+
+  clearQueue(): void {
+    this.pending.length = 0;
+    this.seen.clear();
+  }
+
+  private async drain(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      while (this.pending.length > 0) {
+        const job = this.pending.shift()!;
+        this.currentTitle = job.title || path.basename(job.filePath);
+        try {
+          const result = await this.worker(job);
+          if (result.available) {
+            this.completed += 1;
+            this.lastMessage = result.cached
+              ? `已命中缓存：${this.currentTitle}`
+              : `已完成预计算：${this.currentTitle}`;
+          } else {
+            this.failed += 1;
+            this.lastMessage = result.reason ?? `无法预计算：${this.currentTitle}`;
+          }
+        } catch (error) {
+          this.failed += 1;
+          this.lastMessage = error instanceof Error ? error.message : String(error);
+        } finally {
+          this.seen.delete(job.filePath);
+        }
+      }
+    } finally {
+      this.running = false;
+      this.currentTitle = null;
+    }
+  }
 }

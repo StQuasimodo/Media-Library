@@ -165,6 +165,11 @@ const api: CinemaApi = {
   },
   precompute: {
     analyzeFile: (filePath: string) => invoke('precompute:analyzeFile', filePath),
+    enqueueFile: (input: { filePath: string; filmId?: string; title?: string }) => invoke('precompute:enqueueFile', input),
+    chooseFile: () => invoke<string | null>('precompute:chooseFile'),
+    status: () => invoke('precompute:status'),
+    stats: () => invoke('precompute:stats'),
+    clear: () => invoke('precompute:clear'),
     enforceQuota: () => invoke('precompute:enforceQuota'),
   },
 };

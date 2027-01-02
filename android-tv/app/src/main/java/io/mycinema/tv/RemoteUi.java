@@ -58,7 +58,7 @@ final class RemoteUi {
         menu.show();
         menu.getListView().setDivider(null);
         menu.getListView().setPadding(dp(context,4),dp(context,4),dp(context,4),dp(context,4));
-        menu.getListView().setSelector(CinemaUi.solid(context,0xff2c384a,10,MainActivity.ACCENT));
+        menu.getListView().setSelector(CinemaUi.solid(context,0xff2c384a,12,MainActivity.ACCENT));
         if(!anchor.isInTouchMode())menu.setSelection(0);
     }
     static View keyed(View root,String key){if(key.equals(root.getTag(R.id.remote_focus_key))&&root.isFocusable()&&root.isEnabled())return root;if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){View result=keyed(((ViewGroup)root).getChildAt(i),key);if(result!=null)return result;}return null;}

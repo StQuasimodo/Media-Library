@@ -436,6 +436,29 @@ export function registerIpc(runtime: AppRuntime): void {
   handle('precompute:analyzeFile', (filePath: unknown) => {
     return precomputeLocalMedia(assertString(filePath, '本地视频路径'), runtime.precompute);
   });
+  handle('precompute:enqueueFile', (input: unknown) => {
+    const obj = (typeof input === 'object' && input !== null ? input : {}) as { filePath?: unknown; filmId?: unknown; title?: unknown };
+    return runtime.precomputeQueue.enqueue({
+      filePath: assertString(obj.filePath, '本地视频路径'),
+      filmId: typeof obj.filmId === 'string' && obj.filmId.trim() ? obj.filmId.trim() : undefined,
+      title: typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : undefined,
+    });
+  });
+  handle('precompute:chooseFile', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择用于预计算缩略图与片头检测的本地视频',
+      properties: ['openFile'],
+      filters: [{ name: '视频文件', extensions: ['mkv', 'mp4', 'm4v', 'mov', 'avi', 'ts', 'm2ts', 'webm'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+  handle('precompute:status', () => runtime.precomputeQueue.status());
+  handle('precompute:stats', () => runtime.precompute.stats());
+  handle('precompute:clear', () => {
+    runtime.precomputeQueue.clearQueue();
+    return runtime.precompute.clear();
+  });
   handle('precompute:enforceQuota', () => {
     return runtime.precompute.enforceQuota();
   });

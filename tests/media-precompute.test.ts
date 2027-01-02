@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   MediaPrecomputeCache,
+  PrecomputeQueue,
   classifyChapterTitle,
   computePrecomputeKey,
   detectIntroFromSilences,
@@ -139,5 +140,77 @@ describe('mediaPrecompute', () => {
     expect(hit.available).toBe(true);
     expect(hit.cached).toBe(true);
     expect(hit.manifest?.segments).toHaveLength(1);
+  });
+
+  it('lists manifests, reads bounded entry files safely, reports stats, and clears cache', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mycinema-precompute-stats-'));
+    tempDirs.push(dir);
+    const cache = new MediaPrecomputeCache(dir, 16 * 1024 * 1024);
+    const key = computePrecomputeKey('/videos/movie.mkv', 4096, 100);
+    await cache.writeManifest({
+      version: 1,
+      key,
+      filmId: 'tmdb-123',
+      fileName: 'movie.mkv',
+      durationMs: 5_400_000,
+      segments: [],
+      updatedAt: 500,
+    });
+    await fs.writeFile(path.join(cache.entryDir(key), 'sprite.jpg'), Buffer.from('fake-jpeg'));
+
+    const manifests = await cache.listManifests();
+    expect(manifests).toHaveLength(1);
+    expect(manifests[0].filmId).toBe('tmdb-123');
+
+    const spriteBytes = await cache.readEntryFile(key, 'sprite.jpg');
+    expect(spriteBytes?.toString()).toBe('fake-jpeg');
+    expect(await cache.readEntryFile(key, '../secret.txt')).toBeNull();
+    expect(await cache.readEntryFile('../escape', 'manifest.json')).toBeNull();
+
+    const stats = await cache.stats();
+    expect(stats.entries).toBe(1);
+    expect(stats.totalBytes).toBeGreaterThan(0);
+
+    await cache.clear();
+    const afterClear = await cache.stats();
+    expect(afterClear.entries).toBe(0);
+    expect(afterClear.totalBytes).toBe(0);
+  });
+
+  it('PrecomputeQueue deduplicates files and processes cached entries serially', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mycinema-precompute-queue-'));
+    tempDirs.push(dir);
+    const cache = new MediaPrecomputeCache(path.join(dir, 'cache'));
+    const videoFile = path.join(dir, 'episode.mkv');
+    await fs.writeFile(videoFile, Buffer.from('dummy-video'));
+    const stat = await fs.stat(videoFile);
+    const key = computePrecomputeKey(videoFile, stat.size, stat.mtimeMs);
+    await cache.writeManifest({
+      version: 1,
+      key,
+      durationMs: 1_800_000,
+      segments: [],
+      updatedAt: Date.now(),
+    });
+
+    const queue = new PrecomputeQueue(cache, (job) =>
+      precomputeLocalMedia(job.filePath, cache, {
+        ffprobeBin: 'nonexistent-ffprobe',
+        ffmpegBin: 'nonexistent-ffmpeg',
+        filmId: job.filmId,
+        title: job.title,
+      }),
+    );
+    const first = queue.enqueue({ filePath: videoFile, filmId: 'film-1', title: 'Test' });
+    expect(first.running).toBe(true);
+    const dup = queue.enqueue({ filePath: videoFile, filmId: 'film-1', title: 'Test' });
+    expect(dup.pending).toBe(0);
+
+    // Wait briefly for the serial worker to finish the cached lookup.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const status = queue.status();
+    expect(status.running).toBe(false);
+    expect(status.pending).toBe(0);
+    expect(status.completed).toBe(1);
   });
 });

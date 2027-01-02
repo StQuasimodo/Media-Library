@@ -33,6 +33,62 @@ export function SettingsPage() {
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<string | null>(null);
+  const [precomputeStats, setPrecomputeStats] = useState<{ entries: number; totalBytes: number; maxBytes: number } | null>(null);
+  const [precomputeStatus, setPrecomputeStatus] = useState<{
+    running: boolean;
+    pending: number;
+    currentTitle: string | null;
+    completed: number;
+    failed: number;
+    lastMessage: string | null;
+  } | null>(null);
+  const [precomputeBusy, setPrecomputeBusy] = useState(false);
+
+  const refreshPrecompute = async () => {
+    if (!api.precompute) return;
+    try {
+      const [stats, status] = await Promise.all([api.precompute.stats(), api.precompute.status()]);
+      setPrecomputeStats(stats);
+      setPrecomputeStatus(status);
+    } catch {
+      // ignore optional precompute stats failure in non-desktop environments
+    }
+  };
+
+  useEffect(() => {
+    void refreshPrecompute();
+  }, []);
+
+  const enqueuePrecomputeFile = async () => {
+    if (!api.precompute) return;
+    setPrecomputeBusy(true);
+    try {
+      const picked = await api.precompute.chooseFile();
+      if (!picked) return;
+      const status = await api.precompute.enqueueFile({ filePath: picked });
+      setPrecomputeStatus(status);
+      toast.success('已加入后台预计算队列');
+      window.setTimeout(() => void refreshPrecompute(), 1200);
+    } catch (cause) {
+      toast.error(describeError(cause));
+    } finally {
+      setPrecomputeBusy(false);
+    }
+  };
+
+  const clearPrecomputeCache = async () => {
+    if (!api.precompute) return;
+    setPrecomputeBusy(true);
+    try {
+      const cleared = await api.precompute.clear();
+      await refreshPrecompute();
+      toast.success(`已清理 ${cleared.removed} 项预计算缓存（释放 ${formatBytes(cleared.reclaimedBytes)}）`);
+    } catch (cause) {
+      toast.error(describeError(cause));
+    } finally {
+      setPrecomputeBusy(false);
+    }
+  };
 
   const hasKey = info?.hasMetadataApiKey ?? false;
   const credentialState = info?.metadataCredentialState;
@@ -441,6 +497,36 @@ export function SettingsPage() {
               <button type="button" className="btn btn-secondary" onClick={exportJson}>
                 <Icon name="database" size={15} />
                 导出 JSON
+              </button>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-label">
+              <div className="setting-name">预计算与时间轴预览缓存</div>
+              <div className="setting-help">
+                在电脑端后台为本地视频解析章节/片头区间并生成有界时间轴缩略图雪碧图（WebVTT），供电视端免解码预览与跳过片头使用。
+              </div>
+              <div className="field-hint" style={{ marginTop: 6 }}>
+                当前缓存：{precomputeStats ? `${precomputeStats.entries} 项 · ${formatBytes(precomputeStats.totalBytes)} / ${formatBytes(precomputeStats.maxBytes)}` : '—'}
+                {precomputeStatus?.running
+                  ? ` · 正在处理：${precomputeStatus.currentTitle ?? '…'}（队列剩余 ${precomputeStatus.pending}）`
+                  : precomputeStatus?.lastMessage
+                    ? ` · ${precomputeStatus.lastMessage}`
+                    : ''}
+              </div>
+            </div>
+            <div className="setting-control">
+              <button type="button" className="btn btn-secondary" onClick={enqueuePrecomputeFile} disabled={precomputeBusy}>
+                选择视频预计算
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={clearPrecomputeCache}
+                disabled={precomputeBusy || !precomputeStats || precomputeStats.entries === 0}
+              >
+                清理缓存
               </button>
             </div>
           </div>

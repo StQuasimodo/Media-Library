@@ -84,6 +84,27 @@ final class TrustedSegments {
         return false;
     }
 
+    /**
+     * Resolves the effective skip range with strict priority:
+     * manual user marks > embedded trusted chapters > desktop-precomputed segments.
+     */
+    static PlaybackSegments.Range resolve(
+            PlaybackSegments.Range manual,
+            EnumMap<PlaybackSegments.Kind, PlaybackSegments.Range> chapters,
+            EnumMap<PlaybackSegments.Kind, PlaybackSegments.Range> precomputed,
+            PlaybackSegments.Kind kind) {
+        if (manual != null && manual.complete()) return manual;
+        if (chapters != null) {
+            PlaybackSegments.Range fromChapter = chapters.get(kind);
+            if (fromChapter != null && fromChapter.complete()) return fromChapter;
+        }
+        if (precomputed != null) {
+            PlaybackSegments.Range fromPrecompute = precomputed.get(kind);
+            if (fromPrecompute != null && fromPrecompute.complete()) return fromPrecompute;
+        }
+        return null;
+    }
+
     static String normalizeCodecLabel(String title) {
         return title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
     }
